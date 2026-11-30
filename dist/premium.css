@@ -333,3 +333,10 @@ h1 .premium-badge{width:.7em;height:.7em}
 .premium-russia-flag{width:34px;height:34px;flex:none;border-radius:50%;background:#2aabee url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M20.7 4.3 2.9 11.2c-1.2.5-1.2 1.2-.2 1.5l4.6 1.4 1.8 5.4c.2.6.4.8.8.8.4 0 .6-.2.9-.5l2.2-2.1 4.6 3.4c.8.5 1.4.2 1.6-.8l3-14c.3-1.2-.4-1.8-1.5-1.2zM9.4 14.6l8.7-7.8c.4-.3-.1-.5-.6-.2L6.9 13.4'/%3E%3C/svg%3E") center/62% no-repeat}
 .premium-owner-form input.grant-amount{flex:0 0 96px;min-width:0}
 .premium-admin-form{margin-top:10px}
+
+.owner-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:0 0 8px}
+.owner-stat{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border-radius:16px;border:1px solid #ffffff1c;background:#ffffff0a}
+.owner-stat b{font-size:1.7rem;font-weight:800;line-height:1}
+.owner-stat span{font-size:.82rem;color:var(--muted)}
+.owner-stat.live b::after{content:"";display:inline-block;width:8px;height:8px;margin-left:8px;vertical-align:middle;border-radius:50%;background:#3ddc84;box-shadow:0 0 10px #3ddc84}
+.owner-stats-note{grid-column:1/-1;margin:2px 0 0;font-size:.78rem;color:var(--muted)}

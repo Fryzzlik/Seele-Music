@@ -153,6 +153,7 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
       return request('/api/premium/portal',{accountId:profile.accountId});
     },
     premiumList:()=>request('/api/premium/list'),
+    adminStats:()=>request('/api/admin/stats'),
     async grantListening(person,hours) {
       if(!profile)throw new Error('unavailable');
       return request('/api/listening/grant',{person,hours,accountId:profile.accountId});

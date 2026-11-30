@@ -16,8 +16,8 @@ import {createDevices} from './devices.js?v=2';
 import {languagePicker,languageReturnView} from './language.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
 import {createLyricsView} from './lyrics.js?v=3';
-import {createListenerSession} from './listener.js?v=7';
-import {createListenerViews} from './listener-ui.js?v=25';
+import {createListenerSession} from './listener.js?v=8';
+import {createListenerViews} from './listener-ui.js?v=26';
 import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, themes, visualNames, checkedData, load, save, browserProfile} from './ui.js?v=34';
 
 const $ = selector => document.querySelector(selector);

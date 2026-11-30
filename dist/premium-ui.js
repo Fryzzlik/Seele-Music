@@ -369,7 +369,9 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
   // Owner panel in my profile: give Premium by @nickname and see who has it.
   const grantErrors={not_found:'Такого пользователя нет. Проверь @никнейм.',invalid_days:'Выбери срок.',forbidden:'Выдавать Premium может только владелец.'};
   function ownerPanel() {
-    return '<section class="listener-card premium-owner"><h2>'+gem+'Панель владельца</h2><h3>Выдать Premium</h3>'+
+    return '<section class="listener-card premium-owner"><h2>'+gem+'Панель владельца</h2>'+
+      '<h3>Пользователи</h3><div class="owner-stats" role="status">Загружаем…</div>'+
+      '<h3>Выдать Premium</h3>'+
       '<form class="premium-owner-form"><input class="field" id="grant-person" placeholder="@никнейм" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="40" aria-label="Никнейм" required>'+
       termFields()+
       '<button class="primary-button" type="submit">Выдать</button></form><p class="listener-status" role="status"></p>'+
@@ -389,9 +391,23 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
         '<button type="button" class="text-button" data-remove="'+escape(person.key)+'">Забрать</button></li>').join('')+'</ul>':'Пока ни у кого нет Premium.';
     } catch {if(box.isConnected)box.textContent='Не удалось загрузить список.';}
   }
+  // Статистика: сколько всего зарегистрировано и сколько сейчас в Seele (обновляется раз в 30 секунд, пока панель открыта).
+  async function fillStats(box) {
+    try {
+      const s=await session.adminStats();
+      if(!box.isConnected)return;
+      const tile=(value,label,live=false)=>'<div class="owner-stat'+(live?' live':'')+'"><b>'+Number(value).toLocaleString()+'</b><span>'+label+'</span></div>';
+      box.innerHTML=tile(s.total,'Всего зарегистрировано')+tile(s.online,'Сейчас в Seele',true)+tile(s.listening,'Сейчас слушают музыку',true)+
+        tile(s.activeDay,'Заходили за сутки')+tile(s.activeWeek,'Заходили за неделю')+tile(s.newDay,'Новых за сутки')+tile(s.newWeek,'Новых за неделю')+
+        '<p class="owner-stats-note">Ты сам не считаешься. «Сейчас» — кто был активен в последние 5 минут.</p>';
+    } catch {if(box.isConnected)box.textContent='Не удалось загрузить статистику.';}
+  }
   function bindOwnerPanel(reload) {
     const panel=page.querySelector('.premium-owner');
     if(!panel)return;
+    const statsBox=panel.querySelector('.owner-stats');
+    fillStats(statsBox);
+    const timer=setInterval(()=>{if(!statsBox.isConnected)clearInterval(timer);else if(!document.hidden)fillStats(statsBox);},30000);
     const hoursForm=panel.querySelector('.hours-form'), hoursOut=panel.querySelector('.hours-status');
     hoursForm.addEventListener('submit',async event=>{
       event.preventDefault();

@@ -65,12 +65,34 @@ async function accessAccount(request,env) {
   if(!token||!env?.DB)return null;
   const db=env.DB.withSession?env.DB.withSession('first-primary'):env.DB;
   const row=await db.prepare(
-    'SELECT m.id,m.name,m.music_onboarded_at AS onboarded FROM volna_sessions s JOIN volna_members m ON m.id=s.account_id '+
+    'SELECT m.id,m.name,m.music_onboarded_at AS onboarded,m.last_seen_at AS seen FROM volna_sessions s JOIN volna_members m ON m.id=s.account_id '+
     "WHERE s.token_digest=? AND s.expires_at>? AND m.disabled_at IS NULL AND (m.id=? OR m.id GLOB 'member:*')"
   ).bind(await accessDigest(token),Date.now(),env.VOLNA_OWNER_ID||'').first();
   if(!row)return null;
+  // «Был в сети»: обновляем не чаще раза в 2 минуты, чтобы не тратить записи в базу на каждый запрос.
+  const now=Date.now();
+  if(!row.seen || row.seen<now-120000) {
+    try {await env.DB.prepare('UPDATE volna_members SET last_seen_at=? WHERE id=?').bind(now,row.id).run();} catch {}
+  }
   if(row.id===env.VOLNA_OWNER_ID)return {id:row.id,admin:true,onboarded:!!row.onboarded};
   return {id:row.id,name:row.name,admin:false,onboarded:!!row.onboarded};
+}
+
+// Владелец: сколько людей зарегистрировано и сколько сейчас пользуются Seele (сам владелец не считается).
+async function memberStats(request,env,account) {
+  if(!account?.admin)return accessReply({error:'forbidden'},403);
+  if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
+  const now=Date.now(), day=86400000, online=now-5*60000;
+  const row=await env.DB.prepare(
+    'SELECT count(*) AS total,'+
+    'sum(created_at>?) AS newDay,sum(created_at>?) AS newWeek,'+
+    'sum(coalesce(last_seen_at,0)>?) AS online,sum(coalesce(last_seen_at,0)>?) AS activeDay,sum(coalesce(last_seen_at,0)>?) AS activeWeek,'+
+    '(SELECT count(*) FROM volna_listener_profiles p JOIN volna_members x ON x.id=p.account_id '+
+    'WHERE p.last_listened_at>? AND x.disabled_at IS NULL AND x.id<>?) AS listening '+
+    'FROM volna_members WHERE disabled_at IS NULL AND id<>?'
+  ).bind(now-day,now-7*day,online,now-day,now-7*day,online,env.VOLNA_OWNER_ID||'',env.VOLNA_OWNER_ID||'').first();
+  const stats=Object.fromEntries(Object.entries(row||{}).map(([key,value])=>[key,Number(value)||0]));
+  return accessReply({...stats,at:now});
 }
 
 async function accessInput(request,url,max=2048) {

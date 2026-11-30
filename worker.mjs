@@ -57,6 +57,7 @@ export default {
         if(path==='/api/premium/portal')return await premiumPortal(request,url,env,account);
         if(path==='/api/premium/grant')return await premiumGrant(request,url,env,account);
         if(path==='/api/premium/list')return await premiumList(request,env,account);
+        if(path==='/api/admin/stats')return await memberStats(request,env,account);
         if(path==='/api/listening/grant')return await listeningGrant(request,url,env,account);
         if(path==='/api/profile')return await listenerProfile(request,url,env.DB,account,env.VOLNA_OWNER_ID);
         if(path==='/api/listening')return await recordListening(request,url,env.DB,account);

@@ -1,5 +1,5 @@
-import {prepareAvatar,prepareBanner} from './listener.js?v=7';
-import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui.js?v=15';
+import {prepareAvatar,prepareBanner} from './listener.js?v=8';
+import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui.js?v=16';
 
 function durationText(milliseconds) {
   const seconds=Math.floor(milliseconds/1000);
