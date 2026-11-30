@@ -1,0 +1,55 @@
+[data-track-swipe], .phone-player-toggle { touch-action: pan-y pinch-zoom; }
+[data-track-swipe] { user-select: none; -webkit-user-select: none; }
+[data-track-swipe] img { -webkit-user-drag: none; }
+.provider-playback {
+  position: fixed;
+  inset: auto 0 0 auto;
+  width: 310px;
+  height: 152px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+.provider-playback iframe { width: 100%; border: 0; }
+.youtube-inline {
+  width: min(calc(100% - 2 * var(--pad)), 640px);
+  margin: 0 auto 20px;
+  border-radius: var(--radius);
+  padding: 10px;
+  background: var(--panel);
+  scroll-margin-top: 12px;
+}
+.youtube-actions { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+#youtube-video iframe {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 200px;
+  min-width: 200px;
+  aspect-ratio: 16 / 9;
+  border: 0;
+}
+.toast a { color: var(--bright); text-decoration: underline; }
+@media (max-width: 640px) {
+  .player .now-playing { align-self: stretch; }
+}
+.vibe-transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 16px;
+}
+.vibe-transport .icon-button {
+  width: 44px;
+  height: 44px;
+}
+.vibe-transport .play-main { margin: 0; }
+
+/* YouTube as a small window above the player bar, next to the track title (YouTube needs the video visible, at least 200×200). */
+.youtube-inline:not([hidden]){position:fixed;z-index:7;margin:0;width:372px;max-width:calc(100vw - 16px);padding:6px 8px 8px;border-radius:16px;
+  background:rgb(16 18 20 / .92);border:1px solid #ffffff22;box-shadow:0 18px 50px #000a;backdrop-filter:blur(18px);left:var(--yt-left,16px);bottom:var(--yt-bottom,120px)}
+.youtube-inline:not([hidden]) .youtube-actions{margin-bottom:6px;align-items:center}
+.youtube-inline:not([hidden]) .youtube-actions .outline-button{height:28px;padding:0 10px;font-size:.75rem}
+.youtube-inline:not([hidden]) .youtube-actions .icon-button{width:28px;height:28px}
+.youtube-inline:not([hidden]) #youtube-video iframe{width:356px;max-width:100%;height:200px;min-height:200px;aspect-ratio:auto;border-radius:10px}

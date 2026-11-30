@@ -1,0 +1,18 @@
+.catalog-tabs{display:flex;gap:7px;flex-wrap:wrap;margin:0 0 15px}
+.catalog-tabs .chip{font-size:0.8125rem;padding:7px 13px;border-radius:22px}
+.catalog-section{margin:0 0 19px}
+.catalog-section>header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0 9px}
+.catalog-section>header h2{font-size:1.1875rem}
+.catalog-grid{grid-template-columns:repeat(auto-fill,minmax(min(145px,45%),1fr))}
+.catalog-grid .library-card{min-width:0}
+.catalog-grid .library-card small{color:var(--muted)}
+.catalog-section .catalog-grid{grid-template-columns:repeat(auto-fit,minmax(min(135px,45%),1fr))}
+.more-results{display:flex;justify-content:center;margin:14px 0 5px}
+.page-status .outline-button{margin-left:7px}
+@media(max-width:640px){
+  .catalog-tabs{display:flex;flex-wrap:nowrap;gap:6px;overflow:auto;scrollbar-width:none;margin:4px 0 14px}
+  .catalog-tabs .chip{font-size:0.8125rem;padding:0 12px}
+  .catalog-grid,.catalog-section .catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .catalog-section>header h2{font-size:1.125rem}
+}
+.spotify-search-link { width: fit-content; margin: 5px 0 9px; }

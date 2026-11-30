@@ -1,0 +1,3155 @@
+import catalog from './catalog.js';
+import {createLikesSync} from './likes-sync.js?v=19';
+import {tasteProfile,wavePlan,orderWave,waveModes,waveLanguage,trackLanguage,artistOf,matchesWave,waveMoodEvidence} from './taste.js?v=9';
+import {previewBpm} from './wave-tempo.js';
+import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets} from './design.js?v=22';
+import {startVisualizer} from './visual.js?v=8';
+import {bindVisualRotation,phoneViewport} from './drag.js?v=4';
+import {searchTypes,groupedTracks,recentQuery,recentAlbums,albumSongs} from './phone.js?v=7';
+import {blankCatalog,entityLabels,combineSearch,searchCatalog,searchPlan,searchQuery} from './catalog-search.js?v=15';
+import {platforms, normalize, trackKey, sameTrack, trackQuery, rank, bestMatch, urlValue, readLink, json, appleSearch, providerSearch,
+  youtubeSearch, directAudio, soundCloudStream, metadata, collectionDetails} from './music.js?v=11';
+import {createAudio} from './audio.js?v=27';
+import {createAndroidAudio} from './android-audio.js?v=4';
+import {createEffects} from './effects.js?v=3';
+import {createDevices} from './devices.js?v=2';
+import {languagePicker,languageReturnView} from './language.js';
+import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
+import {createLyricsView} from './lyrics.js?v=3';
+import {createListenerSession} from './listener.js?v=7';
+import {createListenerViews} from './listener-ui.js?v=25';
+import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, themes, visualNames, checkedData, load, save, browserProfile} from './ui.js?v=33';
+
+const $ = selector => document.querySelector(selector);
+const $$ = selector => [...document.querySelectorAll(selector)];
+$$('[data-i]').forEach(el => setIcon(el,el.dataset.i));
+const data = load();
+let accountState={status:'syncing',account:null};
+let settleInitialLikes;
+const initialLikes=new Promise(resolve=>{settleInitialLikes=resolve;});
+const view = {name:'wave',playlist:'',localQuery:'',localSource:'all',libraryTab:phoneViewport.matches?'all':'playlists',libraryFilter:false,librarySort:false,groupBack:'library'};
+const search = {tracks:[],results:blankCatalog(),status:'',query:'',controller:null,timer:null,linkOpen:'',collection:null,type:'all',shown:30,returnToResults:false};
+const playback = {current:null,queue:[],index:0,controller:null,epoch:0,loading:false,wave:false,waveMode:'personal',waveSeed:null,batch:null,played:[],waveBatchIndex:0,exhausted:0,tried:new Set(),likedShuffle:false,automatic:false,prepared:null,randomNext:null};
+const playedHistory=createPlayedHistory(trackKey);
+for(const track of [...data.history].reverse())playedHistory.remember(track);
+const waveSeen = new Set();
+let librarySelection = [];
+let bulkResult = null;
+let mobileActive = false;
+const visibleSearchEntities = new Map();
+const phoneFeed={key:'',albums:[],similar:[],pending:null};
+let toastTimer, volumeBeforeMute = data.volume || 72;
+let artKey, timeFrame, lastFlags, vibeTimer, playbackStartTimer;
+const rendered = new Map();
+const pretty = new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit'});
+const page = $('#page-view');
+const searchInput = $('#search-input');
+const dialog = $('#dialog');
+const lyricsView = createLyricsView(dialog,sameTrack,{seek:time=>audio.seek(time)});
+const nowView=$('#now-view');
+const nowLyrics=createLyricsView({get open(){return !nowView.hidden;},addEventListener(){}},sameTrack,{seek:time=>audio.seek(time)});
+let nowKey='';
+function openNow() {
+  if(!playback.current)return;
+  nowView.hidden=false;
+  document.documentElement.dataset.nowOpen='yes';
+  nowKey='';
+  nowLyrics.open(nowView.querySelector('.now-lyrics'),playback.current,true,playback.current,audio.state);
+  refreshNow();
+}
+function nextUp() {
+  if(data.shuffle && !playback.likedShuffle)return null;
+  return playback.queue[playback.index+1] || null;
+}
+function closeNow() {
+  nowView.hidden=true;
+  document.documentElement.dataset.nowOpen='no';
+}
+function refreshNow(state=audio.state) {
+  if(nowView.hidden)return;
+  const track=playback.current;
+  const key=(track?.id||'')+'|'+(track?.cover||'');
+  if(key!==nowKey) {
+    nowKey=key;
+    $('#now-cover').innerHTML=cover(track);
+    const art=artUrl(track?.cover);
+    $('#now-backdrop').style.backgroundImage=art?'url("'+art.replace(/"/g,'%22')+'")':'';
+    $('#now-title').textContent=track?.title||'';
+    $('#now-artist').textContent=track?.artist||'';
+  }
+  const engaged=state.isPlaying || (state.buffering && audio.awaitingPlayback());
+  setIcon($('#now-play span'),engaged?'pause':'play');
+  $('#now-play').setAttribute('aria-label',engaged?'Пауза':'Воспроизвести');
+  $('#now-like').classList.toggle('active',likeIndex(track)>=0);
+  $('#now-dislike').hidden=!playback.wave;
+  $('#now-shuffle').classList.toggle('active',data.shuffle||playback.likedShuffle);
+  $('#now-repeat').classList.toggle('active',data.repeat&&!playback.likedShuffle);
+  const total=state.total||track?.duration||0;
+  $('#now-time').textContent=$('#now-time-phone').textContent=timeText(state.time);
+  $('#now-total').textContent=$('#now-total-phone').textContent=timeText(total);
+  const liked=likeIndex(track)>=0;
+  $('#now-like-tool').classList.toggle('active',liked);
+  $('#now-dislike-tool').hidden=!playback.wave;
+  const context=playback.likedShuffle?'Любимые':playback.wave?'Моя волна':playback.context||'Сейчас играет';
+  $('#now-context').textContent=context;
+  setIcon($('.now-context-icon'),context==='Любимые'?'heart':playback.wave?'wave':'music');
+  $('#now-shuffle-badge').hidden=!(data.shuffle||playback.likedShuffle);
+  if(key!==nowView.dataset.miniKey) {
+    nowView.dataset.miniKey=key;
+    $('#now-mini').innerHTML=cover(track);
+    $('#now-mini-title').textContent=track?.title||'';
+    $('#now-mini-artist').textContent=track?.artist||'';
+  }
+  const next=nextUp();
+  $('#now-next').hidden=!next;
+  if(next && $('#now-next').dataset.key!==trackKey(next)) {
+    $('#now-next').dataset.key=trackKey(next);
+    $('#now-next-art').innerHTML=cover(next);
+    $('#now-next-title').textContent=next.title;
+  }
+  const seek=$('#now-seek');
+  if(document.activeElement!==seek)seek.value=total?Math.min(1000,state.time/total*1000):0;
+  seek.disabled=!state.total || !state.mode;
+  range(seek,seek.value/10);
+  nowLyrics.update(track,state);
+}
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let trackReveal;
+const mediaSession=navigator.mediaSession;
+let mediaPosition='';
+let androidMirrorKey='';
+const appliedAndroidFeedback=new Set();
+const visualRotation = bindVisualRotation($('#visual-stage'),$('#visual-grab'),()=>data.style,()=>save(data));
+const youtubeInline={panel:$('#youtube-inline'),frame:$('#youtube-video'),link:$('#youtube-original')};
+// The YouTube window sits right above the player bar, after the title and the like button.
+function placeYoutube() {
+  const panel=youtubeInline.panel, bar=$('.player');
+  if(!panel || panel.hidden || !bar)return;
+  let barBox=bar.getBoundingClientRect();
+  if(!barBox.height)barBox=$('.sidebar')?.getBoundingClientRect()||{top:innerHeight-80,left:8};
+  const width=Math.min(372,innerWidth-16);
+  let left=8;
+  if(innerWidth>820) {
+    const anchor=$('.player .player-like')||$('.player .now-playing');
+    left=anchor?anchor.getBoundingClientRect().right+14:barBox.left;
+  } else left=Math.max(8,(innerWidth-width)/2);
+  left=Math.min(Math.max(8,left),innerWidth-width-8);
+  panel.style.setProperty('--yt-left',Math.round(left)+'px');
+  panel.style.setProperty('--yt-bottom',Math.round(innerHeight-barBox.top+10)+'px');
+}
+new MutationObserver(placeYoutube).observe(youtubeInline.panel,{attributes:true,attributeFilter:['hidden']});
+addEventListener('resize',placeYoutube);
+setInterval(placeYoutube,1500);
+const androidAudio=createAndroidAudio();
+// Offline music was removed: free the space a short-lived version used in this browser.
+try {indexedDB?.deleteDatabase('ongaku-offline');} catch {}
+let androidInBackground=false;
+const appleMobile=/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+// Only phones stop an embedded YouTube player when the app goes to the background.
+const mobileWeb=appleMobile || /Android|Mobile/i.test(navigator.userAgent);
+const youtubeEverywhere=()=>!mobileWeb || androidAudio.keepsVideo();
+const canPlayHls=()=>androidAudio.available() || !!document.createElement('audio').canPlayType('application/vnd.apple.mpegurl');
+const audio = createAudio({audio:$('#audio'),standby:$('#audio-next'),frame:$('#provider-playback'),youtube:youtubeInline,android:androidAudio},
+  {update:refreshPlayer,ended:onEnd,error:onPlaybackError,message:toast,androidTrack:adoptAndroidTrack});
+// Last known Premium state, so Premium looks don't flicker before the profile loads.
+let premiumActive=(()=>{try {return localStorage.getItem('ongaku.premium.'+(browserProfile||'default'))==='1';} catch {return false;}})();
+const premiumOnly=message=>{toast(message+' — доступно с Seele Premium');go('premium');};
+const premiumActions=new Set(['visual','reset-visual','wallpaper','visual-color']);
+const premiumGroups=new Set(['clock']); // background is free, except «Своя картинка» (checked separately)
+// «Цвет и фон» (зерно, зимний фон на телефоне, затемнение, размытие, насыщенность, прозрачность панелей) теперь бесплатно.
+// Платными остаются визуализатор (движение, размер, скорость) и перекраска всего Seele.
+const premiumSwitches=new Set(['animate']);
+const premiumRanges=new Set(['visualScale','speed']);
+const listener=createListenerSession({
+  browserProfile,
+  onProfile:profile=>{
+    listenerViews.updateAvatar(profile);
+    listenerViews.requireHandle(profile);
+    premiumActive=!!profile.premium;
+    try {localStorage.setItem('ongaku.premium.'+(browserProfile||'default'),premiumActive?'1':'0');} catch {}
+    document.documentElement.dataset.premium=premiumActive?'on':'off';
+    // Premium ended: go back from a premium-only theme.
+    if(!premiumActive && themes[data.theme]?.premium){data.theme='aurora';data.style.accent='';save(data);}
+    theme();
+    if(view.name==='settings' && page.querySelector('#studio-player-color') && !page.querySelector('#player-c1')===premiumActive)renderSettings();
+  },
+  onExpired:()=>lockPlayer('/login')
+});
+const listenerViews=createListenerViews({page,session:listener,head,icon,escape:esc,signOut:signOutMember,syncLikes:openAccount,
+  rows:(list,scope)=>rows(list,scope),go:(name,id)=>go(name,id),toast:message=>toast(message)});
+audio.settings(data);
+// Эффекты звука (бас, усиление, скорость, 8D, эхо) работают только для прямого аудиопотока.
+// Если текущий трек играет во встроенном плеере SoundCloud, переключаем его на прямой поток с того же места —
+// иначе эффекты включались только со следующей песни. В плеер YouTube/Spotify звук не перехватить: честно говорим.
+let fxSwitching=false, fxEmbedHint=false;
+const fxNoDirect=new Set();
+async function effectsToCurrent(fx) {
+  const shaped=fx.gain || fx.rotate || fx.echo || fx.bands.some(Boolean) || Math.abs(fx.speed-1)>.001;
+  const mode=audio.state.mode;
+  if(!shaped || audio.state.android || playback.loading || !playback.current)return;
+  const item=playback.scItem;
+  if(mode==='soundcloud' && item?.url && audio.state.isPlaying && !fxSwitching && !fxNoDirect.has(item.url)) {
+    fxSwitching=true;
+    const track=playback.current, at=audio.state.time||0;
+    try {
+      const streams=await soundCloudStream(item.url,sourceSignal(null,9000),canPlayHls()).catch(()=>[]);
+      if(playback.current!==track || audio.state.mode!=='soundcloud')return;
+      if(streams.length && await audio.playMedia(streams,'sc-direct',{})) {
+        if(at>1)audio.seek(at);
+        refreshPlayer();
+        return;
+      }
+      // Прямой поток недоступен — возвращаем встроенный плеер с того же места.
+      fxNoDirect.add(item.url);
+      if(playback.current===track && !audio.state.mode)audio.embed('soundcloud',item,{startAt:at});
+      toast('Для этого трека эффекты звука недоступны');
+    } finally {fxSwitching=false;}
+    return;
+  }
+  if(['youtube','spotify'].includes(mode) && !fxEmbedHint) {
+    fxEmbedHint=true;
+    toast(mode==='youtube' ? 'В плеере YouTube работает только скорость, эквалайзер и эффекты — нет' : 'В плеере Spotify эффекты звука не работают');
+  }
+}
+const soundFx=createEffects({
+  apply:fx=>{audio.effects(fx);$('#sound-button')?.classList.toggle('fx-on',!!soundFx?.active());effectsToCurrent(fx);},
+  currentKey:()=>playback.current?trackKey(playback.current):'',
+  toast:message=>toast(message),
+});
+soundFx.mount($('#fx-panel'));
+audio.effects(soundFx.get());
+$('#sound-button')?.classList.toggle('fx-on',!!soundFx.active());
+
+const providerBadges = {youtube:'YT',soundcloud:'SC',spotify:'Spotify',apple:'iTunes'};
+const playScopes = {wave:[],page:[]};
+// Ключ трека (нормализованные название и артист) считаем один раз на объект: likeIndex вызывается
+// несколько раз в секунду, и раньше при тысячах лайков каждый вызов заново нормализовал все строки.
+const trackKeys = new WeakMap();
+const cachedKey = item => { let key = trackKeys.get(item); if (key === undefined) { key = trackKey(item); trackKeys.set(item,key); } return key; };
+const likeIndex = track => {
+  if (!track) return -1;
+  const id = track.id, key = trackKey(track);
+  return data.likes.findIndex(item => item.id === id || cachedKey(item) === key);
+};
+const isRejected = track => data.rejected.includes(trackKey(track));
+function toast(message,link) {
+  const el = $('#toast');
+  el.textContent = message;
+  if(link) {
+    const action=document.createElement('a');
+    action.href=link.url;
+    action.textContent=link.label;
+    action.target='_blank';
+    action.rel='noopener noreferrer';
+    el.append(' ',action);
+  }
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.hidden = true,link?10000:4100);
+}
+function range(el, percent = el.value) { el.style.setProperty('--range',Math.min(100,Math.max(0,Number(percent))) + '%'); }
+function artUrl(cover) {
+  return /^\.\/assets\/cover-[0-4]\.jpg$/.test(cover || '') ? cover : urlValue(cover)?.href || '';
+}
+function cover(track,play = false) {
+  const url = artUrl(track?.cover);
+  return '<span class="cover">' + icon('music') +
+    (url ? '<img alt="" loading="lazy" src="' + esc(url) + '">' : '') +
+    (play ? '<span class="cover-action">' + icon('play') + '</span>' : '') + '</span>';
+}
+document.addEventListener('error',event => {
+  if (event.target.matches?.('.cover img')) event.target.remove();
+},true);
+function storeTrack(track) {
+  rendered.set(track.id,track);
+  return esc(track.id);
+}
+function getTrack(id) {
+  return rendered.get(id) || data.likes.find(t => t.id === id) || data.history.find(t => t.id === id) || playback.queue.find(t => t.id === id);
+}
+function classActive(flag) { return flag ? ' active' : ''; }
+function chip(text,action,selected,attrs = '') {
+  return '<button class="chip' + classActive(selected) + '" data-action="' + action + '" aria-pressed="' + !!selected + '" ' + attrs + '>' + text + '</button>';
+}
+function btn(text,action,glyph,primary = false,attrs = '') {
+  return '<button class="' + (primary ? 'primary-button' : 'outline-button') + '" data-action="' + action + '" ' + attrs + '>' +
+    (glyph ? icon(glyph) : '') + text + '</button>';
+}
+function blank(title,description,glyph='music') {
+  return '<div class="empty"><span>' + icon(glyph) + '</span><strong>' + esc(title) + '</strong><div>' + esc(description) + '</div></div>';
+}
+function badge(platform) {
+  if (!Object.hasOwn(providerBadges,platform)) return '';
+  return '<span class="source-badge ' + platform + '" title="' + esc(platforms[platform]) + '">' + providerBadges[platform] + '</span>';
+}
+function refreshControls() {
+  $('#wave-controls').innerHTML = Object.entries(legends).map(([key,entry]) =>
+    '<div class="filter-card"><h3>' + icon(entry.icon) + esc(entry.label) + '</h3><div class="chips">' +
+    Object.entries(entry.choices).map(([id,label]) => chip(esc(label),'wave-filter',data.wave[key] === id,'data-group="' + key + '" data-value="' + id + '"')).join('') + '</div></div>').join('');
+  renderTaste();
+}
+function renderTaste() {
+  const profile = tasteProfile(data.likes);
+  const top = profile.artists.slice(0,3).map(artist=>artist.label).join(', ');
+  const desc = data.likes.length ?
+    '<b>'+data.likes.length+' в лайках</b>'+(top ? ' · '+esc(top) : '') : 'Лайкни треки, чтобы волна учла твой вкус.';
+  $('#taste-panel').innerHTML = '<div class="taste-line"><div><p>'+desc+'</p><p id="taste-affinity-note">Доля треков, похожих на твои лайки и плейлисты. Модель учитывает и дизлайки.</p></div><label class="studio-slider" for="taste-affinity"><span>Влияние лайков</span><output>'+data.wave.affinity+'%</output>' +
+    '<input id="taste-affinity" type="range" class="range" min="0" max="100" value="'+data.wave.affinity+'" aria-describedby="taste-affinity-note" style="--range:'+data.wave.affinity+'%"></label></div>';
+  $('#wave-intro').textContent = top && data.wave.affinity ? 'Любимые артисты и новые треки рядом с ними.' : 'Отмечай любимое, чтобы волна звучала ближе к тебе.';
+  $('#phone-wave-intro').textContent = top && data.wave.affinity ? 'Знакомый звук и новые открытия.' : 'Что послушаем сегодня?';
+}
+function renderMixes() {
+  const profile = tasteProfile(data.likes);
+  const featured = uniqueTracks([...data.likes.slice(0,18),...data.history.slice(0,5),...catalog]).filter(track=>artUrl(track.cover));
+  const labels = [profile.artists.slice(0,2).map(item=>item.label).join(' · '),'Похожий звук, новые песни',profile.artists[0]?.label || 'Глубже в знакомую музыку',playback.current?.title || 'Подборка от выбранной песни'];
+  const colors = ['#507886','#9c7858','#765669','#52626f'];
+  $('#mixes').innerHTML = Object.entries(waveModes).map(([mode,entry],i) => {
+    const covers = Array.from({length:4},(_,offset)=>{
+      if(mode === 'track' && offset===1 && artUrl(playback.current?.cover)) return cover(playback.current);
+      return cover(featured[(i*2+offset)%Math.max(1,featured.length)]);
+    }).join('');
+    return '<button class="mix-card" data-action="wave-mode" data-value="'+mode+'" aria-pressed="'+(playback.wave&&playback.waveMode===mode)+'">' +
+      '<span class="mix-art" style="--mix:'+colors[i]+'">'+covers+'<span class="mix-mark">'+icon(entry.icon)+'</span><span class="mix-preview">'+icon('play')+'</span></span>' +
+      '<b>'+esc(entry.title)+'</b><small>'+esc(labels[i] || entry.description)+'</small></button>';
+  }).join('');
+}
+function recents() {
+  const recent = data.history.slice(0,5);
+  const list = recent.length ? [...recent,...catalog.filter(item=>!recent.some(t=>sameTrack(item,t)))].slice(0,5) : catalog;
+  playScopes.wave = list;
+  $('#selection-title').textContent = recent.length ? 'Недавнее' : 'С чего начать';
+  $('#selection-subtitle').hidden = true;
+  const link = $('#history-link');
+  link.dataset.view = recent.length ? 'history' : 'search';
+  link.firstChild.textContent = recent.length ? 'Вся история ' : 'Найти треки ';
+  $('#cards').innerHTML = list.map(track =>
+    '<button class="music-card'+(sameTrack(track,playback.current) && (audio.state.mode || playback.loading) ? ' current' : '')+
+    '" data-action="track" data-id="'+storeTrack(track)+'" data-scope="wave" aria-label="Воспроизвести '+esc(track.title)+'">'+
+    cover(track,true)+'<span><strong>'+esc(track.title)+'</strong><small>'+esc(track.artist || track.album || '')+'</small></span></button>').join('');
+  $('#phone-recent').innerHTML=list.slice(0,4).map(track=>'<article class="phone-song"><button class="track-play" data-action="track" data-id="'+storeTrack(track)+'" data-scope="wave" aria-label="Воспроизвести '+esc(track.title)+'">'+
+    cover(track,true)+'<span><strong>'+esc(track.title)+'</strong><small>'+esc(track.artist || '')+'</small></span></button>'+
+    (track.duration ? '<span class="phone-song-time">'+timeText(track.duration)+'</span>' : '<span></span>')+
+    '<button class="icon-button" data-action="track-menu" data-id="'+storeTrack(track)+'" aria-label="Действия с треком">'+icon('more')+'</button></article>').join('');
+  renderMixes();
+  loadPhoneFeed();
+}
+function drawPhoneFeed() {
+  const albumCards=phoneFeed.albums.map((album,i)=>libraryCard(album.title,album.artist,'music',album,'data-action="phone-album" data-value="'+i+'"'));
+  const trackCards=phoneFeed.similar.map(track=>libraryCard(track.title,track.artist || '','music',track,
+    'data-action="track" data-scope="similar" data-id="'+storeTrack(track)+'"'));
+  playScopes.similar=phoneFeed.similar;
+  const rail=(name,cards)=>cards.length ? '<section><h2>'+name+'</h2><div class="phone-rail">'+cards.join('')+'</div></section>' : '';
+  $('#phone-discovery').innerHTML=rail('Релизы',albumCards)+rail('Похожее',trackCards);
+}
+function loadPhoneFeed() {
+  if(!phoneViewport.matches || view.name !== 'wave')return;
+  const profile=tasteProfile(data.likes);
+  const first=profile.artists[0]?.label || catalog[0].artist;
+  const second=profile.artists[1]?.label || catalog[1].artist;
+  const key=first+'|'+second;
+  if(key===phoneFeed.key)return;
+  phoneFeed.key=key;
+  const requests=[recentAlbums(first),recentAlbums(second),appleSearch(first)];
+  phoneFeed.pending=Promise.allSettled(requests).then(results=>{
+    if(key!==phoneFeed.key)return;
+    const value=i=>results[i].status==='fulfilled' ? results[i].value : [];
+    const albums=[...new Map([...value(0),...value(1)].map(a=>[a.collectionId,a])).values()];
+    phoneFeed.albums=albums.sort((a,b)=>Date.parse(b.date||0)-Date.parse(a.date||0)).slice(0,10);
+    phoneFeed.similar=uniqueTracks([...value(2),...catalog]).filter(track=>likeIndex(track)<0 && !isRejected(track)).slice(0,10);
+    drawPhoneFeed();
+  });
+}
+
+function refreshNav() {
+  const count = $('#likes-count');
+  count.textContent = data.likes.length;
+  count.hidden = !data.likes.length;
+  $('#side-playlists').innerHTML = data.playlists.map(p => '<button class="nav-button' + classActive(view.name === 'playlist' && view.playlist === p.id) +
+    '" data-view="playlist" data-id="' + esc(p.id) + '" title="' + esc(p.name) + '" aria-label="' + esc(p.name) + '">' + icon('folder') +
+    '<span class="ellipsis">' + esc(p.name) + '</span></button>').join('');
+  $$('.nav-button[data-view]').forEach(el => {
+    // On phones «Мои лайки» and playlists live inside «Медиатека», so that tab lights up for them; on wider screens
+    // they have their own buttons, and lighting both looked like two sections were open at once.
+    const insideLibrary=view.name==='group' || (phoneViewport.matches && ['playlist','likes'].includes(view.name));
+    const active = el.dataset.view === view.name && (view.name !== 'playlist' || view.playlist === el.dataset.id) || el.dataset.view === 'library' && insideLibrary && view.groupBack!=='search';
+    el.classList.toggle('active',active);
+    if (active) el.setAttribute('aria-current','page'); else el.removeAttribute('aria-current');
+    if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label',el.textContent.trim().replace(/\s+\d+$/,''));
+  });
+}
+function go(name,id = '',focus = false) {
+  const changed = view.name !== name || view.playlist !== id;
+  if (changed) {
+    view.name = name;
+    view.playlist = id;
+    view.localQuery = '';
+    view.localSource = 'all';
+    window.scrollTo(0,0);
+  }
+  document.documentElement.dataset.view=name;
+  $('#wave-view').hidden = name !== 'wave';
+  page.hidden = name === 'wave';
+  refreshNav();
+  if (name === 'wave') recents(); else renderPage();
+  if (name === 'search' && focus) searchInput.focus();
+}
+function rows(list, scope='page', playlist='') {
+  if (scope === 'page') playScopes.page = list;
+  // Лайки проверяем через готовые наборы, а не перебором всех лайков для каждой строки:
+  // при тысячах лайков старый способ давал миллионы сравнений на каждую перерисовку — отсюда лаги и вылеты.
+  const likedIds = new Set(), likedKeys = new Set();
+  for (const item of data.likes) { likedIds.add(item.id); likedKeys.add(cachedKey(item)); }
+  return '<div class="tracks">' + list.map(track => {
+    const id = storeTrack(track);
+    const liked = likedIds.has(track.id) || likedKeys.has(trackKey(track));
+    const current = sameTrack(track,playback.current) && (audio.state.mode || playback.loading);
+    const source = track.playPlatform || track.platform;
+    return '<article class="track' + classActive(current) + (current ? ' current' : '') + '">' +
+      '<button class="track-play" data-action="track" data-scope="' + scope + '" data-id="' + id + '" aria-label="Воспроизвести ' + esc(track.title) + '">' +
+      cover(track,true) + '<span><strong title="' + esc(track.title) + '">' + esc(track.title) + '</strong><small>' + esc(track.artist || '') + '</small></span></button>' +
+      '<div class="track-album" title="' + esc([track.album,track.genre].filter(Boolean).join(' · ')) + '">' + esc(track.album || track.genre || '—') + '</div>' +
+      '<div>' + badge(source) + '</div><div class="track-time">' + (track.duration ? timeText(track.duration) : '—') + '</div>' +
+      '<div class="track-controls"><button class="icon-button' + classActive(liked) + '" data-action="like" data-id="' + id +
+      '" aria-pressed="' + liked + '" aria-label="Лайк" title="Лайк">' + icon('heart') + '</button>' +
+      '<button class="icon-button" data-action="track-menu" data-id="' + id + '" data-playlist="' + esc(playlist) + '" aria-label="Действия с треком" title="Действия с треком">' + icon('more') + '</button></div></article>';
+  }).join('') + '</div>';
+}
+function head(title,copy='',actions='') {
+  return '<header class="page-top"><div><h1>' + esc(title) + '</h1>' + (copy ? '<p class="page-copy">' + esc(copy) + '</p>' : '') +
+    '</div>' + (actions ? '<div class="page-actions">' + actions + '</div>' : '') + '</header>';
+}
+function libraryTracks() {
+  const list = view.name === 'history' ? data.history : view.name === 'group' ? librarySelection : view.name === 'playlist' ? data.playlists.find(p => p.id === view.playlist)?.tracks || [] : data.likes;
+  const query = normalize(view.localQuery);
+  return list.filter(t => (!query || normalize([t.title,t.artist,t.album].join(' ')).includes(query)) &&
+    (view.localSource === 'all' || t.platform === view.localSource || t.playPlatform === view.localSource));
+}
+// Длинные списки показываем порциями: тысячи строк сразу подвешивают телефон.
+let libraryLimit = 200, libraryLimitFor = '';
+function libraryResults() {
+  const list = libraryTracks();
+  const containers = {history:['История пока пуста','Здесь появятся треки, которые ты слушал.'],playlist:['Плейлист пуст','Добавь трек через меню рядом с его названием.'],group:['Здесь пока пусто','Треки появятся после добавления лайков.'],likes:['Пока без лайков','Нажми сердечко рядом с треком или импортируй свою музыку.']};
+  const [title,copy] = view.localQuery || view.localSource !== 'all' ? ['Ничего не найдено','Попробуй изменить запрос или фильтр.'] : containers[view.name];
+  const listKey = view.name + '|' + view.playlist + '|' + view.localQuery + '|' + view.localSource;
+  if (listKey !== libraryLimitFor) { libraryLimitFor = listKey; libraryLimit = 200; }
+  if (!list.length) { $('#library-results').innerHTML = blank(title,copy,view.name === 'likes' ? 'heart' : 'music'); return; }
+  const html = rows(list.slice(0,libraryLimit),'page',view.name === 'playlist' ? view.playlist : '');
+  playScopes.page = list; // играть по порядку можно весь список, даже ещё не показанную часть
+  $('#library-results').innerHTML = html + (list.length > libraryLimit ?
+    '<div class="more-results">' + btn('Показать ещё (' + (list.length - libraryLimit) + ')','library-more','plus') + '</div>' : '');
+}
+const libraryTabs = {all:'Все',playlists:'Плейлисты',albums:'Альбомы',artists:'Исполнители'};
+function libraryGroups(key) {return groupedTracks(data.likes,key);}
+
+function libraryCard(title,copy,glyph,image,attrs) {
+  return '<button class="library-card" '+attrs+'>'+(image?.cover ? cover(image) : '<span class="cover">'+icon(glyph)+'</span>')+
+    '<strong>'+esc(title)+'</strong><small>'+esc(copy)+'</small></button>';
+}
+function iconAction(glyph,label,action,attrs='') {
+  return '<button class="icon-button" data-action="'+action+'" aria-label="'+esc(label)+'" title="'+esc(label)+'" '+attrs+'>'+icon(glyph)+'</button>';
+}
+function renderLibraryCards() {
+  const key=view.libraryTab;
+  const filter=normalize(view.localQuery);
+  const matches=value=>!filter || normalize(value).includes(filter);
+  const sorted=list=>view.librarySort ? [...list].sort((a,b)=>(a.name || a.title).localeCompare(b.name || b.title,'ru')) : list;
+  const playlists=key==='all'||key==='playlists' ? [
+    ...(matches('Мои лайки Любимые') ? [libraryCard('Мои лайки',data.likes.length+' треков','heart',null,'data-view="likes"')] : []),
+    ...sorted(data.playlists.filter(p=>matches(p.name))).map(p=>libraryCard(p.name,p.tracks.length+' треков','folder',p.tracks.find(t=>artUrl(t.cover)),'data-view="playlist" data-id="'+esc(p.id)+'"')),
+    ...(filter ? [] : [libraryCard('Плейлист по ссылке','Найти и лайкнуть треки','plus',null,'data-action="bulk"')])
+  ] : [];
+  const groups=key==='all' ? ['albums','artists'] : key==='playlists' ? [] : [key];
+  const cards=[...playlists,...groups.flatMap(group=>{
+    const list=libraryGroups(group);
+    const filtered=sorted(list.filter(x=>matches(x.title+' '+x.detail)));
+    return filtered.map(({title,detail,tracks,id})=>libraryCard(title,[detail,tracks.length+' треков'].filter(Boolean).join(' · '),
+      group==='artists' ? 'audio' : 'music',tracks.find(t=>artUrl(t.cover)),'data-action="library-group" data-group="'+group+'" data-value="'+esc(id)+'"'));
+  })];
+  $('#library-cards').innerHTML=cards.length ? '<div class="library-grid">'+cards.join('')+'</div>' :
+    blank(filter?'Ничего не найдено':'Пока пусто',filter?'Попробуй изменить запрос.':'Отметь треки, чтобы они появились в медиатеке.','folder');
+}
+function renderLibrary() {
+  librarySelection=[];
+  const key=view.libraryTab;
+  const tabs=Object.entries(libraryTabs).map(([value,label])=>chip(esc(label),'library-tab',key===value,'data-value="'+value+'"')).join('');
+  const desktop='<div class="library-title">'+head('Медиатека','Плейлисты, любимые треки и исполнители.',
+    btn('Лайкнуть по ссылке','bulk','heart',true)+btn('Импорт','import','download')+btn('Новый плейлист','new-playlist','plus'))+'</div>';
+  const phone='<div class="phone-library-toolbar"><h1>Медиатека</h1>'+
+    iconAction('sort','По алфавиту','library-sort','aria-pressed="'+view.librarySort+'"')+
+    iconAction('search','Поиск в медиатеке','library-query','aria-expanded="'+view.libraryFilter+'"')+
+    iconAction('plus','Добавить в медиатеку','library-add')+'</div>';
+  page.innerHTML=desktop+phone+'<div class="chips library-tabs">'+tabs+'</div>'+
+    (view.libraryFilter ? '<input id="phone-library-query" class="field phone-library-query" type="search" placeholder="Плейлист, альбом или артист" aria-label="Поиск в медиатеке" value="'+esc(view.localQuery)+'">' : '')+'<div id="library-cards"></div>';
+  $('#phone-library-query')?.addEventListener('input',event=>{view.localQuery=event.target.value;renderLibraryCards();});
+  renderLibraryCards();
+}
+function rememberQuery(query=search.query) {
+  if(!query.trim())return;
+  data.recentSearches=recentQuery(data.recentSearches,query);
+  save(data);
+}
+function catalogTabs() {
+  return '<div class="phone-search-tabs catalog-tabs" aria-label="Тип результатов">'+Object.entries(searchTypes).map(([id,label])=>
+    chip(label,'search-type',search.type===id,'data-value="'+id+'"')).join('')+'</div>';
+}
+function searchHistory() {
+  const entries=data.recentSearches;
+  return '<section class="search-recents"><header><h2>Недавние запросы</h2>'+
+    (entries.length ? '<button class="text-button" data-action="search-clear">Очистить</button>' : '')+
+    '</header>'+entries.map((query,i)=>'<div class="search-recent-row"><button class="recent-query" data-action="search-recall" data-value="'+i+'">'+icon('history')+'<span>'+esc(query)+'</span></button>'+
+    iconAction('x','Удалить запрос '+query,'search-remove','data-value="'+i+'"')+'</div>').join('')+
+    (entries.length ? '' : '<p class="page-status">Здесь появятся запросы, которые ты открывал.</p>')+'</section>';
+}
+function catalogCards(list) {
+  return '<div class="library-grid catalog-grid">'+list.map(item=>{
+    visibleSearchEntities.set(item.id,item);
+    const name=item.platform==='local'?'Медиатека':platforms[item.platform]||'';
+    const details=[item.artist,name,item.count?item.count+' треков':''].filter(Boolean).join(' · ');
+    const glyph=item.type==='artist'?'audio':item.type==='album'?'music':'folder';
+    return libraryCard(item.title,details,glyph,item,'data-action="search-entity" data-value="'+esc(item.id)+'"');
+  }).join('')+'</div>';
+}
+function matchingPlaylists() {
+  if(data.source==='spotify')return [];
+  const match=normalize(search.query);
+  return data.playlists.filter(p=>normalize(p.name).includes(match)).map(p=>({
+    id:'local:'+p.id,localId:p.id,title:p.name,count:p.tracks.length,cover:p.tracks.find(t=>artUrl(t.cover))?.cover,platform:'local',type:'playlist'
+  }));
+}
+function catalogSection(key,list,body) {
+  if(!list.length)return '';
+  const label=key==='tracks'?'Треки':entityLabels[key];
+  return '<section class="catalog-section"><header><h2>'+label+'</h2>'+
+    (list.length>(key==='tracks'?8:6) ? '<button class="text-button" data-action="search-type" data-value="'+key+'">Показать все</button>' : '')+
+    '</header>'+body+'</section>';
+}
+function searchResultBody() {
+  const {type,results,query,status}=search;
+  visibleSearchEntities.clear();
+  const playlists=[...matchingPlaylists(),...results.playlists];
+  if(type==='all' && query) {
+    const tracks=results.tracks;
+    const section=catalogSection('tracks',tracks,tracks.length?rows(tracks.slice(0,8)):'')+
+      catalogSection('artists',results.artists,results.artists.length?catalogCards(results.artists.slice(0,6)):'')+
+      catalogSection('playlists',playlists,playlists.length?catalogCards(playlists.slice(0,6)):'')+
+      catalogSection('albums',results.albums,results.albums.length?catalogCards(results.albums.slice(0,6)):'');
+    if(tracks.length)playScopes.page=tracks;
+    if(section)return section;
+  }
+  if(type==='tracks' && results.tracks.length) {
+    const list=results.tracks;
+    const first=rows(list.slice(0,search.shown));
+    playScopes.page=list;
+    return first+(list.length>search.shown ? '<div class="more-results">'+btn('Показать ещё','search-more','plus')+'</div>' : '');
+  }
+  const list=type==='playlists'?playlists:results[type]||[];
+  if(list.length && type!=='tracks') {
+    const first=catalogCards(list.slice(0,search.shown));
+    return first+(list.length>search.shown ? '<div class="more-results">'+btn('Показать ещё','search-more','plus')+'</div>' : '');
+  }
+  if(status && (searchBusy || searchFailed))return '';
+  if(type==='playlists' && !query)return '<div class="library-grid">'+
+    libraryCard('Плейлист по ссылке','Spotify, SoundCloud или YouTube','link',null,'data-action="bulk"')+'</div>';
+  return blank(query ? 'Ничего не найдено' : 'Что будем слушать?',
+    query ? 'Попробуй имя исполнителя, название без дополнительных слов или другой источник.' : 'Найди трек, исполнителя или плейлист. Можно вставить ссылку.','search');
+}
+// People found by @nickname or name, shown above music results.
+const peopleCache=new Map();
+async function peopleInSearch(query) {
+  query=(query||'').trim();
+  if(query.length<2 || readLink(query) || search.collection)return;
+  let people=peopleCache.get(query);
+  if(!people) {
+    try {people=(await listener.searchPeople(query)).people||[];} catch {people=[];}
+    peopleCache.set(query,people);
+    if(peopleCache.size>40)peopleCache.delete(peopleCache.keys().next().value);
+  }
+  if(view.name!=='search' || search.query.trim()!==query || !people.length || page.querySelector('.people-in-search'))return;
+  const block=document.createElement('section');
+  block.className='people-in-search';
+  block.innerHTML='<h2>Люди</h2><div class="people-list">'+people.slice(0,8).map(person=>'<button type="button" class="person-chip" data-view="user" data-id="'+esc(person.key)+'">'+
+    '<span class="listener-avatar">'+(person.avatar?'<img alt="" src="'+esc(person.avatar)+'">':icon('person'))+'</span><span><b>'+esc(person.nickname)+'</b>'+(person.handle?'<small>@'+esc(person.handle)+'</small>':'')+'</span></button>').join('')+'</div>';
+  const anchor=page.querySelector('.catalog-tabs')||page.firstElementChild;
+  if(anchor)anchor.after(block); else page.prepend(block);
+}
+function searchHeader() {
+  const title=head('Поиск музыки',search.query && !readLink(search.query) ? 'Результаты для «'+search.query+'»' : 'Треки, исполнители и плейлисты');
+  const phone=phoneViewport.matches;
+  const spotify=data.source==='spotify' && search.query && !readLink(search.query) && !searchBusy ?
+    '<a class="text-button spotify-search-link" href="https://open.spotify.com/search/'+encodeURIComponent(search.query)+
+      '" target="_blank" rel="noopener noreferrer">'+icon('link')+'Открыть поиск в Spotify</a>' : '';
+  return (phone?'':title)+catalogTabs()+spotify;
+}
+
+function renderPage() {
+  if(view.name==='profile'){listenerViews.profilePage();return;}
+  if(view.name==='leaders'){listenerViews.leadersPage();return;}
+  if(view.name==='user'){listenerViews.userPage(view.playlist);return;}
+  if(view.name==='premium'){listenerViews.premiumPage({returned:view.playlist==='returned'});return;}
+  if (view.name === 'library') {renderLibrary();return;}
+  if(view.name==='search') {
+    if(search.collection) {
+      const list=search.tracks,collection=search.collection;
+      const back=search.returnToResults?btn('К результатам','search-back','chevron'):'';
+      const original=urlValue(collection.url) ? '<a class="outline-button" href="'+esc(collection.url)+'" target="_blank" rel="noopener noreferrer">Открыть источник</a>' : '';
+      const actions=list.length ? btn('Слушать','play-search-collection','play')+btn('Лайкнуть все','like-search-collection','heart',true) : '';
+      page.innerHTML=head(collection.name||'Коллекция',[platforms[collection.platform],list.length?list.length+' доступных треков':''].filter(Boolean).join(' · '),back+actions+original)+
+        (collection.partial ? '<p class="page-status">Показаны доступные треки с этой страницы источника.</p>' : '')+
+        (list.length?rows(list):searchBusy?'<p class="page-status" role="status">Загружаем треки…</p>':
+          blank('Треки недоступны',search.status||'Попробуй поискать отдельную песню или открыть источник.','folder'));
+      return;
+    }
+    const status=search.status;
+    page.innerHTML=searchHeader()+
+      (phoneViewport.matches && !search.query && search.type!=='playlists' ? searchHistory() : '')+
+      (status ? '<p class="page-status" role="status">'+esc(status)+(searchFailed ? ' '+btn('Повторить','search-retry','history'):'')+'</p>' : '')+
+      (phoneViewport.matches && !search.query && search.type!=='playlists' ? '' : searchResultBody());
+    peopleInSearch(search.query);
+    return;
+  }
+  if (view.name === 'settings') { renderSettings(); return; }
+  const playlist = data.playlists.find(p => p.id === view.playlist);
+  const title = view.name === 'group' ? view.playlist : view.name === 'playlist' ? playlist?.name || 'Плейлист' : view.name === 'likes' ? 'Мои лайки' : 'История';
+  const actions = view.name === 'likes' ? btn('Случайные из лайков','shuffle-likes','shuffle',true)+btn('Перемешать список','reorder-likes','shuffle')+btn('Аккаунт','account','person')+btn('Лайкнуть по ссылке','bulk','heart')+btn('Импорт','import','download')+btn('Новый плейлист','new-playlist','plus') :
+    view.name === 'playlist' && playlist ? btn('Слушать плейлист','play-local-collection','play')+
+      btn('Лайкнуть все','like-local-collection','heart',true,playlist.tracks.length ? '' : 'disabled') + btn('Скопировать список','copy-playlist','list-music') :
+    view.name === 'group' ? btn('Назад','back-library','folder') : '';
+  const selector = Object.entries(platforms).map(([key,label]) => chip(esc(label),'library-filter',view.localSource === key,'data-value="' + key + '"')).join('');
+  const short = data.playlists.map(p => '<button class="chip' + classActive(p.id === view.playlist) + '" data-view="playlist" data-id="' + esc(p.id) + '">' + esc(p.name) + '</button>').join('');
+  page.innerHTML = head(title,view.name === 'likes' ? 'Твоя музыкальная библиотека' : '',actions) +
+    ((view.name === 'likes' || view.name === 'playlist') && short ? '<div class="page-filters">' + short + '</div>' : '') +
+    '<div class="page-filters"><input class="field" id="library-input" type="search" placeholder="Поиск в библиотеке" aria-label="Поиск в библиотеке" value="' +
+    esc(view.localQuery) + '"></div><div class="page-filters">' + selector + '</div><div id="library-results"></div>';
+  libraryResults();
+  $('#library-input').addEventListener('input',event => {view.localQuery = event.target.value;libraryResults();});
+}
+function renderCurrentPage() {
+  if (view.name === 'wave') recents();
+  else if (['likes','playlist','history','group'].includes(view.name)) libraryResults();
+  else if (view.name === 'library') renderLibrary();
+  else if (view.name === 'search') renderPage();
+}
+function renderSettings() {
+  page.innerHTML = head('Кастомизация','Настрой фон, визуализатор, плеер и расположение элементов.',btn('Вайб-режим','vibe','maximize',true)) +
+    '<section class="setting">'+languagePicker('Язык интерфейса')+'</section>'+
+    '<section class="setting account-setting"><h2>Аккаунт</h2><div class="listener-nav">'+
+    '<button class="outline-button" data-view="profile">'+icon('person')+'Мой профиль</button></div></section>'+
+    dnsSection()+
+    designControls(data,{esc,icon,chip,btn,themes,visualNames,premium:premiumActive});
+}
+// DNS для России: бесплатный Comss.one DNS помогает, если сервисы или сайт плохо открываются.
+// Windows-приложение умеет включать его само, Android открывает нужный раздел настроек,
+// в браузере сайт настройки менять не может — даём адрес и короткую инструкцию.
+const DNS_DOH='https://dns.comss.one/dns-query', DNS_HOST='dns.comss.one';
+if(new URLSearchParams(location.search).get('app')==='windows') {
+  try {localStorage.setItem('seele.app','windows');} catch {}
+  history.replaceState(history.state,'',location.pathname+location.hash);
+}
+const windowsApp=(()=>{try {return localStorage.getItem('seele.app')==='windows';} catch {return false;}})();
+const androidDns=()=>typeof window.SeeleNative?.openDnsSettings==='function';
+function dnsSection() {
+  const intro='<p class="studio-note">Если музыка или сайт плохо открываются из России, включи бесплатный DNS Comss.one. Он помогает обходить блокировки некоторых сервисов.</p>';
+  let body;
+  if(windowsApp) {
+    body='<div class="page-actions">'+btn('Включить DNS','dns-win-on','shield',true)+btn('Выключить DNS','dns-win-off','rotate')+'</div>'+
+      '<p class="studio-note">Seele перезапустится, и DNS будет работать в окне плеера.</p>';
+  } else if(androidDns()) {
+    body='<div class="page-actions">'+btn('Включить DNS','dns-android','shield',true)+'</div>'+
+      '<p class="studio-note">Откроются настройки телефона: «Частный DNS» → «Имя хоста» → вставь '+DNS_HOST+' (адрес уже скопирован). Работает для всего телефона.</p>';
+  } else {
+    body='<div class="page-actions">'+btn('Скопировать адрес DNS','dns-copy','download',true)+'</div>'+
+      '<p class="studio-note"><b>Chrome / Edge:</b> Настройки → Конфиденциальность → «Безопасный DNS» → «Свой поставщик» → вставь адрес.<br>'+
+      '<b>Android:</b> Настройки → Сеть → «Частный DNS» → «Имя хоста» → '+DNS_HOST+'.<br>'+
+      '<b>Приложения Seele</b> для Android и Windows включают DNS кнопкой прямо здесь.</p>';
+  }
+  return '<section class="setting dns-setting"><h2>'+icon('shield')+'DNS для России</h2>'+intro+body+'</section>';
+}
+function accentRGB() {
+  if (!data.style.accent) return themes[data.theme].rgb;
+  return data.style.accent.slice(1).match(/../g).map(hex=>parseInt(hex,16)).join(',');
+}
+function updateCoverBackdrop() {
+  if (data.style.background !== 'cover') return;
+  const art = artUrl(playback.current?.cover);
+  document.documentElement.style.setProperty('--scene-image',art ? 'url('+JSON.stringify(art)+')' : 'url("./assets/winter-park.jpg")');
+}
+matchMedia('(max-width:640px)').addEventListener?.('change',()=>theme());
+function theme() {
+  const current = themes[data.theme];
+  const style = data.style;
+  const root = document.documentElement;
+  const accent = style.accent || current.accent;
+  // Own wallpaper is a Premium look; without Premium the default winter park shows (the picture itself is kept).
+  const background = style.background === 'custom' && !premiumActive ? 'forest' : style.background;
+  const props = {
+    accent,bright:style.accent ? 'color-mix(in srgb, '+accent+', white 38%)' : current.bright,'accent-rgb':accentRGB(),hue:current.hue,
+    accent2:style.accent ? undefined : current.accent2,
+    bg:current.bg,side:current.side,panel:current.panel,surface:current.surface,radius:data.radius+'px',
+    'scene-shade':style.shade/100,'scene-blur':style.blur+'px','scene-saturation':style.saturation+'%',
+    'surface-opacity':(100-style.transparency)/100,'orb-size':style.visualScale/100,'orb-speed':(600/style.speed)+'s',
+    'text-scale':{small:.91,normal:1,large:1.13}[style.scale],
+    // Бесплатно: прозрачность дока (снизу или слева) и плеера. 1 = как раньше, 0 = полностью прозрачные.
+    'dock-alpha':1-style.dockTransparency/100,'player-alpha':1-style.playerTransparency/100,
+    'scene-image':background === 'custom' ? 'url('+JSON.stringify(style.wallpaper)+')' : 'url("./assets/winter-park.jpg")'
+  };
+  for (const [property,value] of Object.entries(props)) {
+    if (value !== undefined) root.style.setProperty('--'+property,String(value));else root.style.removeProperty('--'+property);
+  }
+  for (const key of ['layout','density','font','artwork','align','player']) root.dataset[key]=style[key];
+  // На телефоне всегда док снизу: «Меню слева» там не помещается (сохранённый выбор не трогаем).
+  if (matchMedia('(max-width:640px)').matches) root.dataset.layout='dock';
+  root.dataset.bg = background;
+  // Premium: the whole app in the person's colours
+  const paint=premiumActive && style.paintOn;
+  root.dataset.paint=paint?'on':'off';
+  root.dataset.paintBackdrop=paint && style.paintBackdrop?'on':'off';
+  if(paint) {
+    const rgb=hex=>hex.slice(1).match(/../g).map(part=>parseInt(part,16)).join(',');
+    const painted={bg:style.paintBg,side:style.paintDock,panel:style.paintPanel,
+      surface:'color-mix(in srgb, '+style.paintPanel+', '+style.paintText+' 6%)',raised:'color-mix(in srgb, '+style.paintPanel+', '+style.paintText+' 11%)',
+      line:'color-mix(in srgb, '+style.paintPanel+', '+style.paintText+' 16%)',text:style.paintText,
+      muted:'color-mix(in srgb, '+style.paintText+' 66%, '+style.paintBg+')',dim:'color-mix(in srgb, '+style.paintText+' 50%, '+style.paintBg+')',
+      accent:style.paintAccent,bright:'color-mix(in srgb, '+style.paintAccent+', white 38%)','accent-rgb':rgb(style.paintAccent),accent2:style.paintAccent2,
+      'paint-dock':style.paintDock};
+    for(const [property,value] of Object.entries(painted))root.style.setProperty('--'+property,value);
+  } else {
+    for(const property of ['text','muted','dim','raised','line','paint-dock'])root.style.removeProperty('--'+property);
+  }
+  // Premium player colour
+  const tint=premiumActive && style.playerColor;
+  root.dataset.playerTint=tint?'on':'off';
+  root.dataset.playerGlow=tint && style.playerGlow?'on':'off';
+  if(tint){root.style.setProperty('--player-c1',style.playerColor);root.style.setProperty('--player-c2',style.playerColor2||style.playerColor);}
+  root.dataset.glass = style.glass ? 'on' : 'off'; // бесплатно: Liquid Glass
+  root.style.setProperty('--glass-blur-user',style.glassBlur+'px');
+  // Преломление стекла (SVG-фильтр в backdrop-filter) умеют только Chrome/Edge; на телефонах выключено ради скорости.
+  root.dataset.refract = style.glass && !matchMedia('(max-width:640px)').matches && !!navigator.userAgentData?.brands?.some(b=>/Chrom/.test(b.brand)) ? 'on' : 'off';
+  root.dataset.animate = style.animate ? 'on' : 'off';
+  root.dataset.grain = style.grain ? 'on' : 'off';
+  root.dataset.mobileBackdrop = style.mobileBackdrop ? 'on' : 'off';
+  const grab = $('#visual-grab');
+  grab.hidden = data.visual==='none';
+  $('.hero').dataset.visual = data.visual;
+  $('#home-greeting').hidden = !style.greeting;
+  const time = new Date().getHours();
+  $('#home-greeting').textContent = time < 6 ? 'Доброй ночи' : time < 12 ? 'Доброе утро' : time < 18 ? 'Добрый день' : 'Добрый вечер';
+  $('#mix-section').hidden = !style.mixes;
+  $('#home-history').hidden = !style.history;
+  $('#vibe-clock').hidden = style.clock === 'off';
+  updateCoverBackdrop();
+}
+
+function soundUI() {
+  const eq = $('#eq-toggle');
+  if (!eq) { mixerUI(); return; }
+  eq.classList.toggle('on',data.eqEnabled);
+  eq.setAttribute('aria-checked',data.eqEnabled);
+  $('#eq-bands').classList.toggle('disabled',!data.eqEnabled);
+  $('#eq-presets').innerHTML = Object.entries(presets).map(([key,values]) => {
+    const active = values.every((n,i) => n === data.bands[i]);
+    return '<button class="preset' + classActive(active) + '" data-action="eq-preset" data-value="' + key +
+      '" aria-pressed="' + active + '">' + key + '</button>';
+  }).join('');
+  if (!$('#eq-bands').children.length) {
+    $('#eq-bands').innerHTML = frequencyLabels.map((value,index) => '<label class="eq-band"><output></output><input class="range" type="range" min="-12" max="12" data-band="' +
+      index + '" aria-label="' + value + ' Гц"><span>' + value + '</span></label>').join('');
+  }
+  $$('[data-band]').forEach((el,i) => {
+    const value = data.bands[i];
+    el.value = value;
+    el.disabled = !data.eqEnabled;
+    el.previousElementSibling.textContent = (value > 0 ? '+' : '') + value;
+    range(el,(value+12)/24*100);
+  });
+  mixerUI();
+}
+function mixerUI() {
+  if (!$('#mixer').children.length) {
+    $('#mixer').innerHTML = [['rain','Дождь'],['vinyl','Винил']].map(([key,label]) => '<div class="mixer-row"><div class="mixer-head">' +
+      icon(key) + '<span>' + label + '</span><button class="toggle" data-action="mix-toggle" data-value="' + key + '" role="switch" aria-label="' + label +
+      '"></button></div><input type="range" class="range" min="0" max="100" data-mix="' + key + '" aria-label="Громкость: ' + label + '"></div>').join('');
+  }
+  $$('[data-mix]').forEach(el => {
+    const {on, level} = data.mixer[el.dataset.mix];
+    el.value = level;
+    range(el);
+    const toggle = el.previousElementSibling.querySelector('button');
+    toggle.classList.toggle('on',on);
+    toggle.setAttribute('aria-checked',on);
+  });
+}
+const seekBars = Array.from({length:81},(_,i) => {
+  const bar = document.createElement('i');
+  const wave = Math.abs(Math.sin(i*1.57+.4)*Math.cos(i*.27) + .2*Math.sin(i*2.7));
+  bar.style.height = 4 + Math.floor(wave*13) + 'px';
+  return bar;
+});
+$('#seek-wave').append(...seekBars);
+function refreshPlayer(state = audio.state) {
+  try {reportDeviceState(state);} catch {}
+  listener.observe(state);
+  const track = playback.current;
+  syncAndroidControls(track,state);
+  if(state.mode || playback.loading || state.isPlaying) mobileActive=true;
+  if (document.documentElement.dataset.hasPlayback !== (mobileActive?'yes':'no')) document.documentElement.dataset.hasPlayback=mobileActive?'yes':'no';
+  const source = state.mode === 'direct' ? 'youtube' : state.mode === 'sc-direct' ? 'soundcloud' : state.mode === 'preview' ? 'apple' : state.mode || track?.playPlatform || track?.platform;
+  if (artKey !== track?.id + '|' + track?.cover) {
+    const hadArtwork = artKey !== undefined;
+    artKey = track?.id + '|' + track?.cover;
+    $('#player-art').innerHTML = cover(track);
+    $('#player-title').textContent = track?.title || 'Выбери трек';
+    $('#vibe-track').textContent = track ? trackQuery(track) : 'Моя волна';
+    if(hadArtwork && data.style.animate && !reducedMotion.matches) {
+      const offset=-9*(playback.swipeDirection || 1);
+      trackReveal?.cancel();
+      trackReveal = $('.now-playing').animate([
+        {opacity:.55,transform:'translateX('+offset+'px)'},
+        {opacity:1,transform:'none'}
+      ],{duration:245,easing:'cubic-bezier(.2,.75,.2,1)'});
+    }
+    playback.swipeDirection=0;
+    updateCoverBackdrop();
+    if(mediaSession && typeof MediaMetadata==='function' && track) {
+      const img=artUrl(track.cover);
+      try {
+        mediaSession.metadata=new MediaMetadata({title:track.title,artist:track.artist||'',album:track.album||'',
+          artwork:img?[{src:new URL(img,location.href).href}]:[]});
+      } catch {}
+    }
+  }
+  const shuffling=data.shuffle || playback.likedShuffle;
+  const repeating=data.repeat && !playback.likedShuffle;
+  const searching=playback.loading && !state.isPlaying;
+  const transitioning=!state.isPlaying && (state.buffering || (searching && playback.automatic));
+  const engaged=state.isPlaying || transitioning;
+  const flags = [track?.id,state.mode,engaged,transitioning,searching,playback.loading,playback.wave,likeIndex(track),shuffling,repeating,data.volume,source];
+  if (String(flags) !== lastFlags) {
+    lastFlags = String(flags);
+    if(mediaSession)try {mediaSession.playbackState=engaged?'playing':state.mode?'paused':'none';} catch {}
+    $('#player-artist').textContent = searching ? 'Ищем источник…' : transitioning ? 'Загружаем трек…' :
+      (track?.artist || track?.album || 'Моя волна') + (state.mode === 'preview' ? ' · Превью' : '');
+    const sourceEl = $('#player-source');
+    sourceEl.hidden = !source || source === 'soundcloud';
+    sourceEl.innerHTML = state.mode === 'preview' && urlValue(track?.apple) ?
+      '<a href="' + esc(track.apple) + '" class="source-badge apple" target="_blank" rel="noopener noreferrer" title="Открыть в iTunes">iTunes</a>' : badge(source);
+    const play = $('#play-main');
+    setIcon(play.querySelector('span'),engaged ? 'pause' : 'play');
+    play.setAttribute('aria-label',engaged ? 'Пауза' : 'Воспроизвести');
+    play.setAttribute('aria-busy',String(transitioning));
+    play.disabled = playback.loading && !engaged;
+    const wave = $('#wave-play');
+    setIcon(wave.firstElementChild,playback.wave && state.isPlaying ? 'pause' : 'play');
+    wave.lastElementChild.textContent = playback.wave ? playback.loading ? 'Подбираем треки…' : state.isPlaying ? 'Пауза' : 'Продолжить волну' : 'Запустить волну';
+    wave.disabled = playback.wave && playback.loading;
+    const mark = likeIndex(track) >= 0;
+    $('#player-like').classList.toggle('active',mark);
+    $('#player-like').setAttribute('aria-pressed',mark);
+    $('#player-like').disabled = !track;
+    $('#player-dislike').hidden = !playback.wave || !track;
+    $('#shuffle').classList.toggle('active',shuffling);
+    $('#repeat').classList.toggle('active',repeating);
+    $('#shuffle').setAttribute('aria-pressed',shuffling);
+    $('#repeat').setAttribute('aria-pressed',repeating);
+    $('#volume').value = data.volume;
+    range($('#volume'));
+    setIcon($('#mute span'),data.volume ? 'volume' : 'mute');
+    $('#mute').setAttribute('aria-label',data.volume ? 'Выключить звук' : 'Включить звук');
+    setIcon($('#vibe-view .play-main span'),engaged ? 'pause' : 'play');
+  }
+  $('#played-time').textContent = timeText(state.time);
+  lyricsView.update(track,state);
+  refreshNow(state);
+  $('#duration-time').textContent = timeText(state.total || (playback.loading ? 0 : track?.duration));
+  const progress = state.total ? Math.min(1,state.time/state.total) : 0;
+  const positionKey=state.mode && state.total>0 ? state.total+'|'+Math.floor(state.time) : '';
+  if(mediaSession && positionKey!==mediaPosition) {
+    mediaPosition=positionKey;
+    try {mediaSession.setPositionState(positionKey?{duration:state.total,playbackRate:1,position:Math.min(state.total,state.time)}:{});} catch {}
+  }
+  const position = Math.floor(progress*seekBars.length);
+  $('#seek').value = progress*1000;
+  $('#seek').disabled = !state.total || !state.mode;
+  if (timeFrame !== position) { timeFrame = position; seekBars.forEach((bar,i) => bar.classList.toggle('played',i < position)); }
+  const active=state.isPlaying && !playback.loading;
+  if(active && track) {
+    playedHistory.remember(track);
+    if(state.time<2 || (state.total && state.total-state.time<35))prepareNextTrack();
+  }
+  const playing=active && state.time>=1;
+  if (playing && track) {
+    clearTimeout(playbackStartTimer);
+    playback.exhausted=0;
+  }
+  if (playing && track && !playback.played.some(item => sameTrack(item,track))) {
+    const history = {...track,playPlatform:source};
+    playback.played.push(history);
+    if (playback.played.length > 150) playback.played.shift();
+    data.history = [history,...data.history.filter(item => !sameTrack(track,item))].slice(0,150);
+    const liked = likeIndex(track);
+    if (liked >= 0) data.likes[liked] = {...data.likes[liked],playPlatform:source};
+    if (playback.wave) waveSeen.add(trackKey(track));
+    save(data);
+    renderCurrentPage();
+  } else if (playing && track && data.history[0] && !sameTrack(track,data.history[0])) {
+    data.history = [{...track,playPlatform:source},...data.history.filter(item => !sameTrack(track,item))].slice(0,150);
+    save(data);
+    renderCurrentPage();
+  }
+}
+function syncAndroidControls(track,state) {
+  if(!androidAudio.supportsControls() || !track || (!state.mode && !playback.loading)) {
+    androidMirrorKey='';
+    return;
+  }
+  const liked=likeIndex(track)>=0, wave=playback.wave;
+  const position=Math.round(state.time*1000), duration=Math.round((state.total||track.duration||0)*1000);
+  const buffering=state.buffering || (!state.mode && playback.loading);
+  const key=state.android
+    ? JSON.stringify(['native',track.id,liked,wave])
+    : JSON.stringify([track.id,state.mode,state.isPlaying,buffering,Math.floor(position/1000),duration,liked,wave]);
+  if(androidMirrorKey===key)return;
+  const sent=state.android
+    ? androidAudio.send('liked',{id:track.id,value:liked,wave})
+    : androidAudio.send('web-state',{item:{...androidMetadata(track),liked},
+      playing:state.isPlaying,buffering,position,duration});
+  if(sent)androidMirrorKey=key;
+}
+function liked(track, announce = true) {
+  if (!track) return;
+  const index = likeIndex(track);
+  if (index >= 0) {
+    data.likes.splice(index,1);
+    if (announce) toast('Лайк снят');
+  } else {
+    const fromPlayer = sameTrack(track,playback.current);
+    const source = fromPlayer ? ({direct:'youtube','sc-direct':'soundcloud',preview:'apple'}[audio.state.mode] || audio.state.mode) : '';
+    data.likes.unshift(source ? {...track,playPlatform:source} : track);
+    data.rejected = data.rejected.filter(key => key !== trackKey(track));
+    if (announce) toast('Добавлено в «Мои лайки»');
+  }
+  if (playback.wave) refreshWaveQueue();
+  saveLikes();refreshNav();renderTaste();renderCurrentPage();refreshPlayer();
+}
+
+
+
+function uniqueTracks(list) {
+  const keys = new Set();
+  return list.filter(track => {
+    const key = trackKey(track);
+    if (keys.has(key)) return false;
+    keys.add(key);
+    return true;
+  });
+}
+// "Моя волна" v2: real recommendations (similar artists / artist radio from Deezer), soft mood & tempo.
+const tempoRange={slow:[0,98],medium:[90,128],fast:[122,999]};
+const moodRange={up:[112,999],chill:[0,112],sad:[0,108]};
+function waveScore(track,{profileWeights,topWeight,preferences,mode,likeKeys}) {
+  const artist=normalize(artistOf(track));
+  let points=Math.random()*1.5;
+  const affinity=(preferences.affinity??75)/100;
+  points+=(profileWeights.get(artist)||0)/topWeight*(mode==='discovery'?0:mode==='artists'?6:3)*affinity;
+  if(track.via==='radio')points+=2;
+  if(track.via==='related')points+=mode==='discovery'?3:1.2;
+  if(preferences.taste==='popular')points+=Math.log10(1+(track.popularity||0))*0.9;
+  if(preferences.taste==='liked' && likeKeys.has(trackKey(track)))points+=3;
+  const bpm=track.bpm||0;
+  if(bpm) {
+    const inRange=([min,max])=>bpm>=min&&bpm<=max;
+    if(tempoRange[preferences.tempo] && preferences.tempo!=='medium')points+=inRange(tempoRange[preferences.tempo])?2.5:-2;
+    if(moodRange[preferences.mood])points+=inRange(moodRange[preferences.mood])?1.5:-1;
+  }
+  if(preferences.mood==='phonk' && track.via==='mood')points+=3;
+  return points;
+}
+function spreadArtists(list,cap) {
+  const counts=new Map(), out=[], rest=[...list];
+  while(rest.length && out.length<22) {
+    const last=normalize(artistOf(out.at(-1)||{}));
+    const index=rest.findIndex(track=>{
+      const artist=normalize(artistOf(track));
+      return artist!==last && (counts.get(artist)||0)<cap;
+    });
+    if(index<0)break;
+    const [track]=rest.splice(index,1);
+    const artist=normalize(artistOf(track));
+    counts.set(artist,(counts.get(artist)||0)+1);
+    out.push(track);
+  }
+  return out;
+}
+async function waveBatch(cycle=playback.batch,selection={mode:playback.waveMode,seed:playback.waveSeed,offset:playback.waveBatchIndex}) {
+  if(!cycle)return [];
+  const list=await smartWaveBatch(cycle,selection).catch(error=>{
+    if(!cycle.signal.aborted)console.warn('Smart wave failed, using legacy wave',error);
+    return [];
+  });
+  if(list.length || cycle.signal.aborted)return list;
+  return legacyWaveBatch(cycle,selection);
+}
+async function smartWaveBatch(cycle,selection) {
+  const {signal}=cycle;
+  if(!data.likes.length && accountState.status==='syncing')await Promise.race([initialLikes,new Promise(resolve=>setTimeout(resolve,4000))]);
+  if(signal.aborted)return [];
+  const rejected=new Set(data.rejected);
+  const likes=data.likes.filter(track=>!rejected.has(trackKey(track)));
+  const playlistTracks=uniqueTracks(data.playlists.flatMap(playlist=>playlist.tracks.slice(0,24))).filter(track=>!rejected.has(trackKey(track)));
+  const library=uniqueTracks([...likes,...playlistTracks]);
+  const profile=tasteProfile(library);
+  const preferences={...data.wave};
+  const mode=selection.mode||'personal';
+  const blockedArtists=new Map();
+  data.rejected.slice(0,40).forEach((key,index)=>{
+    const artist=key.split('|')[1];
+    if(!artist)return;
+    const mark=blockedArtists.get(artist)||{count:0,recent:false};
+    mark.count++;mark.recent||=index<5;
+    blockedArtists.set(artist,mark);
+  });
+  const seedArtists=profile.artists.filter(item=>!blockedArtists.get(item.key)?.recent).map(item=>item.label).slice(0,6);
+  const language=waveLanguage(likes,playlistTracks,preferences.language,document.documentElement.lang);
+  const params=new URLSearchParams({mode,taste:preferences.taste,mood:preferences.mood,tempo:preferences.tempo,
+    lang:language==='ru'?'ru':'all',offset:String(selection.offset||0),artists:seedArtists.join('|')});
+  if(mode==='track' && selection.seed) {
+    params.set('seedArtist',artistOf(selection.seed)||'');
+    params.set('seedTitle',selection.seed.title||'');
+  }
+  const result=await json('./api/wave/mix?'+params,signal,15000);
+  if(signal.aborted)return [];
+  const likeKeys=new Set(likes.map(trackKey));
+  const libraryKeys=new Set(library.map(trackKey));
+  const recent=new Set(data.history.slice(0,80).map(trackKey));
+  const fresh=mode==='discovery' || preferences.taste==='fresh';
+  const currentKey=trackKey(playback.current||{});
+  let candidates=(result.tracks||[]).filter(track=>{
+    const key=trackKey(track), artist=normalize(artistOf(track)), mark=blockedArtists.get(artist);
+    if(!track.title || rejected.has(key) || waveSeen.has(key) || key===currentKey || recent.has(key))return false;
+    if(mark && (mark.recent || mark.count>=2))return false;
+    if(fresh && libraryKeys.has(key))return false;
+    if(language==='ru' && trackLanguage(track)!=='ru' && !profile.artists.some(item=>item.key===artist))return false;
+    return true;
+  });
+  if(preferences.taste==='liked' && mode!=='discovery' && library.length) {
+    const start=((selection.offset||0)*5)%library.length;
+    const familiar=[...library.slice(start),...library.slice(0,start)].filter(track=>!waveSeen.has(trackKey(track)) &&
+      trackKey(track)!==currentKey).slice(0,8);
+    candidates=[...familiar,...candidates];
+  }
+  const profileWeights=new Map(profile.artists.map(item=>[item.key,item.weight]));
+  const topWeight=profile.artists[0]?.weight||1;
+  const context={profileWeights,topWeight,preferences,mode,likeKeys};
+  const ranked=candidates.map(track=>({track,points:waveScore(track,context)}))
+    .sort((a,b)=>b.points-a.points).map(item=>item.track);
+  return spreadArtists(ranked,mode==='artists'||mode==='track'?4:2);
+}
+async function legacyWaveBatch(cycle=playback.batch,selection={mode:playback.waveMode,seed:playback.waveSeed,offset:playback.waveBatchIndex}) {
+  if (!cycle) return [];
+  const {signal} = cycle;
+  if(!data.likes.length && accountState.status==='syncing') {
+    const waiting=sourceSignal(signal,5500);
+    let finish;
+    await Promise.race([initialLikes,new Promise(resolve=>{
+      finish=resolve;
+      if(waiting.aborted)resolve();
+      else waiting.addEventListener('abort',finish,{once:true});
+    })]);
+    waiting.removeEventListener('abort',finish);
+    if(signal.aborted)return [];
+  }
+  const rejected = new Set(data.rejected);
+  const likes = data.likes.filter(track=>!rejected.has(trackKey(track)));
+  const playlistTracks=uniqueTracks(data.playlists.flatMap(playlist=>playlist.tracks.slice(0,24)))
+    .filter(track=>!rejected.has(trackKey(track))).slice(0,96);
+  const profile = tasteProfile(likes.length?likes:playlistTracks);
+  const params = {preferences:{...data.wave},profile,likes,playlistTracks,
+    language:waveLanguage(likes,playlistTracks,data.wave.language,document.documentElement.lang),rejected:data.rejected,
+    rejectedTracks:data.rejectedTracks,history:data.history,...selection};
+  const plan = wavePlan(params);
+  const lookupSignal=sourceSignal(signal,4200);
+  const blockedArtists=new Set(data.rejected.slice(0,5).map(key=>key.split('|')[1]));
+  const graphArtists=profile.artists.filter(item=>!blockedArtists.has(item.key));
+  const graphSeed=(params.mode==='track'?artistOf(params.seed):'') || graphArtists[params.offset%graphArtists.length]?.label;
+  const graph=graphSeed && (params.preferences.affinity>0 || params.preferences.taste==='popular')
+    ? json('./api/wave/related?'+new URLSearchParams({artist:graphSeed,taste:params.preferences.taste}),signal,6200).then(result=>result.tracks||[])
+    : Promise.resolve([]);
+  const results = await Promise.allSettled([graph,...plan.map(({query,platform,country}) => platform === 'youtube' ? youtubeSearch(query,lookupSignal) :
+    platform ? providerSearch(platform,query,lookupSignal) : appleSearch(query,lookupSignal,country))]);
+  if (signal.aborted) return [];
+  const includeLikes=params.preferences.taste==='liked' && params.mode!=='discovery';
+  const library=uniqueTracks([...likes,...playlistTracks]);
+  const start = (params.offset * 7) % Math.max(1,library.length);
+  const rotated = [...library.slice(start),...library.slice(0,start)].slice(0,96);
+  const familiar = includeLikes?rotated:[];
+  const foundByKey=new Map();
+  for(const track of results.flatMap(item=>item.status==='fulfilled'?item.value:[])) {
+    const key=trackKey(track), previous=foundByKey.get(key);
+    foundByKey.set(key,previous?{...previous,...track,
+      tags:[previous.tags,track.tags].filter(Boolean).join(' '),genre:previous.genre||track.genre,
+      preview:track.preview||previous.preview,bpm:track.bpm||previous.bpm,
+      related:previous.related||track.related,popularity:Math.max(previous.popularity||0,track.popularity||0)
+    }:track);
+  }
+  const found=[...foundByKey.values()];
+  const context = {...params,seen:waveSeen,history:data.history,rejected:data.rejected,current:playback.current};
+  const ranked = orderWave([...familiar,...found],context);
+  if(ranked.length)return ranked;
+  const measured=await measureWaveTempo([...found,...familiar],context,signal);
+  if(signal.aborted)return [];
+  const measuredByKey=new Map(measured.map(track=>[trackKey(track),track]));
+  const withTempo=track=>measuredByKey.get(trackKey(track))||track;
+  const rankedMeasured=orderWave([...familiar,...found].map(withTempo),context);
+  if(rankedMeasured.length)return rankedMeasured;
+  if(params.preferences.affinity>0 && library.length) {
+    const related=orderWave(found.map(withTempo),{...context,fallback:'related',preferences:{...params.preferences,affinity:100}});
+    if(related.length)return related;
+  }
+  if(includeLikes && rotated.length) {
+    const reserve={...context,fallback:'library'};
+    const backup=orderWave(rotated.map(withTempo),reserve);
+    if(backup.length)return backup;
+  }
+  const compatible=orderWave([...familiar,...found].map(withTempo),{...context,fallback:'compatible'});
+  if(compatible.length)return compatible.map(track=>({...track,waveUnverified:!matchesWave(track,params.preferences)}));
+  return params.language ? [] : orderWave(catalog,context);
+}
+async function measureWaveTempo(tracks,context,signal) {
+  if(typeof OfflineAudioContext!=='function')return [];
+  const {language,preferences,profile,rejected,current,seen}=context;
+  const artists=new Set(profile.artists.map(item=>item.key));
+  const scope=sourceSignal(signal,2500);
+  const saved=new Set([...context.likes,...context.playlistTracks].map(trackKey));
+  const candidates=uniqueTracks(tracks).filter(track=>{
+    const key=trackKey(track);
+    return !track.bpm && !rejected.includes(key) && !seen.has(key) && !sameTrack(track,current) &&
+      (preferences.taste==='liked' || !saved.has(key)) && (language!=='ru' || trackLanguage(track)==='ru') &&
+      (track.related || artists.has(normalize(artistOf(track))) || matchesWave(track,preferences,'mood')) &&
+      waveMoodEvidence(track,preferences.mood)>0 && matchesWave(track,preferences,true);
+  }).sort((a,b)=>waveMoodEvidence(b,preferences.mood)-waveMoodEvidence(a,preferences.mood) ||
+    Number(!!b.preview)-Number(!!a.preview) || (b.popularity||0)-(a.popularity||0)).slice(0,6);
+  const results=await Promise.allSettled(candidates.map(async track=>{
+    const match=track.preview?track:(await appleSearch(trackQuery(track),scope,language==='ru'?'RU':''))
+      .find(item=>sameTrack(item,track) && item.preview);
+    const bpm=await previewBpm(match?.preview,scope);
+    return bpm?{...track,bpm,preview:track.preview||match.preview,apple:track.apple||match.apple,
+      cover:track.cover||match.cover}:null;
+  }));
+  return results.flatMap(item=>item.status==='fulfilled' && item.value?[item.value]:[]);
+}
+
+async function replenish(automatic = false) {
+  const warm=playback.waveWarm;
+  playback.waveWarm=null;
+  playback.batch?.abort();
+  playback.batch = warm?.controller ?? new AbortController();
+  const cycle = playback.batch;
+  playback.loading = true;
+  playback.automatic=automatic;
+  refreshPlayer();
+  let list, interrupted=false;
+  try {
+    list=await (warm?.pending ?? waveBatch());
+    if(!list.length && !cycle.signal.aborted) {
+      playback.waveBatchIndex++;
+      list=await waveBatch();
+    }
+  } catch(error) {
+    if(!cycle.signal.aborted)console.warn('Wave selection failed',error);
+    list=[];
+    interrupted=true;
+  }
+  if (cycle.signal.aborted || !playback.wave) return;
+  playback.loading = false;
+  if (list.length) playback.waveBatchIndex++;
+  if (!list.length) {
+    playback.wave = false;
+    audio.reset();
+    toast(interrupted?'Подбор волны прервался. Можно запустить её снова.':
+      data.wave.affinity>0 && (data.likes.length || data.playlists.some(playlist=>playlist.tracks.length))
+      ? 'Не нашли достаточно похожих треков с этими фильтрами. Можно уменьшить влияние лайков или изменить настроение и темп.'
+      : 'Не нашли треков, подходящих по настроению и темпу. Попробуй другой фильтр.');
+    refreshPlayer();
+    return;
+  }
+  playback.queue = list;
+  playback.index = 0;
+  if(!playback.waveFallbackShown && list[0].waveUnverified) {
+    playback.waveFallbackShown=true;
+    toast('Включаем близкий трек. Его точное настроение или темп неизвестны.');
+  }
+  try {
+    await startTrack(list[0],{automatic,personal:true});
+  } catch(error) {
+    if(cycle.signal.aborted || playback.batch!==cycle)return;
+    console.warn('Wave playback failed',error);
+    unavailableTrack(true);
+  }
+}
+function providerFor(track) {
+  if (['youtube','soundcloud','spotify'].includes(track.platform)) return track.platform;
+  if (playback.likedShuffle && ['youtube','soundcloud','spotify'].includes(track.playPlatform))return track.playPlatform;
+  // Выбор платформы в строке поиска действует только на треки, запущенные из поиска.
+  // Волна, лайки, медиатека и плейлисты ищут звук на всех платформах.
+  return playback.fromSearch && data.source !== 'all' ? data.source : '';
+}
+function isValidVideo(video) {return /^[\w-]{11}$/.test(video || '');}
+function setQueue(track,list) {
+  clearPreparedTrack();
+  playback.fromSearch=false;
+  playback.likedShuffle=false;
+  playback.exhausted=0;
+  playback.randomNext=null;
+  playback.queue = uniqueTracks(list.length ? list : [track]);
+  const at=playback.queue.findIndex(item=>sameTrack(item,track));
+  if(at<0)playback.queue.unshift(track);
+  playback.index=Math.max(0,at);
+}
+function preferredEmbed(track,kind) {
+  if(!['spotify','soundcloud'].includes(kind))return null;
+  const link=readLink(track.platform===kind?track.url:track[kind]);
+  return link?.platform===kind && link.type==='track'?{provider:kind,item:{...track,...link}}:null;
+}
+function sourceSignal(signal,timeout) {
+  const deadline=AbortSignal.timeout(timeout);
+  return signal?AbortSignal.any([signal,deadline]):deadline;
+}
+async function findVideoSource(track,signal) {
+  const video=isValidVideo(track.video)?track:bestMatch(track,await youtubeSearch(trackQuery(track),sourceSignal(signal,4500)));
+  if(!video || signal?.aborted)return null;
+  const streams=await directAudio(video.video,sourceSignal(signal,5500),video.instance).catch(()=>[]);
+  return {provider:'youtube',streams,item:{...track,video:video.video,url:'https://www.youtube.com/watch?v='+video.video}};
+}
+async function findTrackSource(track,kind,signal,preserve=false) {
+  const soundcloud=findSoundCloud(track,sourceSignal(signal,3200));
+  const preview=findPreview(track,sourceSignal(signal,3600));
+  const youtube=findVideoSource(track,signal).catch(()=>null);
+  const background={soundcloud,preview,youtube};
+  let plan;
+  if(kind==='youtube')plan=await youtube;
+  if(kind==='soundcloud') {
+    const item=await soundcloud;
+    if(item)plan={provider:kind,item};
+  }
+  if(kind==='spotify' && (!preserve || track.platform!==kind)) {
+    const matches=await providerSearch(kind,trackQuery(track),sourceSignal(signal,2800)).catch(()=>[]);
+    const item=bestMatch(track,matches);
+    if(item)plan={provider:kind,item};
+  }
+  if(!plan && !signal.aborted) {
+    const full=[
+      soundcloud.then(item=>item?{provider:'soundcloud',item}:null),
+      youtube.then(item=>item?.streams.length?item:null)
+    ];
+    plan=await Promise.any(full.map(async result=>{
+      const source=await result;
+      if(!source)throw new Error('No full source');
+      return source;
+    })).catch(()=>null);
+  }
+  if(!plan && !signal.aborted) {
+    const item=await preview;
+    if(item?.preview)plan={provider:'apple',item};
+  }
+  if(!plan && !signal.aborted)plan=await youtube;
+  return plan && !signal.aborted?{...plan,background}:null;
+}
+function clearPreparedTrack() {
+  playback.prepared?.controller.abort();
+  playback.prepared=null;
+}
+function refreshPreparedQueue() {
+  clearPreparedTrack();
+  if(playback.current)audio.queueAndroid(playback.current.id,[]);
+  if(audio.state.isPlaying)prepareNextTrack();
+}
+function prepareNextTrack() {
+  if(data.repeat&&!playback.likedShuffle)return;
+  const track=followingTrack()?.track;
+  if(track)prepareTrack(track);
+  else prepareUpcomingWave();
+}
+function prepareUpcomingWave() {
+  if(playback.waveWarm || !playback.current)return;
+  const controller=new AbortController();
+  const selection=playback.wave?undefined:{mode:'track',seed:playback.current,offset:0};
+  const warm={controller,pending:null};
+  playback.waveWarm=warm;
+  warm.pending=waveBatch(controller,selection).catch(error=>{
+    if(!controller.signal.aborted)console.warn('Wave preload failed',error);
+    return [];
+  }).then(list=>{
+    if(playback.waveWarm===warm && !controller.signal.aborted && list[0])prepareTrack(list[0]);
+    return list;
+  });
+}
+function prepareTrack(track) {
+  const provider=providerFor(track);
+  const key=trackKey(track)+'|'+provider;
+  if(playback.prepared?.key===key && Date.now()-playback.prepared.at<90000)return;
+  clearPreparedTrack();
+  const controller=new AbortController();
+  const prepared={key,at:Date.now(),controller,source:null,background:null};
+  playback.prepared=prepared;
+  const {signal}=controller;
+  prepared.pending=Promise.resolve(preferredEmbed(track,provider)||findTrackSource(track,provider,signal)).then(async result=>{
+    if(result?.provider==='soundcloud' && !signal.aborted && !audio.state.android) {
+      const scStreams=await soundCloudStream(result.item.url,sourceSignal(signal,9000),canPlayHls()).catch(()=>[]);
+      if(scStreams.length)result={...result,scStreams};
+    }
+    prepared.source=result;
+    if(!signal.aborted)audio.warmProvider(result?.provider);
+    if(audio.state.android && !signal.aborted) {
+      prepareAndroidQueue(track,result,signal);
+    } else {
+      audio.prepareMedia(result?.streams?.[0] ?? result?.scStreams?.[0] ?? (result?.provider==='apple'?result.item.preview:null),signal);
+    }
+    return result;
+  });
+  // Start resolving alternate providers while the current track still has the audio session.
+  prepared.background=prepared.pending.then(plan=>{
+    if(signal.aborted)return {};
+    if(plan?.background)return plan.background;
+    const item=plan?.provider==='youtube'?plan.item:track;
+    return {
+      soundcloud:plan?.provider==='youtube'||plan?.provider==='spotify'?findSoundCloud(item,sourceSignal(signal,3200)):null,
+      preview:plan?.provider==='apple'?Promise.resolve(plan.item):findPreview(item,sourceSignal(signal,3600))
+    };
+  });
+}
+function androidMetadata(track) {
+  const {id,title,artist,album,genre,tags,bpm,cover,duration,platform,url,apple,video,soundcloud,spotify,preview}=track;
+  return {id,title,artist,album,genre,tags,bpm,cover,duration,platform,url,apple,video,soundcloud,spotify,preview,
+    liked:likeIndex(track)>=0,wave:playback.wave};
+}
+function androidQueueItem(track,plan) {
+  if(plan?.streams?.length)return {...androidMetadata({...track,video:plan.item.video}),kind:'direct',urls:plan.streams};
+  if(plan?.provider==='apple' && plan.item.preview)return {...androidMetadata(plan.item),kind:'preview',urls:[plan.item.preview]};
+  return null;
+}
+async function prepareAndroidQueue(track,plan,signal) {
+  const first=androidQueueItem(track,plan);
+  const parent=playback.current.id;
+  if(!first || !audio.queueAndroid(parent,[first]))return;
+  const index=playback.queue.findIndex(item=>sameTrack(item,track));
+  if(index<0 || data.shuffle || playback.likedShuffle)return;
+  const following=playback.queue.slice(index+1,index+4);
+  const ready=await Promise.allSettled(following.map(async item=>{
+    if(playback.wave && isRejected(item))return null;
+    const source=providerFor(item);
+    const resolved=preferredEmbed(item,source)||await findTrackSource(item,source,signal);
+    return androidQueueItem(item,resolved);
+  }));
+  if(signal.aborted)return;
+  const queued=[first];
+  for(const result of ready) {
+    if(result.status!=='fulfilled' || !result.value)break;
+    queued.push(result.value);
+  }
+  if(queued.length>1)audio.queueAndroid(parent,queued);
+}
+function adoptAndroidTrack({urls,kind,liked,wave,playRequest,...track}) {
+  clearPreparedTrack();
+  clearWarmWave();
+  clearTimeout(playbackStartTimer);
+  playback.epoch++;
+  playback.current=track;
+  playback.loading=false;
+  playback.automatic=true;
+  const index=playback.queue.findIndex(item=>sameTrack(item,track));
+  if(index>=0)playback.index=index;
+  else setQueue(track,[track]);
+  if(playback.wave)waveSeen.add(trackKey(track));
+}
+async function startTrack(track, {personal = false, source = '', preserve = false, automatic = false} = {}) {
+  if(!track || (!(automatic&&listener.canContinuePlayback()) && !listener.authorized() && !await verifyPlaybackAccess()))return;
+  const continuedVideo=audio.state.mode==='youtube';
+  audio.unlock();
+  clearTimeout(playbackStartTimer);
+  clearWarmWave();
+  if(playback.loading)playback.batch?.abort();
+  playback.controller?.abort();
+  const controller=new AbortController();
+  playback.controller=controller;
+  playback.epoch++;
+  const {signal}=controller;
+  playback.loading=true;
+  playback.automatic=automatic;
+  playback.current={...track};
+  playback.startedAt=Date.now();
+  if(!automatic)rapidSkips.length=0; // человек сам выбрал трек — счётчик быстрых пропусков с нуля
+  // Поиск звука не может длиться вечно: через 25 секунд считаем источник недоступным.
+  const searchLimit=setTimeout(()=>{
+    if(playback.controller!==controller || !playback.loading)return;
+    controller.abort();
+    unavailableTrack(track.platform==='apple'||personal||!!track.preview);
+  },25000);
+  signal.addEventListener('abort',()=>clearTimeout(searchLimit),{once:true});
+  soundFx.trackChanged();
+  playback.background=null;
+  playback.youtubeHandoff=null;
+  playback.randomNext=null;
+  playback.tried.clear();
+  if(playback.wave)waveSeen.add(trackKey(track));
+  const kind=source||providerFor(track);
+  const warm=playback.prepared;
+  if(warm?.key===trackKey(track)+'|'+kind && Date.now()-warm.at<90000) {
+    playback.prepared=null;
+    signal.addEventListener('abort',()=>warm.controller.abort(),{once:true});
+  } else clearPreparedTrack();
+  audio.hold(automatic,true);
+  renderCurrentPage();
+  const prepared=warm && !warm.controller.signal.aborted?warm:null;
+  if(prepared)playback.background=prepared.background;
+  let plan=preferredEmbed(track,kind)||prepared?.source;
+  if(!plan)plan=await (prepared?.pending||findTrackSource(track,kind,signal,preserve));
+  if(signal.aborted)return;
+  if(!playback.background && plan?.background)playback.background=plan.background;
+  const previewFallback=track.platform==='apple'||personal||!!track.preview;
+  if(plan?.provider==='apple') {
+    playback.current.preview=plan.item.preview;
+    playback.current.apple=plan.item.apple;
+    await playFallback(plan.item,signal,previewFallback);
+    return;
+  }
+  if(plan) {
+    if(plan.provider==='youtube')playback.current.video=plan.item.video;
+    if(plan.provider==='spotify')playback.current.spotify=plan.item.url;
+    if(plan.streams?.length && await audio.playMedia(plan.streams,'direct',{
+      backupOnBlock:automatic&&document.hidden,signal,track:androidMetadata(playback.current)
+    })) {
+      if(signal.aborted)return;
+      playback.loading=false;
+      watchPlaybackStart('direct');
+      refreshPlayer();
+      return;
+    }
+    if (signal.aborted) return;
+    if(plan.provider==='youtube') {
+      if(kind==='youtube' && (!document.hidden || androidAudio.keepsVideo()) && (!automatic || continuedVideo)) {
+        playYoutubeInline(plan.item,!automatic);
+        return;
+      }
+      if(await trySoundCloud(track,signal))return;
+      await playFallback(track,signal,previewFallback);
+      return;
+    }
+    if(plan.provider==='soundcloud') {
+      if(await playSoundCloud(plan.item,signal,{streams:plan.scStreams}) || signal.aborted)return;
+      if(await tryYoutubeFallback(playback.current,signal))return;
+      await playFallback(track,signal,previewFallback);
+      return;
+    }
+    playback.tried.add(plan.provider);
+    playback.loading=false;
+    audio.embed(plan.provider,plan.item);
+    watchPlaybackStart(plan.provider);
+    refreshPlayer();
+    return;
+  }
+  unavailableTrack(previewFallback);
+}
+async function playSoundCloud(item,signal,{startAt=0,streams=null}={}) {
+  playback.tried.add('soundcloud');
+  playback.scItem=item;
+  if(!streams?.length)streams=await soundCloudStream(item.url,sourceSignal(signal,9000),canPlayHls()).catch(()=>[]);
+  if(signal?.aborted)return true;
+  if(streams.length && await audio.playMedia(streams,'sc-direct',{signal,track:androidMetadata({...playback.current,soundcloud:item.url})})) {
+    if(signal?.aborted)return true;
+    if(startAt>0)audio.seek(startAt);
+    playback.loading=false;
+    watchPlaybackStart('sc-direct');
+    refreshPlayer();
+    return true;
+  }
+  if(signal?.aborted)return true;
+  playback.loading=false;
+  audio.embed('soundcloud',item,{startAt});
+  watchPlaybackStart('soundcloud');
+  refreshPlayer();
+  return true;
+}
+function playYoutubeInline(track,reveal) {
+  playback.tried.add('youtube');
+  playback.loading=false;
+  audio.embed('youtube',track);
+  const lookup=alternateAudioTrack(track);
+  const signal=playback.controller?.signal;
+  const alternate=Promise.resolve(playback.background).then(pool=>
+    pool?.soundcloud ?? findSoundCloud(track,sourceSignal(signal,3200))).then(item=>{
+    if(!item)return null;
+    if(!sameTrack(lookup,item) ||
+      (lookup.duration && item.duration && Math.abs(lookup.duration-item.duration)>12))return null;
+    audio.warmProvider('soundcloud');
+    return item;
+  }).catch(()=>null);
+  playback.youtubeHandoff={alternate,signal,epoch:playback.epoch,pending:false};
+  if(reveal)youtubeInline.panel.scrollIntoView({block:'start'});
+  watchPlaybackStart('youtube');
+  refreshPlayer();
+}
+async function handoffYoutubeInBackground() {
+  const handoff=playback.youtubeHandoff;
+  if(!mobileWeb && !androidInBackground)return;
+  // Seele 2.2+ for Android keeps the YouTube player running in the background itself.
+  if(androidAudio.keepsVideo())return;
+  if(!handoff || handoff.pending || audio.state.mode!=='youtube' || !audio.awaitingPlayback())return;
+  handoff.pending=true;
+  const alternate=await handoff.alternate;
+  const time=audio.state.time;
+  if(!alternate || (!document.hidden && !androidInBackground) || handoff.signal?.aborted ||
+    playback.youtubeHandoff!==handoff || handoff.epoch!==playback.epoch || audio.state.mode!=='youtube') {
+    handoff.pending=false;
+    return;
+  }
+  handoff.transferred=true;
+  audio.pause();
+  await playSoundCloud(alternate,handoff.signal,{startAt:time});
+}
+function alternateAudioTrack(track) {
+  if(!isValidVideo(track.video))return track;
+  const title=track.title.replace(/\s*[[(](?:official(?: music)? (?:video|audio)|music video|lyrics?(?: video)?|visualizer)[\])]\s*$/i,'').trim();
+  const parts=title.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  return parts?{...track,artist:parts[1],title:parts[2]}:{...track,title};
+}
+async function findPreview(track,signal) {
+  if(track.preview)return track;
+  if(signal?.aborted)return null;
+  const lookup=alternateAudioTrack(track);
+  const candidates=await appleSearch(trackQuery(lookup),signal).catch(()=>[]);
+  if(signal?.aborted)return null;
+  const found=bestMatch(lookup,candidates);
+  return found?.preview?{...track,preview:found.preview,apple:found.apple,cover:artUrl(track.cover)?track.cover:found.cover}:null;
+}
+async function playFallback(track,signal,force = false) {
+  if(signal?.aborted || !sameTrack(track,playback.current))return;
+  const current=playback.current;
+  const warm=await playback.background;
+  if(signal?.aborted || !sameTrack(track,playback.current))return;
+  const item=current.preview?current:warm?.preview?await warm.preview:await findPreview(current,sourceSignal(signal,3600));
+  if(signal?.aborted || !sameTrack(track,playback.current))return;
+  if(item)playback.current=item;
+  if (item?.preview && await audio.playMedia([item.preview],'preview',{signal,track:androidMetadata(item)})) {
+    if (signal?.aborted) return;
+    playback.loading = false;
+    watchPlaybackStart('preview');
+    refreshPlayer();
+    toast('Доступно превью iTunes.');
+    return;
+  }
+  if (signal?.aborted || !sameTrack(track,playback.current)) return;
+  if(await tryYoutubeFallback(playback.current,signal))return;
+  if(!signal?.aborted && sameTrack(track,playback.current))unavailableTrack(force);
+}
+// Предохранитель от бесконечного листания: если треки подряд не играют (звук не нашёлся, обрывается
+// или «заканчивается» сразу), после 5 быстрых пропусков за полторы минуты останавливаемся.
+const rapidSkips=[];
+function tooManySkips() {
+  const now=Date.now();
+  if(now-(playback.startedAt||0)>15000)return false; // трек нормально играл — это обычный переход
+  rapidSkips.push(now);
+  while(rapidSkips.length && now-rapidSkips[0]>90000)rapidSkips.shift();
+  return rapidSkips.length>=5;
+}
+function stopSkipping() {
+  rapidSkips.length=0;
+  playback.loading=false;
+  playback.controller?.abort();
+  audio.reset();
+  if(androidAudio.supportsControls())androidAudio.send('stop');
+  cancelWave();
+  refreshPlayer();
+  toast('Звук не находится для нескольких треков подряд, поэтому остановили, чтобы не листать бесконечно. Проверь интернет и включи трек ещё раз.');
+}
+function unavailableTrack(force=false) {
+  playback.loading = false;
+  audio.reset();
+  refreshPlayer();
+  if ((playback.wave || playback.likedShuffle || playback.automatic) && playback.exhausted < 5) {
+    if(tooManySkips()){stopSkipping();return;}
+    playback.exhausted++;
+    if(!document.hidden)toast('Аудио недоступно. Переходим к следующему треку.');
+    advance(1,{automatic:true});
+  } else {
+    if(androidAudio.supportsControls())androidAudio.send('stop');
+    playback.wave = false;
+    refreshPlayer();
+    const track=playback.current;
+    const spotify=readLink(track?.spotify)?.platform==='spotify'?track.spotify:'';
+    const youtube=isValidVideo(track?.video)?'https://www.youtube.com/watch?v='+track.video:'';
+    const link=spotify?{url:spotify,label:'Открыть в Spotify'}:youtube?{url:youtube,label:'Открыть на YouTube'}:null;
+    toast(link?'Аудио недоступно в плеере.':force?'По этому запросу звук сейчас недоступен.':'Источник недоступен. Попробуй другой трек.',link);
+  }
+}
+async function findSoundCloud(track,signal) {
+  const lookup=alternateAudioTrack(track);
+  if(!lookup.artist||signal?.aborted)return null;
+  const exact = track.soundcloud && readLink(track.soundcloud);
+  const candidates = exact ? [] : await providerSearch('soundcloud',trackQuery(lookup),signal).catch(() => []);
+  return signal?.aborted?null:exact?{...track,...exact}:bestMatch(lookup,candidates);
+}
+async function trySoundCloud(track,signal) {
+  if(playback.tried.has('soundcloud'))return false;
+  playback.tried.add('soundcloud');
+  const warm=await playback.background;
+  if(signal?.aborted || !sameTrack(track,playback.current))return false;
+  const item=warm?.soundcloud?await warm.soundcloud:await findSoundCloud(track,sourceSignal(signal,3200));
+  if (signal?.aborted || !sameTrack(track,playback.current)) return false;
+  if (!item) return false;
+  return playSoundCloud(item,signal);
+}
+async function tryYoutubeFallback(track,signal) {
+  if(document.hidden || playback.automatic || playback.tried.has('youtube'))return false;
+  const warm=await playback.background;
+  const item=isValidVideo(track.video)?track:(await (warm?.youtube??findVideoSource(track,signal)))?.item;
+  if(!item || signal?.aborted || !sameTrack(track,playback.current))return false;
+  playback.current.video=item.video;
+  playYoutubeInline(item,true);
+  return true;
+}
+function watchPlaybackStart(kind) {
+  clearTimeout(playbackStartTimer);
+  if(audio.state.android || kind==='youtube')return;
+  const epoch = playback.epoch;
+  const sourceEpoch=audio.state.epoch;
+  const waiting=()=>playback.epoch===epoch && audio.state.epoch===sourceEpoch && audio.state.mode===kind &&
+    audio.awaitingPlayback() && (playback.automatic || !audio.state.blocked) &&
+    !(audio.state.isPlaying && audio.state.time>=1);
+  if(!waiting())return;
+  playbackStartTimer=setTimeout(()=>{
+    if(!waiting())return;
+    audio.retryStart();
+    playbackStartTimer=setTimeout(()=>{if(waiting())onPlaybackError(kind);},6000);
+  },5000);
+}
+async function onPlaybackError(kind) {
+  const epoch=playback.epoch;
+  if(!listener.canContinuePlayback() && !listener.authorized() && !await verifyPlaybackAccess())return;
+  const track = playback.current;
+  const signal = playback.controller?.signal;
+  if (epoch!==playback.epoch || !track || signal?.aborted || playback.loading) return;
+  clearTimeout(playbackStartTimer);
+  playback.loading = true;
+  audio.reset();
+  if(kind==='sc-direct' && playback.scItem && !signal?.aborted) {
+    playback.loading=false;
+    audio.embed('soundcloud',playback.scItem);
+    watchPlaybackStart('soundcloud');
+    refreshPlayer();
+    return;
+  }
+  if(kind==='soundcloud' && playback.youtubeHandoff?.transferred) {
+    unavailableTrack();
+    return;
+  }
+  if(kind==='preview') {
+    if(!await tryYoutubeFallback(track,signal) && !signal?.aborted)unavailableTrack();
+    return;
+  }
+  if(kind==='direct' && !document.hidden && isValidVideo(track.video) && providerFor(track)==='youtube' && !playback.tried.has('youtube')) {
+    playYoutubeInline(track,!playback.automatic);
+    return;
+  }
+  if (['direct','youtube','spotify'].includes(kind) && await trySoundCloud(track,signal)) return;
+  playFallback(track,signal);
+}
+async function onEnd() {
+  const epoch=playback.epoch;
+  if(!listener.canContinuePlayback() && !listener.authorized() && !await verifyPlaybackAccess())return;
+  if(epoch!==playback.epoch)return;
+  if (data.repeat && !playback.likedShuffle && audio.state.total > 0) {audio.seek(0);audio.resume();return;}
+  if(tooManySkips()){stopSkipping();return;}
+  advance(1,{automatic:true});
+}
+function followingTrack() {
+  const forward=!playback.wave && playedHistory.peek(1);
+  if(forward)return {track:forward,history:true};
+  const {queue,index,current}=playback;
+  if(playback.likedShuffle) {
+    const next=queue.findIndex((track,i)=>i>index && likeIndex(track)>=0);
+    if(next>=0)return {track:queue[next],index:next};
+    const cycle=shuffleCycle(uniqueTracks(data.likes),current,sameTrack);
+    if(!cycle.length)return null;
+    playback.queue=[current,...cycle];
+    playback.index=0;
+    return {track:cycle[0],index:1};
+  }
+  if(data.shuffle&&!playback.wave&&queue.length>1) {
+    const next=playback.randomNext??shuffleOrder(queue.map((_,i)=>i).filter(i=>i!==index))[0];
+    playback.randomNext=next;
+    return {track:queue[next],index:next};
+  }
+  const next=queue.findIndex((track,i)=>i>index && (!playback.wave || (!isRejected(track)&&!sameTrack(track,current))));
+  return next<0?null:{track:queue[next],index:next};
+}
+async function advance(direction,{automatic=false,mediaControl=false}={}) {
+  if(automatic && playback.loading && !mediaControl)return;
+  const next=direction>0?followingTrack():null;
+  const track=direction<0
+    ? playedHistory.previous(playback.current) || playback.queue[playback.index-1]
+    : next?.history?playedHistory.step(1):next?.track;
+  if(!track) {
+    if(direction<0){audio.seek(0);return;}
+    if(automatic && !playback.wave && playback.current) {
+      playback.wave=true;
+      playback.fromSearch=false;
+      playback.likedShuffle=false;
+      playback.waveMode='track';
+      playback.waveSeed=playback.current;
+      playback.waveBatchIndex=0;
+      waveSeen.clear();
+      waveSeen.add(trackKey(playback.current));
+      renderMixes();
+    }
+    if(playback.wave){await replenish(automatic);return;}
+    toast('Очередь закончилась.');
+    return;
+  }
+  const index=next?.index??playback.queue.findIndex(item=>sameTrack(item,track));
+  if(index>=0)playback.index=index;
+  if(audio.skipAndroid(track.id))return;
+  await startTrack(track,{personal:playback.wave,automatic});
+}
+function cancelWave() {
+  clearTimeout(playbackStartTimer);
+  playback.wave = false;
+  refreshPlayer();
+  renderMixes();
+  playback.batch?.abort();
+  clearWarmWave();
+}
+function clearWarmWave() {
+  playback.waveWarm?.controller.abort();
+  playback.waveWarm=null;
+}
+async function startWave(mode = playback.wave ? playback.waveMode : "personal", seed = null) {
+  if(!listener.authorized() && !await verifyPlaybackAccess())return;
+  audio.unlock();
+  if (playback.wave && playback.waveMode === mode && !seed) {
+    if (playback.loading) return;
+    if (audio.state.mode) {togglePlay();return;}
+    replenish();
+    return;
+  }
+  playback.controller?.abort();
+  clearPreparedTrack();
+  clearWarmWave();
+  audio.hold();
+  playback.wave = true;
+  playback.fromSearch=false;
+  playback.likedShuffle=false;
+  playback.waveMode = mode;
+  playback.waveSeed = mode === 'track' ? seed || playback.current : null;
+  playback.waveBatchIndex = 0;
+  playback.waveFallbackShown = false;
+  playback.exhausted = 0;
+  waveSeen.clear();
+  renderMixes();
+  replenish();
+}
+function refreshWaveQueue() {
+  clearWarmWave();
+  if (!playback.wave) return;
+  clearPreparedTrack();
+  if(playback.current)audio.queueAndroid(playback.current.id,[]);
+  playback.queue = [playback.current];
+  playback.index = 0;
+}
+function tuneWave() {
+  if (view.name !== 'wave') go('wave');
+  const panel = $('#wave-settings');
+  panel.hidden = !panel.hidden;
+  $('#tune-wave').setAttribute('aria-expanded',String(!panel.hidden));
+  $('#tune-wave').classList.toggle('active',!panel.hidden);
+  if (!panel.hidden) panel.scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+function rejectTrack(target) {
+  const key = trackKey(target);
+  data.rejected = [key,...data.rejected.filter(item => item !== key)].slice(0,500);
+  data.rejectedTracks = [target,...data.rejectedTracks.filter(item=>trackKey(item)!==key)].slice(0,500);
+  const likedIndex = likeIndex(target);
+  if (likedIndex >= 0) data.likes.splice(likedIndex,1);
+  refreshWaveQueue();
+  saveLikes();refreshNav();renderTaste();renderCurrentPage();refreshPlayer();
+}
+function dislike() {
+  const target = playback.current;
+  if (!playback.wave || !target) return;
+  rejectTrack(target);
+  continueAfterDislike();
+}
+function continueAfterDislike() {
+  toast('Трек исключён из волны');
+  playback.controller?.abort();
+  audio.hold();
+  playback.loading = false;
+  advance(1,{automatic:true,mediaControl:true});
+}
+
+function onAndroidControl(command) {
+  const {action,id,track:raw,position}=command;
+  if(action==='background' || action==='foreground') {
+    androidInBackground=action==='background';
+    if(androidInBackground)handoffYoutubeInBackground();
+    return;
+  }
+  if(!raw?.id)return;
+  const {urls,kind,liked:marked,wave,playRequest,...track}=raw;
+  if(action==='like' || action==='dislike') {
+    if(!id)return;
+    if(!appliedAndroidFeedback.has(id)) {
+      if(action==='like' && Boolean(marked)!==(likeIndex(track)>=0))liked(track,false);
+      if(action==='dislike' && (command.wave ?? (playback.wave && raw.wave===true))) {
+        rejectTrack(track);
+        if(command.replan && playback.wave && sameTrack(track,playback.current))continueAfterDislike();
+      }
+      appliedAndroidFeedback.add(id);
+      if(appliedAndroidFeedback.size>200)appliedAndroidFeedback.delete(appliedAndroidFeedback.values().next().value);
+    }
+    androidAudio.send('feedback-ack',{id});
+    return;
+  }
+  if(!sameTrack(track,playback.current))return;
+  switch(action) {
+    case 'play':
+      if(!audio.state.isPlaying && !playback.loading && !audio.state.buffering)togglePlay();
+      break;
+    case 'pause':
+      if(playback.youtubeHandoff?.pending && !playback.youtubeHandoff.transferred)playback.youtubeHandoff=null;
+      if(playback.loading) {
+        stopPlayback({keepControls:true});
+        androidAudio.send('web-state',{item:androidMetadata(track),playing:false,buffering:false});
+      } else audio.pause();
+      break;
+    case 'next': advance(1,{automatic:true,mediaControl:true}); break;
+    case 'previous': advance(-1,{automatic:true,mediaControl:true}); break;
+    case 'seek': if(Number.isFinite(position))audio.seek(position/1000); break;
+    case 'stop': stopPlayback(); break;
+  }
+}
+
+function enrichProvider(track, apple) {
+  const match = bestMatch(track,apple);
+  if (!match) return track;
+  return {...track,artist:match.artist || track.artist,album:match.album,genre:track.genre || match.genre,
+    cover:match.cover || track.cover,duration:track.duration || match.duration,preview:match.preview,apple:match.apple};
+}
+let searchBusy=false;
+let searchFailed=false;
+function resetSearch(query) {
+  search.controller?.abort();
+  search.query=searchQuery(query);
+  search.status=search.query ? 'Ищем музыку…' : '';
+  search.results=blankCatalog();
+  search.tracks=[];
+  search.collection=null;
+  search.returnToResults=false;
+  search.shown=30;
+  searchBusy=!!search.query;
+  searchFailed=false;
+}
+function updateSearch() {
+  if(view.name==='search')renderPage();
+}
+async function showSearchEntity(entity,back=false) {
+  search.controller?.abort();
+  const controller=new AbortController();
+  search.controller=controller;
+  search.returnToResults=back;
+  search.collection={name:entity.title,platform:entity.platform,url:entity.url,type:entity.type};
+  search.tracks=[];
+  searchBusy=true;
+  go('search');
+  const {signal}=controller;
+  const link=readLink(entity.url) || {platform:entity.platform,url:entity.url,type:entity.type};
+  let result;
+  if(entity.platform==='apple')result={tracks:await albumSongs(entity.catalogId,signal).catch(()=>[])};
+  else result=await resolveCollection(link,signal);
+  if(signal.aborted)return;
+  const title=entity.title || result.name;
+  if(!result.tracks.length && entity.type==='artist' && title) {
+    const source=entity.platform==='apple'?'apple':entity.platform;
+    const found=await searchCatalog(source,'tracks',title,signal).catch(blankCatalog);
+    if(signal.aborted)return;
+    const key=normalize(title);
+    result={...result,tracks:found.tracks.filter(track=>normalize(track.artist)===key || normalize(track.title).startsWith(key+' '))};
+  }
+  searchBusy=false;
+  search.tracks=result.tracks;
+  search.collection={...search.collection,...result,name:title||result.name||'Коллекция'};
+  search.status=search.tracks.length ? '' : 'Источник не вернул доступные треки.';
+  updateSearch();
+}
+async function runSearch(query) {
+  resetSearch(query);
+  const q=search.query;
+  const controller=new AbortController();
+  search.controller=controller;
+  const {signal}=controller;
+  if(!q){search.linkOpen='';updateSearch();return;}
+  const link=readLink(q);
+  updateSearch();
+  if(link) {
+    if(['playlist','album','profile','artist','user'].includes(link.type)) {
+      showSearchEntity({...link,type:link.type==='profile'?'artist':link.type});
+      return;
+    }
+    const track=await metadata(link,signal);
+    if(signal.aborted)return;
+    search.tracks=[track];search.results.tracks=[track];
+    search.status='';searchBusy=false;
+    updateSearch();
+    if(search.linkOpen!==q) {
+      search.linkOpen=q;
+      cancelWave();setQueue(track,[track]);startTrack(track,{preserve:true});
+    }
+    return;
+  }
+  search.linkOpen='';
+  const source=data.source,type=search.type;
+  if(source==='spotify') {
+    try {
+      let results=await searchCatalog('spotify',type,q,signal);
+      let fallback=false;
+      if(!signal.aborted && ['all','tracks'].includes(type) && !Object.values(results).some(list=>list.length)) {
+        results=await searchCatalog('apple','tracks',q,signal).catch(blankCatalog);
+        fallback=!!results.tracks.length;
+      }
+      if(signal.aborted)return;
+      search.results=results;
+      search.tracks=results.tracks;
+      search.status=fallback?'Показаны совпадения из iTunes. Открой поиск в Spotify для его каталога.':'';
+    } catch {
+      if(signal.aborted)return;
+      searchFailed=true;
+      search.status='Поиск Spotify временно недоступен.';
+    }
+    searchBusy=false;
+    updateSearch();
+    return;
+  }
+  const plan=searchPlan(source,type);
+  const parts=new Map();
+  function mergeParts() {
+    search.results=combineSearch([...parts.values()],q);
+    search.tracks=search.results.tracks;
+  }
+  if(['tracks','all'].includes(type)) {
+    const terms=normalize(q).split(' ').filter(Boolean);
+    const local=uniqueTracks([...data.likes,...data.history]).filter(track=>{
+      const metadata=normalize(trackQuery(track));
+      return (source==='all'||track.platform===source||track.playPlatform===source) && terms.length>0 && terms.every(word=>metadata.includes(word));
+    });
+    if(local.length)parts.set('library',{...blankCatalog(),tracks:local});
+  }
+  if(parts.size){mergeParts();updateSearch();}
+  let failures=0;
+  const requests=plan.map(async platform=>{
+    try {
+      const found=await searchCatalog(platform,type,q,signal);
+      if(signal.aborted)return;
+      parts.set(platform,found);
+      mergeParts();
+      search.status=plan.length>1?'Ещё проверяем другие источники…':'';
+      updateSearch();
+    } catch {
+      if(!signal.aborted)failures++;
+    }
+  });
+  await Promise.all(requests);
+  if(signal.aborted)return;
+  searchBusy=false;
+  const hasResults=type==='all' ? Object.values(search.results).some(list=>list.length) : !!search.results[type]?.length;
+  const local=type==='playlists'&&matchingPlaylists().length>0;
+  searchFailed=failures===plan.length && !hasResults && !local;
+  search.status=searchFailed ? 'Источники сейчас не ответили.' :
+    failures && !hasResults && !local ? 'Часть источников сейчас недоступна.' : '';
+  updateSearch();
+}
+searchInput.addEventListener('input',()=>{
+  clearTimeout(search.timer);
+  const q=searchInput.value.trim();
+  resetSearch(q);
+  go('search');
+  if(!q || readLink(q)){runSearch(q);return;}
+  search.timer=setTimeout(()=>runSearch(q),data.source==='spotify'?600:350);
+});
+$('#search-form').addEventListener('submit',event=>{
+  event.preventDefault();clearTimeout(search.timer);rememberQuery(searchInput.value);searchInput.blur();
+  const q=searchQuery(searchInput.value);
+  if(view.name!=='search')go('search');
+  if(q!==search.query || searchBusy || searchFailed)runSearch(q);
+});
+let restingViewport = window.visualViewport?.height || innerHeight;
+function phoneKeyboard() {
+  const visible = window.visualViewport?.height || innerHeight;
+  const focused = phoneViewport.matches && document.activeElement === searchInput;
+  if(!focused)restingViewport=visible;
+  document.documentElement.dataset.searchFocused=focused && Math.max(restingViewport,innerHeight)-visible>100 ? 'yes' : 'no';
+}
+searchInput.addEventListener('focus',phoneKeyboard);
+searchInput.addEventListener('blur',phoneKeyboard);
+window.visualViewport?.addEventListener('resize',phoneKeyboard);
+function phoneSource() {
+  const source=$('#phone-source-icon');
+  source.dataset.platform=data.source;
+  setIcon(source,{soundcloud:'audio',youtube:'play',spotify:'music',all:'audio'}[data.source]);
+}
+$('#source').value = data.source;
+phoneSource();
+$('#source').addEventListener('change',event => {
+  data.source = event.target.value;
+  phoneSource();
+  save(data);
+  if (searchInput.value.trim()) {clearTimeout(search.timer);go('search');runSearch(searchInput.value);}
+});
+
+
+function modal(title,body) {
+  if (dialog.open) dialog.close();
+  dialog.innerHTML = '<div class="dialog-top"><h2>' + esc(title) + '</h2><button class="icon-button soft" data-action="close-dialog" aria-label="Закрыть">' +
+    icon('x') + '</button></div>' + body;
+  dialog.showModal();
+}
+function newPlaylist(track = null) {
+  modal('Новый плейлист','<form id="playlist-form"><label>Название<input class="field" id="playlist-name" maxlength="60" required placeholder="Например, Ночной город"></label>' +
+    '<div class="form-actions"><button type="button" class="outline-button" data-action="close-dialog">Отмена</button><button class="primary-button">Создать</button></div></form>');
+  $('#playlist-name').focus();
+  $('#playlist-form').addEventListener('submit',event => {
+    event.preventDefault();
+    const name = $('#playlist-name').value.trim();
+    if (!name) return;
+    const id = crypto.randomUUID();
+    data.playlists.push({id,name,tracks:track ? [track] : []});
+    save(data);
+    dialog.close();
+    go('playlist',id);
+    toast('Плейлист создан');
+  });
+}
+// ---------- Devices: play on another tab/app of the same account ----------
+const remote={id:'',name:'',state:null};
+const devices=createDevices({
+  onDevices:list=>{
+    if(remote.id && !list.some(device=>device.id===remote.id)){toast('«'+remote.name+'» отключилось');remote.id='';remote.state=null;}
+    else if(remote.id)remote.state=list.find(device=>device.id===remote.id)?.state||remote.state;
+    renderRemote();
+    if(dialog.open && dialog.querySelector('.devices-sheet'))devicesSheet();
+  },
+  onState:(from,state)=>{if(from===remote.id){remote.state=state;renderRemote();}},
+  onCommand:(command,from)=>remoteCommand(command,from),
+  onError:error=>{if(error==='device_offline')toast('Устройство недоступно');},
+});
+// Other devices only need to know about changes: track, play/pause, seeking. Not every second of progress.
+let lastDeviceReport=null;
+function reportDeviceState(state=audio.state) {
+  const track=playback.current;
+  const playing=!!(state.isPlaying||playback.loading);
+  const time=Math.round(state.time||0);
+  const now=Date.now();
+  const last=lastDeviceReport;
+  if(track && last && last.id===track.id && last.playing===playing) {
+    const expected=last.time+(playing?(now-last.at)/1000:0);
+    if(Math.abs(expected-time)<4)return;
+  }
+  if(!track && !last)return;
+  lastDeviceReport=track?{id:track.id,playing,time,at:now}:null;
+  devices.report(track?{id:track.id,title:track.title||'',artist:track.artist||'',cover:artUrl(track.cover)||'',
+    playing,time,total:Math.round(state.total||0)}:null);
+}
+function sendRemote(command) {
+  if(!remote.id)return;
+  if(!devices.command(remote.id,command))toast('Нет связи с устройством');
+}
+const kindIcon=kind=>kind==='computer'?'maximize':kind==='app'||kind==='phone'||kind==='tablet'?'music':'activity';
+function devicesSheet() {
+  const list=devices.list();
+  const active=remote.id||devices.id();
+  const row=device=>'<button type="button" class="sheet-row device-row'+(device.id===active?' active':'')+'" data-action="device-pick" data-value="'+esc(device.id)+'">'+
+    '<span class="sheet-icon">'+icon(kindIcon(device.kind))+'</span><span class="sheet-text"><b>'+esc(device.name)+(device.self?' (это устройство)':'')+'</b><small>'+
+    esc(device.state?.title?(device.state.playing?'Играет: ':'На паузе: ')+device.state.title+(device.state.artist?' — '+device.state.artist:''):'Ничего не играет')+
+    '</small></span>'+(device.id===active?'<span class="sheet-chevron">'+icon('check')+'</span>':'')+'</button>';
+  const others=list.filter(device=>!device.self);
+  const self=list.find(device=>device.self)||{id:devices.id(),name:devices.name(),kind:devices.kind,self:true,state:null};
+  modal('Устройства','<div class="devices-sheet"><p>Где играет музыка. Открой Seele на другом устройстве под этим же аккаунтом — оно появится здесь.</p>'+
+    '<div class="sheet-list">'+row(self)+others.map(row).join('')+'</div>'+
+    (devices.connected()?'':'<p class="page-status">Подключаемся…</p>')+
+    (others.length?'':'<p class="page-status">Других устройств пока нет.  seele.vibe-code-project.online на компьютере или в приложении.</p>')+
+    '<div class="form-actions"><button type="button" class="outline-button" data-action="device-rename">Переименовать это устройство</button></div></div>');
+}
+async function pickDevice(id) {
+  const target=devices.list().find(device=>device.id===id);
+  dialog.close();
+  if(id===devices.id()) {
+    // Bring playback back here, from the remote position.
+    const state=remote.state, from=remote.id;
+    remote.id='';remote.state=null;renderRemote();
+    if(from && state?.title && playback.current?.id===state.id) {
+      devices.command(from,{action:'pause'});
+      if(!audio.state.mode)await startTrack(playback.current);
+      else if(!audio.state.isPlaying)togglePlay();
+      if(state.time>3)setTimeout(()=>audio.seek(state.time),1200);
+    } else if(from) devices.command(from,{action:'pause'});
+    return;
+  }
+  if(!target){toast('Устройство отключилось');return;}
+  remote.id=id;remote.name=target.name;remote.state=target.state||null;
+  const track=playback.current;
+  if(track && (audio.state.mode || playback.loading)) {
+    const start=Math.max(0,playback.queue.findIndex(item=>sameTrack(item,track)));
+    devices.command(id,{action:'play',track,queue:playback.queue.slice(start,start+60),time:Math.floor(audio.state.time||0)});
+    if(audio.state.isPlaying || playback.loading)audio.pause();
+    toast('Музыка переключена на «'+target.name+'»');
+  } else toast('Управляешь «'+target.name+'»');
+  renderRemote();
+}
+function renderRemote() {
+  let bar=$('#remote-bar');
+  if(!remote.id){bar?.remove();document.documentElement.classList.remove('remote-on');return;}
+  if(!bar) {
+    bar=document.createElement('div');
+    bar.id='remote-bar';
+    bar.className='remote-bar';
+    document.body.append(bar);
+  }
+  document.documentElement.classList.add('remote-on');
+  const state=remote.state;
+  bar.innerHTML='<span class="remote-icon">'+icon('activity')+'</span><span class="remote-text"><small>Играет на «'+esc(remote.name)+'»</small><b>'+
+    esc(state?.title?state.title+(state.artist?' — '+state.artist:''):'Ничего не играет')+'</b></span>'+
+    '<button class="icon-button" data-action="remote-previous" aria-label="Предыдущий">'+icon('previous')+'</button>'+
+    '<button class="icon-button remote-play" data-action="remote-toggle" aria-label="'+(state?.playing?'Пауза':'Играть')+'">'+icon(state?.playing?'pause':'play')+'</button>'+
+    '<button class="icon-button" data-action="remote-next" aria-label="Следующий">'+icon('next')+'</button>'+
+    '<button class="text-button" data-action="remote-here">Сюда</button>';
+}
+// Tracks from another device of the same account: keep known fields, https links only.
+function cleanRemoteTrack(value) {
+  if(!value || typeof value.id!=='string' || typeof value.title!=='string' || !value.id || !value.title)return null;
+  const out={};
+  for(const key of ['id','title','artist','album','genre','platform','playPlatform','video','type'])
+    if(typeof value[key]==='string')out[key]=value[key].slice(0,500);
+  for(const key of ['url','preview','apple','spotify','soundcloud','cover'])
+    if(typeof value[key]==='string' && (urlValue(value[key]) || /^\.\/assets\/cover-[0-4]\.jpg$/.test(value[key])))out[key]=value[key];
+  if(Number.isFinite(value.duration))out.duration=Math.max(0,Math.min(18000,value.duration));
+  if(Array.isArray(value.tags))out.tags=value.tags.filter(tag=>typeof tag==='string').slice(0,12).map(tag=>tag.slice(0,40));
+  return out;
+}
+async function remoteCommand(command,from) {
+  switch(command.action) {
+    case 'play': {
+      const track=cleanRemoteTrack(command.track);
+      if(!track)return;
+      const queue=(Array.isArray(command.queue)?command.queue:[]).slice(0,60).map(cleanRemoteTrack).filter(Boolean);
+      cancelWave();
+      setQueue(track,queue.length?queue:[track]);
+      playback.context='С устройства «'+(from.name||'')+'»';
+      toast('Включено с «'+(from.name||'другого устройства')+'»');
+      await startTrack(track);
+      const time=Number(command.time)||0;
+      if(time>3)setTimeout(()=>{if(sameTrack(playback.current,track))audio.seek(time);},1500);
+      break;
+    }
+    case 'pause':if(playback.loading)stopPlayback({keepControls:true});else audio.pause();break;
+    case 'resume':if(!audio.state.isPlaying)togglePlay();break;
+    case 'next':advance(1,{mediaControl:true});break;
+    case 'previous':advance(-1,{mediaControl:true});break;
+    case 'seek':if(Number.isFinite(command.time))audio.seek(command.time);break;
+    case 'volume':if(Number.isFinite(command.value))setVolume(command.value);break;
+    case 'stop':stopPlayback();break;
+  }
+}
+const sleep={timer:0,until:0};
+function sleepLabel() {
+  if(!sleep.until)return 'Остановить музыку через заданное время';
+  const left=Math.max(1,Math.round((sleep.until-Date.now())/60000));
+  return 'Музыка остановится через '+left+' мин';
+}
+function setSleep(minutes) {
+  clearTimeout(sleep.timer);
+  sleep.timer=0;sleep.until=0;
+  if(minutes>0) {
+    sleep.until=Date.now()+minutes*60000;
+    sleep.timer=setTimeout(()=>{sleep.timer=0;sleep.until=0;if(playback.loading)stopPlayback();else audio.pause();toast('Таймер сна: музыка остановлена');},minutes*60000);
+    toast('Музыка остановится через '+minutes+' мин');
+  } else toast('Таймер сна выключен');
+}
+function sheetRow(iconName,title,subtitle,action,attrs='',chevron=false) {
+  return '<button type="button" class="sheet-row" data-action="'+action+'" '+attrs+'><span class="sheet-icon">'+icon(iconName)+'</span><span class="sheet-text"><b>'+
+    esc(title)+'</b>'+(subtitle?'<small>'+esc(subtitle)+'</small>':'')+'</span>'+(chevron?'<span class="sheet-chevron">'+icon('chevron-right')+'</span>':'')+'</button>';
+}
+function trackMenu(track,playlist) {
+  if (!track) return;
+  const id=storeTrack(track);
+  const original=track.url||track.spotify||track.soundcloud||
+    (isValidVideo(track.video)?'https://www.youtube.com/watch?v='+track.video:track.apple);
+  const source=readLink(original||'')?.platform;
+  const openLabel=source==='spotify'?'Слушать в Spotify':source==='soundcloud'?'Слушать в SoundCloud':source==='youtube'?'Смотреть на YouTube':'Открыть на платформе';
+  const isLiked=likeIndex(track)>=0;
+  const art=artUrl(track.cover);
+  if (dialog.open) dialog.close();
+  dialog.innerHTML='<div class="track-sheet"><div class="sheet-hero"'+(art?' style="--sheet-art:url(&quot;'+esc(art)+'&quot;)"':'')+'>'+
+    '<button class="icon-button soft sheet-close" data-action="close-dialog" aria-label="Закрыть">'+icon('x')+'</button>'+
+    '<div class="sheet-title"><strong>'+esc(track.title||'Без названия')+'</strong><span>'+esc(track.artist||'')+'</span></div></div>'+
+    '<div class="sheet-actions">'+
+      '<button type="button" class="sheet-action'+(isLiked?' active':'')+'" data-action="sheet-like" data-id="'+id+'" aria-pressed="'+isLiked+'" aria-label="'+(isLiked?'Убрать из лайков':'В лайки')+'">'+icon('heart')+'</button>'+
+      '<button type="button" class="sheet-action" data-action="sheet-playlists" data-id="'+id+'" aria-label="Добавить в плейлист">'+icon('plus')+'</button>'+
+      '<button type="button" class="sheet-action" data-action="sheet-share" data-id="'+id+'" aria-label="Поделиться">'+icon('link')+'</button></div>'+
+    '<div class="sheet-list">'+
+      sheetRow('wave','Волна по треку','Подборка похожего','wave-from-track','data-id="'+id+'"')+
+      (track.artist?sheetRow('person','Перейти к артисту',track.artist,'sheet-artist','data-id="'+id+'"'):'')+
+      sheetRow('lyrics','Текст песни','','lyrics','data-id="'+id+'"')+
+      sheetRow('list-music','Добавить в очередь','Сыграет следующим','queue-add','data-id="'+id+'"')+
+      sheetRow('sliders','Эффекты звука','Slowed, speed up, басы, эхо','sheet-sound','',true)+
+      sheetRow('timer','Таймер сна',sleepLabel(),'sheet-sleep','',true)+
+      sheetRow('activity','Устройства','Выбрать, где играет музыка','sheet-devices','',true)+
+      sheetRow('person','Закрепить в профиле','Виден всем в профиле','sheet-pin','data-id="'+id+'"')+
+      sheetRow('thumb-down','Не интересно','Не попадётся в подборках','sheet-reject','data-id="'+id+'"')+
+      (playlist?sheetRow('x','Убрать из плейлиста','','playlist-remove','data-id="'+id+'" data-playlist="'+esc(playlist)+'"'):'')+
+      (urlValue(original)?'<a class="sheet-row" href="'+esc(original)+'" target="_blank" rel="noopener noreferrer"><span class="sheet-icon">'+icon('link')+'</span><span class="sheet-text"><b>'+openLabel+'</b></span></a>':'')+
+    '</div></div>';
+  dialog.classList.add('sheet-dialog');
+  dialog.addEventListener('close',()=>dialog.classList.remove('sheet-dialog'),{once:true});
+  dialog.showModal();
+  listenerViews.isPinned(track).then(pinned=>{
+    const row=dialog.querySelector('[data-action="sheet-pin"]');
+    if(pinned && row){row.querySelector('b').textContent='Убрать из профиля';row.querySelector('small').textContent='Сейчас закреплён в профиле';}
+  });
+}
+function playlistSheet(track) {
+  const id=storeTrack(track);
+  modal('Добавить в плейлист','<div class="dialog-list">'+
+    data.playlists.map(p => btn('«'+esc(p.name)+'»','playlist-add','folder',false,'data-id="' + id + '" data-playlist="' + esc(p.id) + '"')).join('') +
+    btn('Новый плейлист с треком','new-playlist','plus',false,'data-id="' + id + '"')+'</div>');
+}
+function sleepSheet() {
+  modal('Таймер сна','<p>'+esc(sleepLabel())+'</p><div class="dialog-list">'+
+    [15,30,45,60,90].map(m=>btn(m+' минут','sleep-set','timer',false,'data-value="'+m+'"')).join('')+
+    (sleep.until?btn('Выключить таймер','sleep-set','x',false,'data-value="0"'):'')+'</div>');
+}
+async function shareTrack(track) {
+  const link=track.url||track.spotify||track.soundcloud||(isValidVideo(track.video)?'https://www.youtube.com/watch?v='+track.video:track.apple)||'';
+  const text=[track.artist,track.title].filter(Boolean).join(' — ');
+  try {
+    if(navigator.share){await navigator.share({title:text,text,url:urlValue(link)?link:undefined});return;}
+  } catch(error) {if(error?.name==='AbortError')return;}
+  try {await navigator.clipboard.writeText(urlValue(link)?text+' '+link:text);toast('Ссылка скопирована');}
+  catch {toast(text);}
+}
+function openLyrics(track,follow) {
+  if(!track)return;
+  modal('Текст песни','<section class="lyrics-view"><div class="lyrics-heading"><div><strong></strong><small></small></div>'+
+    '<label class="lyrics-follow" hidden><input type="checkbox" checked> Автопрокрутка</label></div>'+
+    '<p class="lyrics-status" role="status"></p><div class="lyrics-list" tabindex="0" aria-label="Строки песни"></div></section>');
+  lyricsView.open(dialog.querySelector('.lyrics-view'),track,follow,playback.current,audio.state);
+}
+function queueDialog() {
+  const list = playback.queue.slice(Math.max(0,playback.index));
+  playScopes.queue = playback.queue;
+  modal('Очередь',list.length ? rows(list,'queue') : blank('Очередь пуста','Добавь треки из поиска или библиотеки.'));
+}
+function openImport() {
+  modal('Импорт музыки','<p>Вставь ссылку на плейлист Spotify, SoundCloud или YouTube, профиль Spotify или SoundCloud, либо список треков. Для списка укажи по одному треку на строку.</p>' +
+    '<p class="import-howto"><b>Всё из SoundCloud:</b> вставь ссылку на свои лайки — soundcloud.com/твой-ник/likes. Перенесутся все лайки. Плейлисты — ссылкой на каждый.</p>' +
+    '<p class="import-howto"><b>Всё из Spotify:</b> в приложении Spotify на компьютере открой «Любимые треки» (или плейлист), нажми на любой трек, потом Ctrl+A и Ctrl+C, и вставь сюда.</p>' +
+    '<p class="import-howto"><b>Spotify без Premium, все лайки:</b> на spotify.com → Аккаунт → Конфиденциальность запроси «Загрузить свои данные». В присланном архиве будет файл YourLibrary.json — выбери его ниже.</p>' +
+    '<form id="import-form"><label>Ссылка или список треков<textarea class="field" id="import-input" maxlength="400000" ' +
+    'placeholder="https://open.spotify.com/playlist/…&#10;M83 - Midnight City&#10;ODESZA - A Moment Apart"></textarea></label>' +
+    '<label class="import-file">Или файл: YourLibrary.json, CSV или TXT<input type="file" id="import-file" accept=".json,.csv,.txt,application/json,text/csv,text/plain"></label>' +
+    '<p id="import-status" role="status" hidden></p><div class="form-actions"><button type="button" class="outline-button" data-action="close-dialog">Закрыть</button>' +
+    '<button type="submit" class="primary-button">' + icon('download') + ' Импортировать</button></div></form>');
+  $('#import-input').focus();
+  importFileText = '';
+  $('#import-file').addEventListener('change', async event => {
+    const file = event.target.files[0];
+    const status = $('#import-status');
+    importFileText = '';
+    if (!file) return;
+    status.hidden = false;
+    if (file.size > 30*1024*1024) { status.textContent = 'Файл слишком большой (больше 30 МБ).'; return; }
+    importFileText = await file.text().catch(() => '');
+    const found = importLines(importFileText).length;
+    status.textContent = found ? 'Файл загружен: ' + found + ' треков. Нажми «Импортировать».' : 'В файле не нашлось треков.';
+  });
+  $('#import-form').addEventListener('submit', importMusic);
+}
+let importFileText = '';
+// Строки для импорта. Если в тексте есть треки Spotify внутри файла (YourLibrary.json из архива данных Spotify,
+// таблица CSV и т. п.) — берём только их; иначе каждая строка = ссылка или «Исполнитель - Трек».
+function importLines(text) {
+  const ids = [...new Set([...String(text).matchAll(/(?:open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/|spotify:track:)([0-9A-Za-z]{22})/g)].map(match => match[1]))];
+  const structured = /^\s*[\[{]/.test(text) || /^[^\n]*,[^\n]*\n/.test(text) && /track|uri|spotify/i.test(String(text).split('\n')[0]);
+  if (ids.length && structured) return ids.slice(0,5000).map(id => 'https://open.spotify.com/track/' + id);
+  return String(text).split(/\r?\n|\s+(?=https?:\/\/|spotify:)/).map(line => line.trim()).filter(Boolean).slice(0,5000);
+}
+async function enrichImport(track,signal) {
+  if (track.platform === 'apple' || (track.cover && track.artist)) return track;
+  const apple = await appleSearch(trackQuery(track),signal).catch(() => []);
+  return enrichProvider(track,apple);
+}
+async function importMusic(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const status = $('#import-status');
+  const button = form.querySelector('[type="submit"]');
+  // Сначала текст из поля, если он пуст — выбранный файл.
+  const lines = importLines($('#import-input').value.trim() || importFileText);
+  if (!lines.length) { status.hidden = false; status.textContent = 'Вставь ссылку, список треков или выбери файл.'; return; }
+  button.disabled = true;
+  status.hidden = false;
+  let complete = 0, missing = 0, inserted = 0, duplicates = 0;
+  const controller = new AbortController();
+  const {signal} = controller;
+  const cancel = () => controller.abort();
+  dialog.addEventListener('close',cancel,{once:true});
+  const update = () => {status.textContent = 'Обработано ' + complete + ' из ' + lines.length + ' · добавлено ' + inserted;};
+  const add = track => {
+    if (likeIndex(track) >= 0) { duplicates++;return; }
+    data.likes.unshift(track);
+    data.rejected = data.rejected.filter(key => key !== trackKey(track));
+    inserted++;
+  };
+  // Треки Spotify по ссылкам узнаём пачками по 40 за один запрос к серверу (а не по одному).
+  const spotifyFound = new Map();
+  const spotifyIds = [...new Set(lines.map(line => readLink(line)).filter(link => link?.platform === 'spotify' && link.type === 'track').map(link => link.spotifyId))];
+  for (let i = 0; i < spotifyIds.length && !signal.aborted; i += 40) {
+    const batch = spotifyIds.slice(i,i+40);
+    const result = await json('./api/spotify/tracks?ids=' + batch.join(','),signal,40000).catch(() => ({tracks:[]}));
+    for (const track of result.tracks || []) spotifyFound.set(track.id.slice(8),track);
+    status.hidden = false;
+    status.textContent = 'Узнаём треки Spotify: ' + Math.min(i+40,spotifyIds.length) + ' из ' + spotifyIds.length;
+  }
+  const next = async line => {
+    try {
+      const link = readLink(line);
+      if (link?.platform === 'spotify' && link.type === 'track' && spotifyFound.has(link.spotifyId)) {
+        add(spotifyFound.get(link.spotifyId));
+      } else if (link) {
+        const sourceCollection = !['track','short'].includes(link.type);
+        const items = sourceCollection ? (await resolveCollection(link,signal)).tracks : [await metadata(link,signal)];
+        if (!items.length) missing++;
+        const enriched = [];
+        for (let i = 0; i < items.length && !signal.aborted; i += 4) {
+          const batch = await Promise.all(items.slice(i,i+4).map(t => enrichImport(t,signal)));
+          enriched.push(...batch);
+        }
+        if (!signal.aborted) enriched.forEach(add);
+      } else if (!/^https?:\/\//i.test(line)) {
+        const query = line.replace(/^\d+\.\s*/, '');
+        const parts = query.split(/\s+[-–—]\s+/);
+        const list = await appleSearch(parts.join(' '),signal).catch(() => []);
+        const item = parts.length > 1 ? bestMatch({artist:parts[0],title:parts.slice(1).join(' - ')},list) : rank(query,list)[0];
+        if (item && !signal.aborted) add(item); else missing++;
+      } else missing++;
+    } catch { missing++; }
+    complete++;
+    if (!signal.aborted) update();
+    // При большом переносе сохраняем раз в 25 треков, иначе тысячи сохранений подвешивают страницу.
+    if (complete % 25 === 0 || complete === lines.length) saveLikes();
+  };
+  update();
+  for (let i = 0; i < lines.length && !signal.aborted; i += 3) await Promise.all(lines.slice(i,i+3).map(next));
+  saveLikes();
+  if (signal.aborted) {
+    refreshNav();renderCurrentPage();refreshPlayer();
+    return;
+  }
+  dialog.removeEventListener('close',cancel);
+  button.disabled = false;
+  status.textContent = 'Добавлено: ' + inserted + ' · уже в библиотеке: ' + duplicates + (missing ? ' · не найдено: ' + missing : '') + '.' +
+    (missing && lines.some(line => readLink(line)?.type !== 'track' && readLink(line)) ? ' Если коллекция закрыта или недоступна, вставь список «Исполнитель - Трек».' : '');
+  if (inserted) {refreshWaveQueue();renderTaste();go('likes');refreshPlayer();}
+}
+async function resolveCollection(link,signal) {
+  const response = await collectionDetails(link,signal).catch(()=>({tracks:[]}));
+  const fetched = Array.isArray(response.tracks) ? response.tracks : [];
+  const isSoundCloudSet = link.platform === 'soundcloud' && ['playlist','short'].includes(link.type);
+  const embedded = isSoundCloudSet && !signal.aborted && (!fetched.length || response.partial) ? await soundCloudCollection(link,signal).catch(()=>[]) : [];
+  const tracks = uniqueTracks([...fetched,...embedded]);
+  return {tracks,name:response.name || '',partial:!!response.partial};
+}
+function addLikes(list) {
+  const existing = new Set(data.likes.map(trackKey));
+  const ids = new Set(data.likes.map(t=>t.id));
+  const newTracks = uniqueTracks(list).filter(track=>{
+    const key=trackKey(track);
+    if (!track.title || existing.has(key) || ids.has(track.id)) return false;
+    existing.add(key);
+    ids.add(track.id);
+    return true;
+  });
+  if (newTracks.length) {
+    const added = new Set(newTracks.map(trackKey));
+    data.likes = [...newTracks,...data.likes];
+    data.rejected = data.rejected.filter(key=>!added.has(key));
+    refreshWaveQueue();
+    saveLikes();refreshNav();renderTaste();renderCurrentPage();refreshPlayer();
+  }
+  toast(newTracks.length ? 'Добавлено в «Мои лайки»: '+newTracks.length : 'Все доступные треки уже в лайках');
+  return newTracks.length;
+}
+function playCollection(list,fromSearch=false) {
+  if (!list.length) {toast('В плейлисте пока нет треков');return;}
+  cancelWave();setQueue(list[0],list);playback.fromSearch=fromSearch;startTrack(list[0]);
+}
+function playShuffledLikes() {
+  const cycle=shuffleCycle(uniqueTracks(data.likes),audio.state.isPlaying?playback.current:null,sameTrack);
+  if(!cycle.length){toast('В «Моих лайках» пока нет треков.');return;}
+  cancelWave();
+  setQueue(cycle[0],cycle);
+  playback.likedShuffle=true;
+  startTrack(cycle[0]);
+}
+function openBulk() {
+  bulkResult = null;
+  modal('Лайкнуть плейлист','<p>Вставь ссылку на плейлист Spotify, SoundCloud или YouTube. Треки добавятся в «Мои лайки» одним действием.</p>'+
+    '<form id="bulk-form"><label>Ссылка на плейлист<input id="bulk-url" class="field" required placeholder="https://…" inputmode="url"></label><div id="bulk-preview" role="status"></div>'+
+    '<div class="form-actions"><button type="submit" class="outline-button">'+icon('search')+' Найти треки</button><button id="bulk-confirm" type="button" class="primary-button" data-action="bulk-confirm" disabled>'+icon('heart')+' Лайкнуть все</button></div></form>');
+  $('#bulk-url').focus();
+  let pending;
+  const reset = () => {
+    pending?.abort();
+    bulkResult=null;
+    $('#bulk-confirm').disabled=true;
+    $('#bulk-confirm').innerHTML=icon('heart')+' Лайкнуть все';
+  };
+  dialog.addEventListener('close',()=>pending?.abort(),{once:true});
+  $('#bulk-url').addEventListener('input',()=>{reset();$('#bulk-preview').textContent='';});
+  $('#bulk-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    reset();
+    const message = $('#bulk-preview');
+    const link = readLink($('#bulk-url').value,{playlist:true});
+    if (!link || !['playlist','album','profile','artist','user','short'].includes(link.type)) {
+      message.textContent='Нужна ссылка на плейлист или коллекцию Spotify, SoundCloud или YouTube.';
+      return;
+    }
+    pending=new AbortController();
+    const {signal}=pending;
+    message.textContent='Загружаем треки…';
+    const result=await resolveCollection(link,signal);
+    if(signal.aborted || !dialog.open)return;
+    if(!result.tracks.length) {
+      message.textContent='По этой ссылке список недоступен. Треки можно вставить текстом через «Импорт».';
+      return;
+    }
+    bulkResult=result;
+    const keys = new Set(data.likes.map(trackKey));
+    const ids = new Set(data.likes.map(track=>track.id));
+    const already = result.tracks.filter(track=>ids.has(track.id)||keys.has(trackKey(track))).length;
+    message.innerHTML='<div class="bulk-summary">'+icon('folder')+'<span><b>'+esc(result.name || platforms[link.platform])+'</b><br>'+
+      result.tracks.length+' доступных треков · '+already+' уже в лайках</span></div>'+
+      '<ol class="bulk-tracks">'+result.tracks.slice(0,6).map(track=>'<li>'+esc(trackQuery(track))+'</li>').join('')+'</ol>'+
+      (result.partial ? '<p>Источник мог выдать часть плейлиста.</p>' : '');
+    const confirm = $('#bulk-confirm');
+    confirm.disabled=false;
+    confirm.innerHTML=icon('heart')+' Лайкнуть все ('+result.tracks.length+')';
+  });
+}
+function soundCloudCollection(link,signal) {
+  return new Promise((resolve,reject) => {
+    if (signal.aborted) {reject(signal.reason);return;}
+    const frame = document.createElement('iframe');
+    frame.allow = 'autoplay';
+    frame.title = 'Импорт из SoundCloud';
+    frame.style.cssText = 'position:absolute;width:1px;height:1px;left:-9999px;border:0';
+    frame.src = 'https://w.soundcloud.com/player/?' + new URLSearchParams({url:link.url,auto_play:'false',single_active:'false'});
+    const timer = setTimeout(() => end(new Error('Время ожидания истекло')),9000);
+    function end(error,tracks) {
+      clearTimeout(timer);frame.remove();signal.removeEventListener('abort',cancel);
+      if (error) reject(error);else resolve(tracks);
+    }
+    const cancel = () => end(signal.reason);
+    const setup = () => {
+      if (signal.aborted || !frame.isConnected || !window.SC?.Widget) return;
+      const widget = window.SC.Widget(frame);
+      widget.bind(window.SC.Widget.Events.READY, () => widget.getSounds((items = []) =>
+        end(null,items.filter(item => urlValue(item.permalink_url)).map(item => ({
+          id:'soundcloud:' + item.permalink_url,platform:'soundcloud',url:item.permalink_url,title:item.title,
+          artist:item.user?.username,cover:item.artwork_url?.replace('-large.','-t500x500.'),duration:item.duration / 1000
+        })))));
+      widget.bind(window.SC.Widget.Events.ERROR,() => end(new Error('SoundCloud недоступен')));
+    };
+    signal.addEventListener('abort',cancel,{once:true});
+    document.body.append(frame);
+    if (window.SC?.Widget) setup();
+    else {
+      const script = document.createElement('script');
+      script.src='https://w.soundcloud.com/player/api.js';
+      script.onload=setup;
+      script.onerror=() => end(new Error('SoundCloud недоступен'));
+      document.head.append(script);
+    }
+  });
+}
+function exportBackup() {
+  const encoded = new Blob([JSON.stringify({version:1,...data},null,2)],{type:'application/json'});
+  const url = URL.createObjectURL(encoded);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'volna-fm-backup.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url),2000);
+  toast('Бэкап сохранён');
+}
+$('#backup-file').addEventListener('change',async event => {
+  const input = event.target;
+  try {
+    const file = input.files[0];
+    if (!file) return;
+    if (file.size > 10*1024*1024) throw new Error('Too large');
+    const raw = JSON.parse(await file.text());
+    if (raw?.version !== 1 || !Array.isArray(raw.likes) || !Array.isArray(raw.playlists)) throw new Error('Invalid backup');
+    const next = checkedData(raw);
+    next.likes = uniqueTracks([...data.likes,...next.likes]);
+    next.history = uniqueTracks([...data.history,...next.history]).slice(0,150);
+    next.rejected = [...new Set([...data.rejected,...next.rejected])].slice(0,500);
+    next.rejectedTracks = uniqueTracks([...data.rejectedTracks,...next.rejectedTracks]).slice(0,500);
+    const merged = new Map(data.playlists.map(playlist => [playlist.id,playlist]));
+    next.playlists.forEach(p => merged.set(p.id,{...p,tracks:uniqueTracks([...(merged.get(p.id)?.tracks || []),...p.tracks])}));
+    next.playlists = [...merged.values()];
+    if (!raw.style) next.style=data.style;
+    Object.assign(data,next);
+    saveLikes();
+    theme();soundUI();refreshControls();refreshNav();refreshPlayer();renderPage();audio.settings(data);
+    $('#source').value = data.source;
+    phoneSource();
+    toast('Бэкап загружен');
+  } catch {toast('Не удалось загрузить бэкап. Проверь JSON-файл.');}
+  finally {input.value = '';}
+});
+
+function shortcuts() {
+  const list = [['Пуск / пауза','Пробел'],['Перемотка на 5 секунд','← / →'],['Громкость','↑ / ↓'],['Лайк','L'],['Не нравится и пропуск','D'],['Открыть поиск','Ctrl / ⌘ + K']];
+  modal('Горячие клавиши',list.map(([name,keys]) => '<div class="shortcut-row"><span>' + name + '</span><kbd>' + keys + '</kbd></div>').join(''));
+}
+function showVibe() {
+  if (dialog.open) dialog.close();
+  const el = $('#vibe-view');
+  $('#sound-panel').hidden = true;
+  $('#sound-button').classList.remove('active');
+  el.hidden = false;
+  const clock = data.style.clock === 'seconds' ? new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit',second:'2-digit'}) : pretty;
+  const update = () => $('#vibe-clock').textContent = clock.format(new Date());
+  update();
+  clearInterval(vibeTimer);
+  vibeTimer = setInterval(update,1000);
+  el.requestFullscreen?.().catch(() => {});
+  $('.vibe-close').focus();
+}
+function hideVibe(exit = true) {
+  $('#vibe-view').hidden = true;
+  clearInterval(vibeTimer);
+  if (exit && document.fullscreenElement === $('#vibe-view')) document.exitFullscreen?.().catch(() => {});
+}
+document.addEventListener('fullscreenchange',() => {if (!document.fullscreenElement && !$('#vibe-view').hidden) hideVibe(false);});
+function setVolume(value) {
+  data.volume = Math.min(100,Math.max(0,value));
+  if (data.volume) volumeBeforeMute = data.volume;
+  save(data);audio.settings(data);refreshPlayer();
+}
+async function togglePlay() {
+  if (playback.loading) {
+    if(playback.automatic || audio.state.buffering)stopPlayback();
+    return;
+  }
+  if (!audio.state.isPlaying && !listener.authorized() && !await verifyPlaybackAccess())return;
+  if (audio.state.mode) {
+    if(audio.state.mode==='youtube' && !audio.state.isPlaying)youtubeInline.panel.scrollIntoView({block:'start'});
+    audio.toggle();
+    if(audio.awaitingPlayback() && audio.state.time<1)watchPlaybackStart(audio.state.mode);
+  }
+  else if (playback.wave || !playback.current) startWave();
+  else startTrack(playback.current);
+}
+async function verifyPlaybackAccess() {
+  if(await listener.ensure())return true;
+  if(!document.body.inert)toast('Не удалось проверить вход. Попробуй ещё раз.');
+  return false;
+}
+function stopPlayback({keepControls=false}={}) {
+  playback.epoch++;
+  playback.controller?.abort();
+  playback.batch?.abort();
+  clearPreparedTrack();
+  clearWarmWave();
+  playback.background=null;
+  clearTimeout(playbackStartTimer);
+  playback.loading=false;
+  audio.reset();
+  if(!keepControls && androidAudio.supportsControls())androidAudio.send('stop');
+  audio.suspend();
+}
+function lockPlayer(next) {
+  document.body.inert=true;
+  stopPlayback();
+  location.replace(next);
+}
+function focusSound() {
+  const panel=$('#sound-panel');
+  const open=panel.hidden;
+  panel.hidden=!open;
+  $('#sound-button').classList.toggle('active',open);
+  $('#sound-button').setAttribute('aria-expanded',String(open));
+  if(open) panel.querySelector('.mobile-close').focus();
+  else $('#sound-button').focus();
+}
+function updateDesign(previous) {
+  theme();save(data);
+  if(view.name!=='settings')return;
+  const {action,group,value}=previous?.dataset || {};
+  renderSettings();
+  if(action) {
+    [...page.querySelectorAll('button[data-action]')].find(el=>el.dataset.action===action && el.dataset.group===group &&
+      el.dataset.value===value)?.focus({preventScroll:true});
+  }
+}
+function applyLook(look,source) {
+  const presets=data.style.presets;
+  data.style=checkedStyle(look.style,false);
+  data.style.presets=presets;
+  if (Object.hasOwn(themes,look.theme)) data.theme=look.theme;
+  if (Object.hasOwn(visualNames,look.visual)) data.visual=look.visual;
+  data.radius=look.radius;
+  updateDesign(source);
+  toast('Стиль применён');
+}
+function saveLook() {
+  modal('Сохранить стиль','<form id="look-form"><label>Название<input id="look-name" class="field" maxlength="42" required placeholder="Например, Ночной дождь"></label>'+
+    '<div class="form-actions"><button type="button" class="outline-button" data-action="close-dialog">Отмена</button><button class="primary-button">Сохранить</button></div></form>');
+  $('#look-name').focus();
+  $('#look-form').addEventListener('submit',event=>{
+    event.preventDefault();
+    const name=$('#look-name').value.trim();
+    if(!name)return;
+    const next={name,config:checkedStyle(data.style,false),theme:data.theme,visual:data.visual,radius:data.radius};
+    data.style.presets=[next,...data.style.presets.filter(p=>normalize(p.name)!==normalize(name))].slice(0,8);
+    dialog.close();updateDesign();toast('Стиль сохранён');
+  });
+}
+// Своя картинка: показываем её в родных цветах. Обычные настройки фона (ч/б, затемнение 57%)
+// делали её серой и почти чёрной, особенно на телефоне, и казалось, что фон не поменялся.
+function showOwnWallpaper() {
+  data.style.background='custom';
+  if(data.style.saturation<60)data.style.saturation=100;
+  if(data.style.shade>35)data.style.shade=30;
+}
+// Старое Android-приложение (до 2.6) не умеет открывать выбор файла: кнопка просто молчала. Подсказываем обновиться.
+document.addEventListener('click',event=>{
+  if(event.target?.matches?.('input[type="file"]') && androidAudio.oldAppWithoutFiles?.())
+    toast('Чтобы выбрать картинку, обнови приложение Seele до новой версии');
+},true);
+$('#wallpaper-file').addEventListener('change',async event=>{
+  const input=event.target;
+  const file=input.files[0];
+  if(!file)return;
+  if(!premiumActive){input.value='';premiumOnly('Своя картинка фона');return;}
+  try {
+    data.style.wallpaper=await wallpaperFromFile(file);
+    showOwnWallpaper();updateDesign();toast('Фон обновлён');
+  } catch {toast('Картинку не удалось открыть. Попробуй JPG или PNG.');}
+  finally {input.value='';}
+});
+
+document.addEventListener('click',async event => {
+  const control = event.target.closest('button[data-action],button[data-view]');
+  if (!control) return;
+  const {action,view:target,value,group,id,playlist,scope} = control.dataset;
+  if (target) {go(target,id || '',target === 'search');return;}
+  const track = id ? getTrack(id) : playback.current;
+  // Styles, colours, background and visualizer settings are Premium.
+  if (!premiumActive && view.name==='settings' && (premiumActions.has(action) ||
+      action==='style-option' && premiumGroups.has(group) || action==='style-toggle' && premiumSwitches.has(value))) {
+    premiumOnly('Эта настройка');return;
+  }
+  switch (action) {
+    case 'track':
+      if(!track)break;
+      if (view.name==='search') rememberQuery();
+      if (dialog.open) dialog.close();
+      if (sameTrack(track,playback.current) && audio.state.mode) {togglePlay();return;}
+      if(remote.id) {
+        const list=playScopes[scope] || [track];
+        const start=Math.max(0,list.findIndex(item=>sameTrack(item,track)));
+        sendRemote({action:'play',track,queue:list.slice(start,start+60),time:0});
+        break;
+      }
+      cancelWave();
+      setQueue(track,playScopes[scope] || [track]);
+      playback.fromSearch=view.name==='search';
+      playback.context=({likes:'Любимые',history:'История',search:'Поиск',library:'Медиатека',
+        playlist:data.playlists.find(p=>p.id===view.playlist)?.name||'Плейлист'})[view.name]||'';
+      startTrack(track);
+      break;
+    case 'track-menu': trackMenu(track,playlist);break;
+    case 'lyrics': if(!id && playback.current)openNow();else openLyrics(track,!id);break;
+    case 'wave-toggle':startWave();break;
+    case 'tune-wave':tuneWave();break;
+    case 'wave-mode':if (Object.hasOwn(waveModes,value)) startWave(value);break;
+    case 'wave-from-track':
+      if(track){dialog.close();go('wave');startWave('track',track);}
+      break;
+    case 'reset-visual':visualRotation.reset();toast('Исходный угол восстановлен');break;
+    case 'phone-player': {
+      if(playback.current){openNow();break;}
+      const expanded=document.documentElement.dataset.playerExpanded!=='yes';
+      document.documentElement.dataset.playerExpanded=expanded?'yes':'no';
+      control.setAttribute('aria-expanded',String(expanded));
+      control.setAttribute('aria-label',expanded?'Свернуть плеер':'Развернуть плеер');
+      break;
+    }
+    case 'play-toggle':togglePlay();break;
+    case 'close-youtube':stopPlayback();break;
+    case 'like':liked(track);break;
+    case 'dislike':dislike();break;
+    case 'previous':
+    case 'previous-played':advance(-1);break;
+    case 'next':advance(1);break;
+    case 'shuffle':
+      if(playback.likedShuffle){setQueue(playback.current,data.likes);data.shuffle=false;}
+      else data.shuffle=!data.shuffle;
+      playback.randomNext=null;
+      save(data);refreshPreparedQueue();refreshPlayer();break;
+    case 'shuffle-likes':playShuffledLikes();break;
+    case 'reorder-likes': {
+      if(data.likes.length<2)break;
+      const list=[...data.likes];
+      for(let i=list.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]];}
+      data.likes=list;
+      save(data);
+      likesSync.reorder();
+      renderCurrentPage();
+      toast('Лайки перемешаны');
+      break;
+    }
+    case 'repeat':
+      if(playback.likedShuffle){setQueue(playback.current,data.likes);data.repeat=true;}
+      else data.repeat=!data.repeat;
+      save(data);refreshPreparedQueue();refreshPlayer();break;
+    case 'mute':audio.unlock();setVolume(data.volume ? 0 : volumeBeforeMute);break;
+    case 'wave-filter':
+      if (data.wave[group] === value) break;
+      data.wave[group] = value;save(data);refreshControls();
+      if (playback.wave) {
+        refreshWaveQueue();
+        if (playback.loading) {playback.controller?.abort();replenish();}
+        else prepareUpcomingWave();
+        toast('Настройки применены к следующим трекам');
+      }
+      break;
+    case 'library-filter':view.localSource=value;renderPage();break;
+    case 'library-tab':view.libraryTab=value;renderLibrary();break;
+    case 'library-sort':view.librarySort=!view.librarySort;renderLibrary();break;
+    case 'library-query':
+      view.libraryFilter=!view.libraryFilter;
+      if(!view.libraryFilter)view.localQuery='';
+      renderLibrary();$('#phone-library-query')?.focus();break;
+    case 'library-add':
+      modal('Добавить в медиатеку','<div class="dialog-list">'+btn('Новый плейлист','new-playlist','plus')+
+        btn('Лайкнуть по ссылке','bulk','heart')+btn('Импортировать музыку','import','download')+'</div>');break;
+    case 'library-group':{
+      const groupItem=libraryGroups(group).find(item=>item.id===value);
+      if(groupItem){librarySelection=groupItem.tracks;view.groupBack='library';go('group',groupItem.title);}
+      break;
+    }
+    case 'back-library':go(view.groupBack || 'library');break;
+    case 'search-type':
+      clearTimeout(search.timer);
+      if(!Object.hasOwn(searchTypes,value))break;
+      search.type=value;
+      searchInput.blur();
+      if(search.query)runSearch(search.query);else renderPage();
+      page.querySelector('[data-action="search-type"][aria-pressed="true"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+      break;
+    case 'search-entity':{
+      const item=visibleSearchEntities.get(value);
+      if(!item)break;
+      rememberQuery();
+      if(item.platform==='local'){go('playlist',item.localId);break;}
+      showSearchEntity(item,true);
+      break;
+    }
+    case 'search-back':
+      search.controller?.abort();search.collection=null;searchBusy=false;search.status='';searchFailed=false;
+      search.tracks=search.results.tracks;renderPage();break;
+    case 'search-more':
+      search.shown+=30;renderPage();break;
+    case 'search-retry':runSearch(searchInput.value);break;
+    case 'library-more':libraryLimit+=200;libraryResults();break;
+    case 'dns-copy':
+      try {await navigator.clipboard.writeText(DNS_DOH);toast('Адрес DNS скопирован: '+DNS_DOH);}
+      catch {modal('Адрес DNS','<textarea class="field" readonly>'+esc(DNS_DOH)+'</textarea>');}
+      break;
+    case 'dns-android':
+      try {window.SeeleNative.openDnsSettings(DNS_HOST);toast('Скопировано: '+DNS_HOST+'. Вставь в «Частный DNS» → «Имя хоста».');}
+      catch {toast('Не удалось открыть настройки. Открой вручную: Настройки → Сеть → Частный DNS → '+DNS_HOST);}
+      break;
+    case 'dns-win-on':location.href='seele://dns/on';break;
+    case 'dns-win-off':location.href='seele://dns/off';break;
+    case 'search-recall': {
+      const query=data.recentSearches[Number(value)];
+      if(query){searchInput.value=query;rememberQuery(query);runSearch(query);}
+      break;
+    }
+    case 'search-remove':
+      data.recentSearches.splice(Number(value),1);save(data);renderPage();break;
+    case 'search-clear':
+      data.recentSearches=[];save(data);renderPage();break;
+    case 'phone-album':{
+      const album=phoneFeed.albums[Number(value)];
+      if(!album)break;
+      const label=album.title;
+      view.groupBack='wave';librarySelection=[];go('group',label);
+      $('#library-results').innerHTML='<p class="page-status" role="status">Загружаем треки…</p>';
+      const items=await albumSongs(album.collectionId).catch(()=>[]);
+      if(view.name!=='group' || view.playlist!==label || view.groupBack!=='wave')break;
+      librarySelection=items;libraryResults();
+      if(!items.length)toast('Треки релиза сейчас недоступны');
+      break;
+    }
+    case 'bulk':openBulk();break;
+    case 'bulk-confirm':
+      if (bulkResult?.tracks.length) {
+        const list=bulkResult.tracks;bulkResult=null;dialog.close();go('likes');addLikes(list);
+      }
+      break;
+    case 'like-local-collection':addLikes(data.playlists.find(p=>p.id===view.playlist)?.tracks || []);break;
+    case 'like-search-collection':addLikes(search.tracks);break;
+    case 'play-local-collection':playCollection(data.playlists.find(p=>p.id===view.playlist)?.tracks || []);break;
+    case 'play-search-collection':playCollection(search.tracks,true);break;
+    case 'show-likes':go('likes');break;
+    case 'account':openAccount();break;
+    case 'account-logout':signOutMember(control);break;
+    case 'sync-likes':likesSync.refresh();break;
+    case 'import':openImport();break;
+    case 'new-playlist':newPlaylist(id ? track : null);break;
+    case 'playlist-add': {
+      const target = data.playlists.find(p => p.id === playlist);
+      if (!target || !track) break;
+      if (!target.tracks.some(t => sameTrack(t,track))) target.tracks.push(track);
+      save(data);dialog.close();renderCurrentPage();toast('Трек в плейлисте «' + target.name + '»');break;
+    }
+    case 'playlist-remove': {
+      const target = data.playlists.find(p => p.id === playlist);
+      if (target) target.tracks = target.tracks.filter(t => !sameTrack(t,track));
+      save(data);dialog.close();renderCurrentPage();toast('Трек убран из плейлиста');break;
+    }
+    case 'copy-playlist': {
+      const list = data.playlists.find(p => p.id === view.playlist)?.tracks || [];
+      try {await navigator.clipboard.writeText(list.map(trackQuery).join('\n'));toast('Список скопирован');}
+      catch {modal('Список треков','<textarea class="field" readonly>' + esc(list.map(trackQuery).join('\n')) + '</textarea>');}
+      break;
+    }
+    case 'queue':queueDialog();break;
+    case 'queue-add':
+      if (track && !playback.queue.some(item => sameTrack(item,track))) playback.queue.push(track);
+      dialog.close();toast('Трек в очереди');break;
+    case 'eq-toggle':data.eqEnabled=!data.eqEnabled;save(data);soundUI();audio.settings(data);break;
+    case 'eq-preset':data.bands=presets[value].slice();data.eqEnabled=true;save(data);soundUI();audio.settings(data);break;
+    case 'mix-toggle':
+      if(!listener.authorized() && !await verifyPlaybackAccess())break;
+      audio.unlock();data.mixer[value].on=!data.mixer[value].on;save(data);soundUI();audio.settings(data);break;
+    case 'theme':
+      if (themes[value] && !themes[value].free && !premiumActive) {premiumOnly('Этот акцент');break;}
+      if (Object.hasOwn(themes,value)) {data.style.accent='';data.theme=value;updateDesign(control);}
+      break;
+    case 'visual':
+      if (Object.hasOwn(visualNames,value)) {data.visual=value;updateDesign(control);}
+      break;
+    case 'style-option':
+      if (!Object.hasOwn(styleChoices[group] || {},value)) break;
+      if(value==='custom' && group==='background' && !premiumActive){premiumOnly('Своя картинка фона');break;}
+      if(value==='custom' && group==='background' && !data.style.wallpaper){$('#wallpaper-file').click();break;}
+      if(value==='custom' && group==='background' && data.style.background!=='custom'){showOwnWallpaper();updateDesign(control);break;}
+      data.style[group]=value;updateDesign(control);break;
+    case 'style-toggle':data.style[value]=!data.style[value];updateDesign(control);break;
+    case 'open-premium':go('premium');break;
+    case 'visual-color':data.style.visualColor=value;updateDesign(control);break;
+    case 'scroll-paint':page.querySelector('#studio-paint-block')?.scrollIntoView({behavior:'smooth',block:'start'});break;
+    case 'player-color': {
+      if(!premiumActive){toast('Цвет плеера доступен с Seele Premium');go('premium');break;}
+      const [first,second]=value.split(',');
+      data.style.playerColor=first;data.style.playerColor2=second;updateDesign(control);break;
+    }
+    case 'paint-preset': {
+      if(!premiumActive){toast('Перекраска доступна с Seele Premium');go('premium');break;}
+      const preset=paintPresets[Number(value)];
+      if(!preset)break;
+      paintKeys.forEach((key,index)=>{data.style[key]=preset[index+1];});
+      data.style.paintOn=true;updateDesign(control);break;
+    }
+    case 'paint-reset':data.style.paintOn=false;updateDesign(control);break;
+    case 'player-color-reset':data.style.playerColor='';data.style.playerColor2='';data.style.playerGlow=false;updateDesign(control);break;
+    case 'look':
+      if (looks[value]) applyLook(looks[value],control);
+      break;
+    case 'save-look':saveLook();break;
+    case 'load-look': {
+      const preset=data.style.presets[Number(value)];
+      if(preset)applyLook({...preset,style:preset.config},control);
+      break;
+    }
+    case 'delete-look':
+      if(data.style.presets[Number(value)]){data.style.presets.splice(Number(value),1);updateDesign();}
+      break;
+    case 'wallpaper':if(!premiumActive){premiumOnly('Своя картинка фона');break;}$('#wallpaper-file').click();break;
+    case 'sound':focusSound();break;
+    case 'shortcuts':shortcuts();break;
+    case 'vibe':showVibe();break;
+    case 'close-vibe':hideVibe();break;
+    case 'close-now':closeNow();break;
+    case 'now-lyrics': {
+      const lyricsMode=nowView.dataset.mode!=='lyrics';
+      nowView.dataset.mode=lyricsMode?'lyrics':'cover';
+      $('#now-text-toggle').setAttribute('aria-pressed',String(lyricsMode));
+      break;
+    }
+    case 'now-sound':closeNow();focusSound();break;
+    case 'sheet-like': {
+      if(!track)break;
+      liked(track);
+      const on=likeIndex(track)>=0;
+      control.classList.toggle('active',on);control.setAttribute('aria-pressed',String(on));
+      break;
+    }
+    case 'sheet-playlists':if(track)playlistSheet(track);break;
+    case 'sheet-share':if(track)shareTrack(track);break;
+    case 'sheet-artist':
+      if(!track?.artist)break;
+      dialog.close();closeNow();
+      searchInput.value=track.artist;clearTimeout(search.timer);go('search');runSearch(track.artist);
+      break;
+    case 'sheet-sound':dialog.close();closeNow();if($('#sound-panel').hidden)focusSound();break;
+    case 'sheet-sleep':sleepSheet();break;
+    case 'sheet-devices':devicesSheet();break;
+    case 'device-pick':pickDevice(value);break;
+    case 'device-rename': {
+      const next=prompt('Название этого устройства',devices.name());
+      if(next!==null){devices.rename(next);dialog.close();toast('Устройство переименовано');}
+      break;
+    }
+    case 'remote-toggle':sendRemote({action:remote.state?.playing?'pause':'resume'});break;
+    case 'remote-next':sendRemote({action:'next'});break;
+    case 'remote-previous':sendRemote({action:'previous'});break;
+    case 'remote-here':pickDevice(devices.id());break;
+    case 'sheet-pin': {
+      if(!track)break;
+      control.disabled=true;
+      try {
+        const pinned=await listenerViews.pinTrack(track);
+        toast(pinned?'Трек закреплён в профиле':'Трек убран из профиля');
+        dialog.close();
+        if(view.name==='profile')renderPage();
+      } catch {toast('Не удалось обновить профиль');control.disabled=false;}
+      break;
+    }
+    case 'sleep-set':setSleep(+value);dialog.close();break;
+    case 'sheet-reject':
+      if(!track)break;
+      dialog.close();
+      if(sameTrack(track,playback.current) && playback.wave){dislike();break;}
+      rejectTrack(track);toast('Трек не попадётся в подборках');
+      break;
+    case 'open-now':openNow();break;
+    case 'close-dialog':dialog.close();break;
+    case 'export':exportBackup();break;
+    case 'restore':$('#backup-file').click();break;
+  }
+});
+document.addEventListener('input',event => {
+  const el = event.target;
+  if (el.dataset?.paint && paintKeys.includes(el.dataset.paint)) {
+    if(!premiumActive)return;
+    data.style[el.dataset.paint]=el.value;
+    if(!data.style.paintOn){data.style.paintOn=true;const toggle=page.querySelector('[data-action="style-toggle"][data-value="paintOn"]');
+      toggle?.setAttribute('aria-checked','true');toggle?.querySelector('.toggle')?.classList.add('on');}
+    theme();save(data);
+    page.querySelectorAll('.paint-preset').forEach(button=>button.classList.remove('active'));
+    return;
+  }
+  if (el.id === 'player-c1' || el.id === 'player-c2') {
+    if(!premiumActive)return;
+    data.style.playerColor=$('#player-c1').value;data.style.playerColor2=$('#player-c2').value;
+    theme();save(data);
+    page.querySelectorAll('[data-action="player-color"]').forEach(button=>button.classList.remove('active'));
+    return;
+  }
+  if (el.id === 'visual-color') {
+    if(!premiumActive){premiumOnly('Цвет визуализатора');return;}
+    data.style.visualColor=el.value;save(data);
+    page.querySelectorAll('[data-action="visual-color"]').forEach(button=>button.classList.remove('active'));
+    return;
+  }
+  if (el.id === 'custom-accent' && !premiumActive) {el.value=data.style.accent||themes[data.theme].accent;premiumOnly('Свой цвет');return;}
+  if (el.id === 'custom-accent') {
+    data.style.accent=el.value;
+    theme();save(data);
+    page.querySelectorAll('[data-action="theme"]').forEach(button=>{
+      button.setAttribute('aria-pressed','false');button.classList.remove('active');
+    });
+    return;
+  }
+  if (el.type !== 'range') return;
+  const value = Number(el.value);
+  if (el.id === 'seek' || el.id === 'now-seek') audio.seek(value/1000*audio.state.total);
+  else if (el.id === 'volume') setVolume(value);
+  else if (el.id === 'taste-affinity') {
+    range(el);
+    el.previousElementSibling.textContent=value+'%';
+  } else if (el.dataset.styleRange) {
+    const key=el.dataset.styleRange;
+    if(premiumRanges.has(key) && !premiumActive){el.value=data.style[key];premiumOnly('Эта настройка');return;}
+    data.style[key]=value;
+    range(el,(value-Number(el.min))/(Number(el.max)-Number(el.min))*100);
+    el.previousElementSibling.textContent=value+(key==='blur'||key==='glassBlur'?' px':'%');
+    theme();save(data);
+  } else if (el.id === 'radius') {
+    data.radius = value;
+    range(el,value/28*100);
+    theme();$('#radius-label').textContent = value + ' px';save(data);
+  } else if (Object.hasOwn(el.dataset,'band')) {
+    data.bands[el.dataset.band] = value;
+    audio.settings(data);save(data);soundUI();
+  } else if (el.dataset.mix) {
+    data.mixer[el.dataset.mix].level = value;
+    audio.settings(data);save(data);range(el);
+  }
+});
+document.addEventListener('change',event=>{
+  const input=event.target;
+  if(input.id!=='taste-affinity' || data.wave.affinity===Number(input.value))return;
+  data.wave.affinity=Number(input.value);
+  save(data);
+  refreshWaveQueue();
+  if(!playback.wave)return;
+  if(playback.loading) {
+    playback.controller?.abort();
+    replenish(playback.automatic);
+  } else prepareUpcomingWave();
+});
+document.addEventListener('keydown',event => {
+  if (event.code === 'KeyK' && (event.ctrlKey || event.metaKey) && !dialog.open) {
+    event.preventDefault();hideVibe();go('search','',true);return;
+  }
+  if (event.code === 'Escape' && !nowView.hidden) {closeNow();return;}
+  if (event.code === 'Escape' && !$('#vibe-view').hidden) {hideVibe();return;}
+  if (dialog.open || event.altKey || event.metaKey || event.ctrlKey || event.target.closest?.('input,select,textarea,[contenteditable]') || (event.code === 'Space' && event.target.closest?.('button,a'))) return;
+  const action = {
+    Space:togglePlay,ArrowLeft:()=>audio.seek(audio.state.time-5),ArrowRight:()=>audio.seek(audio.state.time+5),
+    ArrowUp:()=>setVolume(data.volume+5),ArrowDown:()=>setVolume(data.volume-5),KeyL:()=>liked(playback.current),KeyD:dislike
+  }[event.code];
+  if (action) {event.preventDefault();if (!event.repeat || event.code.startsWith('Arrow')) action();}
+});
+document.body.addEventListener('click',event => {if (event.target === dialog && !dialog.dataset.locked) dialog.close();});
+
+
+const likesSync=createLikesSync({
+  getLikes:()=>data.likes,
+  replaceLikes(tracks) {
+    const same=tracks.length===data.likes.length&&tracks.every((track,index)=>{
+      const current=data.likes[index];
+      return ['id','title','artist','genre','tags','album','bpm','platform','playPlatform']
+        .every(field=>(track[field]||'')===(current[field]||''));
+    });
+    data.likes=tracks;
+    save(data);
+    if(!same)refreshWaveQueue();
+    refreshNav();renderTaste();renderCurrentPage();refreshPlayer();
+  },
+  onState(next) {
+    accountState=next;
+    if(next.status!=='syncing')settleInitialLikes();
+    if(next.status==='signedOut')listener.expire();
+    renderAccountStatus();
+  }
+});
+function saveLikes() {
+  likesSync.observe();
+  save(data);
+}
+function renderAccountStatus() {
+  const message=$('#account-sync-status');
+  if(!message)return;
+  const {status,account}=accountState;
+  $('#account-profile').textContent=account?.name || account?.email || (account?.admin?'Владелец':'');
+  $('#account-profile').hidden=!account;
+  message.textContent={
+    syncing:'Синхронизируем лайки…',
+    saved:'Лайки сохранены в аккаунте и доступны на другом устройстве.',
+    signedOut:'Сеанс завершён. Войди в свой аккаунт, чтобы синхронизировать лайки.',
+    offline:'Синхронизация временно недоступна. Изменения сохраняются в этом браузере.'
+  }[status];
+  $('#account-sign-in').hidden=status!=='signedOut';
+  $('#account-admin').hidden=!account?.admin;
+  $('#account-logout').hidden=!account;
+  $('#account-sync-now').hidden=status==='signedOut';
+  $('#account-sync-now').disabled=status==='syncing';
+}
+function openAccount() {
+  modal('Аккаунт','<p>Лайки сохраняются в твоём аккаунте.</p>'+
+    '<p id="account-profile" hidden></p><p id="account-sync-status" role="status"></p><div class="form-actions">'+
+    '<a class="primary-button" id="account-sign-in" href="/login" hidden>Войти</a>'+
+    '<a class="primary-button" id="account-admin" href="/admin" hidden>Админ-панель</a>'+
+    btn('Выйти','account-logout','',false,'id="account-logout" hidden')+
+    btn('Синхронизировать','sync-likes','repeat',false,'id="account-sync-now"')+'</div>');
+  renderAccountStatus();
+}
+async function signOutMember(button) {
+  button.disabled=true;
+  try {
+    await listener.flush();
+    const response=await fetch('/api/access/logout',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:'{}',credentials:'same-origin',cache:'no-store'});
+    if(!response.ok)throw new Error('Sign out failed');
+    if((await response.json()).chatgpt)lockPlayer('/signout-with-chatgpt?return_to=%2Flogin');
+    else listener.expire();
+  } catch {
+    toast('Не удалось выйти. Попробуй ещё раз.');
+    button.disabled=false;
+  }
+}
+
+document.documentElement.dataset.view='wave';
+phoneViewport.addEventListener('change',()=>{refreshNav();if(view.name==='wave')loadPhoneFeed();else if(view.name==='search')renderPage();});
+theme();soundUI();refreshControls();refreshNav();recents();refreshPlayer();
+// Premium: own visualizer colour, otherwise the accent.
+const visualRGB=()=>premiumActive && data.style.visualColor ? data.style.visualColor.slice(1).match(/../g).map(hex=>parseInt(hex,16)).join(',') : accentRGB();
+startVisualizer({canvas:$("#visualizer"),audio,data,visible:()=>view.name==="wave",color:visualRGB});
+likesSync.start();
+listener.start();
+devices.start();
+androidAudio.onControl(onAndroidControl);
+androidAudio.onReady(()=>{androidMirrorKey='';refreshPlayer();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)handoffYoutubeInBackground();});
+const returnView=languageReturnView();
+if(returnView)go(returnView);
+// Back from Stripe checkout.
+{
+  const params=new URLSearchParams(location.search);
+  const premiumReturn=params.get('premium');
+  if(premiumReturn) {
+    params.delete('premium');
+    history.replaceState(history.state,'',location.pathname+(params.size?'?'+params:'')+location.hash);
+    go('premium',premiumReturn==='success'?'returned':'');
+    if(premiumReturn==='cancel')toast('Оплата отменена — деньги не списаны');
+  }
+}
+$$('[data-track-swipe]').forEach(element=>bindTrackSwipe(element,async direction=>{
+  playback.swipeDirection=direction;
+  try {await advance(-direction);}
+  finally {playback.swipeDirection=0;}
+}));
+if(mediaSession) {
+  const handlers={
+    play:()=>{if(!audio.state.isPlaying&&!audio.state.buffering)togglePlay();},
+    pause:()=>{if(playback.loading)stopPlayback();else audio.pause();},
+    nexttrack:()=>advance(1,{automatic:true,mediaControl:true}),
+    previoustrack:()=>advance(-1,{automatic:true,mediaControl:true}),
+    ...(appleMobile?{}:{
+      seekbackward:({seekOffset=10})=>audio.seek(audio.state.time-seekOffset),
+      seekforward:({seekOffset=10})=>audio.seek(audio.state.time+seekOffset)
+    }),
+    seekto:({seekTime})=>{if(Number.isFinite(seekTime))audio.seek(seekTime);}
+  };
+  for(const [action,handler] of Object.entries(handlers)) {
+    try {mediaSession.setActionHandler(action,handler);} catch {}
+  }
+}
+

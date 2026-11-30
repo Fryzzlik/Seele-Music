@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {previewDatabase} from '../preview.mjs';
+import handler from '../dist/server/index.js';
+
+const origin='https://ongaku.example';
+const {publicKey,privateKey}=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
+const jwk={...(await crypto.subtle.exportKey('jwk',publicKey)),kid:'k1',alg:'RS256',use:'sig'};
+const realFetch=globalThis.fetch;
+globalThis.fetch=async(url,...rest)=>String(url).startsWith('https://www.googleapis.com/oauth2/v3/certs')
+  ?Response.json({keys:[jwk]}):realFetch(url,...rest);
+const b64=v=>Buffer.from(typeof v==='string'?v:JSON.stringify(v)).toString('base64url');
+async function googleToken(claims) {
+  const head=b64({alg:'RS256',kid:'k1',typ:'JWT'}), body=b64({iss:'https://accounts.google.com',aud:'cid',exp:Math.floor(Date.now()/1000)+600,...claims});
+  const sig=Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',privateKey,new TextEncoder().encode(head+'.'+body))).toString('base64url');
+  return head+'.'+body+'.'+sig;
+}
+const env={DB:previewDatabase(),VOLNA_OWNER_ID:'owner',VOLNA_ADMIN_EMAIL:'Gajdardaniil025@gmail.com',VOLNA_INVITE_SECRET:'s',GOOGLE_CLIENT_ID:'cid'};
+let ip=0;
+const post=(path,body)=>handler.fetch(new Request(origin+path,{method:'POST',
+  headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'10.0.0.'+(++ip)},body:JSON.stringify(body)}),env);
+const get=(path,cookie)=>handler.fetch(new Request(origin+path,{headers:cookie?{Cookie:cookie}:{}}),env);
+const cookieOf=r=>r.headers.get('Set-Cookie').split(';')[0];
+
+test('codes are gone', async()=>{assert.equal((await post('/api/access/login',{code:'1234'})).status,410);});
+test('email registration, onboarding gate, login', async()=>{
+  const reg=await post('/api/auth/register',{email:'A@B.de',password:'secret123',name:'Ann'});
+  assert.equal(reg.status,200);
+  assert.equal((await reg.json()).next,'/connect');
+  const cookie=cookieOf(reg);
+  const home=await get('/',cookie);
+  assert.equal(home.status,303); assert.equal(home.headers.get('Location'),'/connect');
+  assert.equal((await get('/connect',cookie)).status,200);
+  const done=await handler.fetch(new Request(origin+'/api/auth/music-onboarded',{method:'POST',
+    headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookie},body:'{}'}),env);
+  assert.equal(done.status,200);
+  assert.equal((await get('/',cookie)).status,200);
+  assert.equal((await post('/api/auth/register',{email:'a@b.de',password:'another123'})).status,409);
+  assert.equal((await post('/api/auth/login',{email:'a@b.de',password:'wrong-pass'})).status,400);
+  const ok=await post('/api/auth/login',{email:'a@b.de',password:'secret123'});
+  assert.equal(ok.status,200); assert.equal((await ok.json()).next,'/');
+  assert.equal((await get('/admin',cookieOf(ok))).status,403);
+});
+test('password account with admin e-mail is not admin', async()=>{
+  const r=await post('/api/auth/register',{email:'gajdardaniil025@gmail.com',password:'hackhack1'});
+  assert.equal(r.status,200);
+  assert.equal((await get('/admin',cookieOf(r))).status,403);
+});
+test('Google: admin by verified e-mail, others regular, forged tokens rejected', async()=>{
+  const admin=await post('/api/auth/google',{credential:await googleToken({sub:'g1',email:'gajdardaniil025@gmail.com',email_verified:true,name:'Daniil'})});
+  assert.equal(admin.status,200);
+  assert.equal((await get('/admin',cookieOf(admin))).status,200);
+  const other=await post('/api/auth/google',{credential:await googleToken({sub:'g2',email:'x@y.com',email_verified:true})});
+  assert.equal((await get('/admin',cookieOf(other))).status,403);
+  const forged=(await googleToken({sub:'g3',email:'gajdardaniil025@gmail.com',email_verified:true})).slice(0,-4)+'AAAA';
+  assert.equal((await post('/api/auth/google',{credential:forged})).status,400);
+  const wrongAud=await post('/api/auth/google',{credential:await googleToken({sub:'g4',aud:'other'})});
+  assert.equal(wrongAud.status,400);
+});
+test('Android app pairing: browser confirms, app redeems once', async()=>{
+  const pair='ab'.repeat(24);
+  assert.equal((await post('/api/auth/pair/redeem',{pair})).status,202);
+  const user=await post('/api/auth/register',{email:'pair@x.de',password:'secret123'});
+  const cookie=cookieOf(user);
+  assert.equal((await get('/login?app_pair='+pair,cookie)).status,200);
+  const claim=await handler.fetch(new Request(origin+'/api/auth/pair/claim',{method:'POST',
+    headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookie},body:JSON.stringify({pair})}),env);
+  assert.equal(claim.status,200);
+  const redeemed=await post('/api/auth/pair/redeem',{pair});
+  assert.equal(redeemed.status,200);
+  assert.ok(redeemed.headers.get('Set-Cookie').includes('__Host-volna_session='));
+  assert.equal((await post('/api/auth/pair/redeem',{pair})).status,202);
+});
+test('legal pages are public', async()=>{
+  assert.equal((await get('/privacy')).status,200);
+  assert.equal((await get('/terms')).status,200);
+});

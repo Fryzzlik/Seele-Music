@@ -1,0 +1,277 @@
+const avatarPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const avatarLink=key=>key?'/api/profile/avatar/'+key:null;
+const avatarLimit=60000;
+const bannerLimit=420000;
+const bannerLink=key=>key?'/api/profile/banner/'+key:null;
+const handlePattern=/^[a-z0-9_][a-z0-9_.]{2,23}$/;
+const reservedHandles=new Set(['admin','owner','ongaku','support','root','api','login','settings','profile','people','moderator']);
+function pinnedTracks(json) {
+  try {return (JSON.parse(json||'[]')||[]).map(storedTrack).filter(Boolean).slice(0,12);} catch {return [];}
+}
+// Visible accounts: the owner and active members.
+const visibleProfile='(p.account_id=? OR EXISTS (SELECT 1 FROM volna_members m WHERE m.id=p.account_id AND m.disabled_at IS NULL))';
+const listenerView=db=>db.withSession?db.withSession('first-primary'):db;
+
+// Place in the listening ranking (same rules as the leaderboard); null until something was listened to.
+async function listenerRank(db,accountId,ownerId) {
+  const row=await listenerView(db).prepare(
+    'SELECT me.listening_ms AS ms,(SELECT count(*) FROM volna_listener_profiles p WHERE p.listening_ms>0 AND '+visibleProfile+
+    ' AND (p.listening_ms>me.listening_ms OR (p.listening_ms=me.listening_ms AND p.account_id<me.account_id))) AS ahead,'+
+    '(SELECT count(*) FROM volna_listener_profiles p WHERE p.listening_ms>0 AND '+visibleProfile+') AS total '+
+    'FROM volna_listener_profiles me WHERE me.account_id=?'
+  ).bind(ownerId||'',ownerId||'',accountId).first();
+  return row?.ms>0?{rank:row.ahead+1,ranked:row.total}:{rank:null,ranked:row?.total||0};
+}
+async function listenerSnapshot(db,account,ownerId) {
+  const row=await listenerView(db).prepare(
+    'SELECT nickname,avatar_key,listening_ms,handle,bio,banner_key,pinned_json,style_json FROM volna_listener_profiles WHERE account_id=?'
+  ).bind(account.id).first();
+  const premium=await premiumState(db,account.id);
+  return accessReply({
+    accountId:account.id,
+    admin:account.admin,
+    nickname:row?.nickname || account.name?.slice(0,40) || 'Владелец',
+    avatar:avatarLink(row?.avatar_key),
+    listeningMs:row?.listening_ms || 0,
+    handle:row?.handle || '',
+    bio:row?.bio || '',
+    banner:bannerLink(row?.banner_key),
+    pinned:pinnedTracks(row?.pinned_json),
+    ...await listenerRank(db,account.id,ownerId).catch(()=>({rank:null,ranked:0})),
+    premium:premium.active,
+    premiumUntil:premium.until,
+    style:parseStyle(row?.style_json),
+    serverTime:Date.now()
+  });
+}
+function validAvatar(encoded) {
+  if(typeof encoded!=='string' || encoded.length<12 || encoded.length>avatarLimit || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return false;
+  try {
+    const bytes=atob(encoded);
+    return bytes.startsWith('\xff\xd8\xff') && bytes.endsWith('\xff\xd9');
+  } catch {return false;}
+}
+// Premium profile look: two theme colours, profile effect, avatar ring and name style.
+const styleEffects=new Set(['none','sparkles','snow','hearts','stars','aurora','sakura','neon']);
+const styleRings=new Set(['none','glow','rainbow','fire','ice','gold','neon','flowers','diamonds','hearts','stars','crown','lightning','orbit','cat','halo','horns','sakura']);
+const styleNames=new Set(['plain','gradient','glow','rainbow']);
+function cleanStyle(value) {
+  if(!value || typeof value!=='object')return null;
+  const color=hex=>typeof hex==='string' && /^#[0-9a-f]{6}$/i.test(hex)?hex.toLowerCase():null;
+  const colors=Array.isArray(value.colors)?value.colors.slice(0,2).map(color):[];
+  return {
+    colors:colors.length===2 && colors.every(Boolean)?colors:['#5865f2','#eb459e'],
+    effect:styleEffects.has(value.effect) && value.effect!=='neon'?value.effect:'none',
+    ring:styleRings.has(value.ring)?value.ring:'none',
+    name:styleNames.has(value.name)?value.name:'plain',
+    // neon outline works together with any effect (older looks stored it as the effect)
+    neon:value.neon===true || value.effect==='neon',
+    // own colours for the avatar frame (null = the frame's own colours)
+    ringColors:Array.isArray(value.ringColors) && value.ringColors.length===2 && value.ringColors.every(hex=>color(hex))?value.ringColors.map(color):null
+  };
+}
+const parseStyle=json=>{try {return cleanStyle(JSON.parse(json||'null'));} catch {return null;}};
+function validJpeg(encoded,limit) {
+  if(typeof encoded!=='string' || encoded.length<12 || encoded.length>limit || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return false;
+  try {
+    const bytes=atob(encoded);
+    return bytes.startsWith('\xff\xd8\xff') && bytes.endsWith('\xff\xd9');
+  } catch {return false;}
+}
+async function listenerProfile(request,url,db,account,ownerId) {
+  if(request.method==='GET')return listenerSnapshot(db,account,ownerId);
+  if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
+  const input=await accessInput(request,url,avatarLimit+bannerLimit+40000);
+  if(!input)return accessReply({error:'invalid_request'},400);
+  if(input.accountId!==account.id)return accessReply({error:'account_changed'},409);
+  const name=typeof input.nickname==='string'?input.nickname.trim().normalize('NFC'):'';
+  if(!name || name.length>40 || /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(name)) {
+    return accessReply({error:'invalid_nickname'},400);
+  }
+  if(input.avatar!==undefined && input.avatar!==null && !validAvatar(input.avatar)) {
+    return accessReply({error:'invalid_avatar'},400);
+  }
+  const extras=[];
+  if(input.handle!==undefined) {
+    const handle=typeof input.handle==='string'?input.handle.trim().toLowerCase().replace(/^@/,''):'';
+    if(!handle)return accessReply({error:'handle_required'},400);
+    if(handle && (!handlePattern.test(handle) || reservedHandles.has(handle) || handle.endsWith('.')))return accessReply({error:'invalid_handle'},400);
+    const taken=handle?await listenerView(db).prepare('SELECT account_id FROM volna_listener_profiles WHERE handle=? AND account_id<>?').bind(handle,account.id).first():null;
+    if(taken)return accessReply({error:'handle_taken'},422);
+    extras.push(['handle',handle||null]);
+  }
+  if(input.bio!==undefined) {
+    const bio=typeof input.bio==='string'?input.bio.trim().normalize('NFC'):'';
+    if(bio.length>160 || /[\u202a-\u202e\u2066-\u2069]/u.test(bio))return accessReply({error:'invalid_bio'},400);
+    extras.push(['bio',bio.replace(/[\p{Cc}]/gu,' ')||null]);
+  }
+  if(input.banner!==undefined) {
+    if(input.banner!==null && !validJpeg(input.banner,bannerLimit))return accessReply({error:'invalid_banner'},400);
+    extras.push(['banner_key',input.banner?crypto.randomUUID():null],['banner_jpeg',input.banner||null]);
+  }
+  if(input.style!==undefined) {
+    if(input.style!==null && !(await premiumState(db,account.id)).active)return accessReply({error:'premium_required'},403);
+    const style=input.style===null?null:cleanStyle(input.style);
+    if(input.style!==null && !style)return accessReply({error:'invalid_style'},400);
+    extras.push(['style_json',style?JSON.stringify(style):null]);
+  }
+  if(input.pinned!==undefined) {
+    if(!Array.isArray(input.pinned) || input.pinned.length>12)return accessReply({error:'invalid_pinned'},400);
+    extras.push(['pinned_json',JSON.stringify(input.pinned.map(storedTrack).filter(Boolean))]);
+  }
+  if(input.avatar===undefined) {
+    await db.prepare(
+      'INSERT INTO volna_listener_profiles(account_id,nickname) VALUES (?,?) '+
+      'ON CONFLICT(account_id) DO UPDATE SET nickname=excluded.nickname'
+    ).bind(account.id,name).run();
+  } else {
+    await db.prepare(
+      'INSERT INTO volna_listener_profiles(account_id,nickname,avatar_key,avatar_jpeg) VALUES (?,?,?,?) '+
+      'ON CONFLICT(account_id) DO UPDATE SET nickname=excluded.nickname,avatar_key=excluded.avatar_key,avatar_jpeg=excluded.avatar_jpeg'
+    ).bind(account.id,name,input.avatar?crypto.randomUUID():null,input.avatar).run();
+  }
+  if(extras.length) {
+    try {
+      await db.prepare('UPDATE volna_listener_profiles SET '+extras.map(([column])=>column+'=?').join(',')+' WHERE account_id=?')
+        .bind(...extras.map(([,value])=>value),account.id).run();
+    } catch(error) {
+      if(/UNIQUE/i.test(String(error?.message||error)))return accessReply({error:'handle_taken'},422);
+      throw error;
+    }
+  }
+  return listenerSnapshot(db,account,ownerId);
+}
+async function listenerAvatar(request,url,db,ownerId) {
+  if(!['GET','HEAD'].includes(request.method))return accessReply({error:'method_not_allowed'},405);
+  const key=url.pathname.split('/').at(-1);
+  const row=avatarPattern.test(key)?await listenerView(db).prepare(
+    'SELECT p.avatar_jpeg FROM volna_listener_profiles p LEFT JOIN volna_members m ON m.id=p.account_id '+
+    'WHERE p.avatar_key=? AND (p.account_id=? OR (m.id IS NOT NULL AND m.disabled_at IS NULL))'
+  ).bind(key,ownerId||'').first():null;
+  if(!row?.avatar_jpeg)return new Response(null,{status:404,headers:accountHeaders});
+  const body=request.method==='HEAD'?null:Uint8Array.from(atob(row.avatar_jpeg),char=>char.charCodeAt(0));
+  return new Response(body,{headers:{...accountHeaders,'Content-Type':'image/jpeg','Cross-Origin-Resource-Policy':'same-origin'}});
+}
+async function recordListening(request,url,db,account) {
+  if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
+  const input=await accessInput(request,url);
+  if(!input)return accessReply({error:'invalid_request'},400);
+  if(input.accountId!==account.id)return accessReply({error:'account_changed'},409);
+  const {endedAt,milliseconds}=input, now=Date.now();
+  if(!Number.isSafeInteger(endedAt) || !Number.isSafeInteger(milliseconds) || milliseconds<100 ||
+    milliseconds>185000 || endedAt>now+2500 || endedAt<now-45000) {
+    return accessReply({error:'invalid_progress'},400);
+  }
+  const end=Math.min(endedAt,now), start=endedAt-milliseconds;
+  if(end<=start)return accessReply({ok:true});
+  // Take only the portion after the last accepted interval for this account.
+  // Сначала недельный счётчик (он читает старое last_listened_at), потом общий — в одной транзакции.
+  const last='coalesce((SELECT last_listened_at FROM volna_listener_profiles WHERE account_id=?),0)';
+  await db.batch([
+    db.prepare(
+      'INSERT INTO volna_listening_weeks(account_id,week,listening_ms) SELECT ?,?,?-max('+last+',?) WHERE ?>'+last+' '+
+      'ON CONFLICT(account_id,week) DO UPDATE SET listening_ms=listening_ms+excluded.listening_ms'
+    ).bind(account.id,listeningWeek(end),end,account.id,start,end,account.id),
+    db.prepare(
+      'INSERT INTO volna_listener_profiles(account_id,listening_ms,last_listened_at) VALUES (?,?,?) '+
+      'ON CONFLICT(account_id) DO UPDATE SET '+
+      'listening_ms=listening_ms+excluded.last_listened_at-max(last_listened_at,excluded.last_listened_at-excluded.listening_ms), '+
+      'last_listened_at=excluded.last_listened_at WHERE excluded.last_listened_at>last_listened_at'
+    ).bind(account.id,end-start,end)
+  ]);
+  return accessReply({ok:true});
+}
+// Номер недели (понедельник 00:00 UTC — начало недели).
+const listeningWeek=time=>Math.floor((Math.floor(time/86400000)+3)/7);
+async function listenerRanking(request,url,db,account,ownerId) {
+  if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
+  const weekly=url.searchParams.get('period')==='week';
+  const source=weekly
+    ?'(SELECT p.account_id,p.handle,p.nickname,p.avatar_key,w.listening_ms,p.style_json FROM volna_listening_weeks w '+
+      'JOIN volna_listener_profiles p ON p.account_id=w.account_id WHERE w.week='+listeningWeek(Date.now())+')'
+    :'volna_listener_profiles';
+  const rows=await listenerView(db).prepare(
+    'WITH ranked AS (SELECT p.account_id,p.handle,coalesce(p.nickname,m.name,?) AS nickname,p.avatar_key,p.listening_ms,p.style_json,'+
+    'row_number() OVER (ORDER BY p.listening_ms DESC,p.account_id) AS position '+
+    'FROM '+source+' p LEFT JOIN volna_members m ON m.id=p.account_id '+
+    'WHERE p.listening_ms>0 AND (p.account_id=? OR (m.id IS NOT NULL AND m.disabled_at IS NULL))) '+
+    'SELECT * FROM ranked WHERE position<=50 OR account_id=? ORDER BY position'
+  ).bind('Владелец',ownerId||'',account.id).all();
+  const premium=await premiumSet(db,rows.results.map(row=>row.account_id));
+  const map=async row=>({position:row.position,nickname:row.nickname,avatar:avatarLink(row.avatar_key),
+    listeningMs:row.listening_ms,self:row.account_id===account.id,key:await personKey(row),premium:premium.has(row.account_id),
+    style:premium.has(row.account_id)?parseStyle(row.style_json):null});
+  return accessReply({
+    leaders:await Promise.all(rows.results.filter(row=>row.position<=50).map(map)),
+    own:rows.results.find(row=>row.account_id===account.id)?.position||null
+  });
+}
+
+async function listenerBanner(request,url,db,ownerId) {
+  if(!['GET','HEAD'].includes(request.method))return accessReply({error:'method_not_allowed'},405);
+  const key=url.pathname.split('/').at(-1);
+  const row=avatarPattern.test(key)?await listenerView(db).prepare(
+    'SELECT p.banner_jpeg FROM volna_listener_profiles p WHERE p.banner_key=? AND '+visibleProfile
+  ).bind(key,ownerId||'').first():null;
+  if(!row?.banner_jpeg)return new Response(null,{status:404,headers:accountHeaders});
+  const body=request.method==='HEAD'?null:Uint8Array.from(atob(row.banner_jpeg),char=>char.charCodeAt(0));
+  return new Response(body,{headers:{...accountHeaders,'Cache-Control':'private, max-age=86400','Content-Type':'image/jpeg','Cross-Origin-Resource-Policy':'same-origin'}});
+}
+// People without an @nickname are opened by an opaque reference (never the account id itself).
+async function personRef(accountId) {
+  const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('ongaku-person:'+accountId)));
+  return '~'+[...digest.slice(0,8)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+const personKey=async row=>row.handle||await personRef(row.account_id);
+// Premium badge and look; the look is only shown while Premium is active.
+async function premiumLook(db,accountId,admin=false) {
+  const state=await premiumState(db,accountId);
+  if(!state.active)return {premium:false,style:null};
+  const row=await Promise.resolve().then(()=>db.prepare('SELECT style_json FROM volna_listener_profiles WHERE account_id=?').bind(accountId).first()).catch(()=>null);
+  return {premium:true,style:parseStyle(row?.style_json),...(admin?{premiumUntil:state.until}:{})};
+}
+const personCard=async row=>({key:await personKey(row),handle:row.handle||'',nickname:row.nickname||row.handle||'Без имени',
+  avatar:avatarLink(row.avatar_key),bio:row.bio||''});
+// Everyone visible: active members (with or without a profile) and the owner.
+const everyoneSql='SELECT a.id AS account_id,p.handle,coalesce(p.nickname,a.name,?) AS nickname,p.avatar_key,p.bio,p.banner_key,p.pinned_json,p.style_json,'+
+  'coalesce(p.listening_ms,0) AS listening_ms FROM (SELECT id,name FROM volna_members WHERE disabled_at IS NULL UNION SELECT ?,NULL WHERE NOT EXISTS (SELECT 1 FROM volna_members WHERE id=?)) a '+
+  'LEFT JOIN volna_listener_profiles p ON p.account_id=a.id';
+const folded=value=>String(value||'').toLowerCase().normalize('NFKC').replace(/ё/g,'е').replace(/\s+/g,' ').trim();
+// People search by @nickname (prefix) or display name.
+async function searchPeople(request,url,db,ownerId) {
+  if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
+  const query=(url.searchParams.get('q')||'').trim().toLowerCase().replace(/^@/,'').slice(0,40);
+  if(!query)return accessReply({people:[]});
+  // Few thousand people at most: filter in JS so Cyrillic names match without case problems.
+  const rows=await listenerView(db).prepare(everyoneSql+' ORDER BY listening_ms DESC LIMIT 5000').bind('Владелец',ownerId||'',ownerId||'').all();
+  const name=folded(query);
+  const rank=row=>{
+    const handle=row.handle||'', nick=folded(row.nickname);
+    if(handle===query)return 0;
+    if(handle && handle.startsWith(query))return 1;
+    if(nick===name)return 2;
+    if(nick.startsWith(name) || nick.split(' ').some(word=>word.startsWith(name)))return 3;
+    if(handle.includes(query) || nick.includes(name))return 4;
+    return 9;
+  };
+  const found=(rows.results||[]).map(row=>[rank(row),row]).filter(([score])=>score<9).sort((x,y)=>x[0]-y[0]).slice(0,20);
+  const premium=await premiumSet(db,found.map(([,row])=>row.account_id));
+  const people=await Promise.all(found.map(async ([,row])=>({...await personCard(row),premium:premium.has(row.account_id),
+    style:premium.has(row.account_id)?parseStyle(row.style_json):null})));
+  return accessReply({people});
+}
+async function personProfile(request,url,db,account,ownerId) {
+  if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
+  const key=decodeURIComponent(url.pathname.split('/').at(-1)||'').toLowerCase().replace(/^@/,'');
+  let row=null;
+  if(/^~[0-9a-f]{16}$/.test(key)) {
+    const rows=await listenerView(db).prepare(everyoneSql).bind('Владелец',ownerId||'',ownerId||'').all();
+    for(const candidate of rows.results||[]) if(await personRef(candidate.account_id)===key){row=candidate;break;}
+  } else if(handlePattern.test(key)) {
+    row=await listenerView(db).prepare('SELECT * FROM ('+everyoneSql+') WHERE handle=?').bind('Владелец',ownerId||'',ownerId||'',key).first();
+  }
+  if(!row)return accessReply({error:'not_found'},404);
+  return accessReply({...await personCard(row),banner:bannerLink(row.banner_key),pinned:pinnedTracks(row.pinned_json),
+    listeningMs:row.listening_ms||0,self:row.account_id===account.id,...await listenerRank(db,row.account_id,ownerId),
+    ...await premiumLook(db,row.account_id,!!account?.admin)});
+}

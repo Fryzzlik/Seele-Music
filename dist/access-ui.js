@@ -1,0 +1,344 @@
+const $=id=>document.getElementById(id);
+const errors={
+  invalid_code:'Код неверный или больше не действует.',
+  try_later:'Слишком много попыток. Попробуй позже.',
+  invalid_name:'Введи имя длиной до 80 символов.',
+  member_disabled:'Сначала восстанови доступ аккаунта.',
+  invite_unavailable:'Не удалось выпустить код. Попробуй ещё раз.',
+  code_not_visible:'У этого аккаунта пока нет кода, который можно показать. Выдай новый код.',
+  forbidden:'Для этого действия нужен аккаунт владельца.',
+  member_not_found:'Аккаунт не найден.',
+  invalid_email:'Проверь адрес почты.',
+  weak_password:'Пароль должен быть не короче 8 символов.',
+  email_taken:'Эта почта уже зарегистрирована. Войди на вкладке «Вход».',
+  handle_required:'Придумай никнейм.',
+  invalid_handle:'Никнейм: 3–24 символа, латинские буквы, цифры, _ и точка.',
+  handle_taken:'Этот никнейм уже занят. Попробуй другой.',
+  wrong_password:'Неверная почта или пароль.',
+  google_account:'Эта почта зарегистрирована через Google. Нажми «Войти через Google».',
+  google_failed:'Не удалось войти через Google. Попробуй ещё раз.',
+  codes_disabled:'Вход по кодам отключён. Войди через Google или почту.'
+};
+function message(node,text='',error=false) {
+  node.textContent=text;
+  node.hidden=!text;
+  node.classList.toggle('error',error);
+}
+async function api(path,body) {
+  const options={cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(12000)};
+  if(body)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const response=await fetch(path,options);
+  const data=await response.json().catch(()=>null);
+  if(!response.ok || !data)throw new Error(errors[data?.error]||'Сервис временно недоступен. Попробуй ещё раз.');
+  return data;
+}
+function errorText(error) {
+  return error instanceof TypeError || error.name==='TimeoutError'?'Нет связи с сайтом. Попробуй ещё раз.':error.message;
+}
+const passwordForm=$('password-auth');
+if(passwordForm) {
+  const submit=passwordForm.querySelector('button[type=submit]');
+  const setMode=mode=>{
+    passwordForm.dataset.mode=mode;
+    document.querySelectorAll('[data-auth-tab]').forEach(tab=>{
+      const active=tab.dataset.authTab===mode;
+      tab.classList.toggle('active',active);
+      tab.setAttribute('aria-selected',String(active));
+    });
+    passwordForm.querySelectorAll('.register-only').forEach(node=>{node.hidden=mode!=='register';});
+    $('auth-name').required=mode==='register';
+    submit.textContent=mode==='register'?'Создать аккаунт':'Войти';
+    $('auth-password').autocomplete=mode==='register'?'new-password':'current-password';
+    message($('login-error'));
+  };
+  document.querySelectorAll('[data-auth-tab]').forEach(tab=>tab.addEventListener('click',()=>setMode(tab.dataset.authTab)));
+  passwordForm.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const register=passwordForm.dataset.mode==='register';
+    submit.disabled=true;
+    message($('login-error'));
+    try {
+      const result=await api(register?'/api/auth/register':'/api/auth/login',
+        register?{email:$('auth-email').value,password:$('auth-password').value,handle:$('auth-name').value}
+          :{email:$('auth-email').value,password:$('auth-password').value});
+      afterLogin(result);
+    } catch(error) {
+      message($('login-error'),errorText(error),true);
+      submit.disabled=false;
+    }
+  });
+  // Google blocks its sign-in inside app WebViews: the Android app signs in through the real browser instead.
+  const webView=/; wv\)|Version\/[\d.]+ Chrome\/[\d.]+ Mobile/.test(navigator.userAgent) && /Android/.test(navigator.userAgent);
+  const pair=new URLSearchParams(location.search).get('app_pair');
+  const pairing=/^[a-f0-9]{48}$/.test(pair||'') && !webView;
+  const afterLogin=result=>{
+    if(pairing)location.replace('/login?app_pair='+pair);
+    else location.replace(result.next||'/');
+  };
+  if(pairing) {
+    $('app-pair').hidden=false;
+    document.querySelector('.login-title').hidden=true;
+    if($('app-pair').dataset.signedIn) {
+      $('app-pair-text').textContent='Ты вошёл. Подтверди вход в приложении Seele на этом телефоне.';
+      $('app-pair-confirm').hidden=false;
+      for(const node of document.querySelectorAll('.google-area,.auth-divider,.auth-tabs,#password-auth'))node.remove();
+      $('app-pair-confirm').addEventListener('click',async()=>{
+        $('app-pair-confirm').disabled=true;
+        try {
+          await api('/api/auth/pair/claim',{pair});
+          $('app-pair-confirm').hidden=true;
+          message($('app-pair-status'),'Готово! Вернись в приложение Seele — вход произойдёт сам.');
+        } catch(error) {
+          message($('app-pair-status'),errorText(error),true);
+          $('app-pair-confirm').disabled=false;
+        }
+      });
+    }
+  }
+  async function waitForApp(code) {
+    for(let i=0;i<300;i++) {
+      try {
+        const result=await api('/api/auth/pair/redeem',{pair:code});
+        if(!result.pending){sessionStorage.removeItem('ongaku-pair');location.replace(result.next||'/');return;}
+      } catch {}
+      await new Promise(resolve=>setTimeout(resolve,2000));
+    }
+  }
+  if(webView && sessionStorage.getItem('ongaku-pair')) {
+    $('google-webview').hidden=false;
+    $('google-webview').textContent='Ждём вход через Google в браузере…';
+    waitForApp(sessionStorage.getItem('ongaku-pair'));
+  }
+  api('/api/auth/config').then(config=>{
+    if(!config.google)return;
+    if(webView) {
+      const button=document.createElement('button');
+      button.type='button';
+      button.className='access-primary google-app-button';
+      button.textContent='Войти через Google';
+      button.addEventListener('click',()=>{
+        const code=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');
+        sessionStorage.setItem('ongaku-pair',code);
+        $('google-webview').hidden=false;
+        $('google-webview').textContent='Откроется браузер. Войди там через Google, нажми «Подтвердить вход в приложении» и вернись сюда.';
+        const other=location.hostname==='ongaku.vibe-code-project.online'?'https://ongaku.ongaku-danii.workers.dev':'https://ongaku.vibe-code-project.online';
+        location.href=other+'/login?app_pair='+code;
+        waitForApp(code);
+      });
+      $('google-area').replaceChildren(button);
+      $('google-area').hidden=false;
+      return;
+    }
+    const script=document.createElement('script');
+    script.src='https://accounts.google.com/gsi/client';
+    script.async=true;
+    script.onload=()=>{
+      google.accounts.id.initialize({client_id:config.google,ux_mode:'popup',callback:async({credential})=>{
+        message($('login-error'));
+        try {
+          afterLogin(await api('/api/auth/google',{credential}));
+        } catch(error) {message($('login-error'),errorText(error),true);}
+      }});
+      $('google-area').hidden=false;
+      google.accounts.id.renderButton($('google-button'),{theme:'filled_black',size:'large',shape:'pill',text:'continue_with',width:300,locale:document.documentElement.lang||'ru'});
+    };
+    document.head.append(script);
+  }).catch(()=>{});
+}
+const musicDone=$('music-done');
+if(musicDone) {
+  const confirmBox=$('music-confirm');
+  confirmBox.addEventListener('change',()=>{musicDone.disabled=!confirmBox.checked;});
+  musicDone.addEventListener('click',async()=>{
+    musicDone.disabled=true;
+    try {
+      await api('/api/auth/music-onboarded',{done:true});
+      location.replace('/');
+    } catch(error) {
+      message($('music-status'),errorText(error),true);
+      musicDone.disabled=false;
+    }
+  });
+}
+
+if($('owner-code')) {
+  const endpoint='/api/admin/owner-code';
+  const issue=$('issue-owner-code'), revoke=$('revoke-owner-code');
+  const retry=$('retry-owner-code');
+  const result=$('owner-code-result'), output=$('issued-owner-code'), status=$('owner-code-status');
+  let active=false;
+  function showCodeState(state) {
+    active=state.active;
+    issue.textContent=active?'Заменить мой код':'Создать мой код';
+    revoke.hidden=!active;
+    output.textContent=state.code||'';
+    result.hidden=!state.code;
+  }
+  async function changeCode(action) {
+    const prompt=action==='issue'
+      ?'Заменить код владельца и завершить все сеансы входа по нему?'
+      :'Отозвать код владельца и завершить все сеансы входа по нему?';
+    if(active && !confirm(prompt))return;
+    issue.disabled=revoke.disabled=true;
+    message(status);
+    try {
+      showCodeState(await api(endpoint,{action}));
+      message(status,action==='issue'?'Код создан. Сохрани его сейчас, повторно показать его нельзя.':'Код отозван.');
+    } catch(error) {
+      message(status,errorText(error),true);
+    } finally {
+      issue.disabled=revoke.disabled=false;
+    }
+  }
+  issue.addEventListener('click',()=>changeCode('issue'));
+  revoke.addEventListener('click',()=>changeCode('revoke'));
+  $('copy-owner-code').addEventListener('click',async()=>{
+    try {
+      await navigator.clipboard.writeText(output.textContent);
+      message(status,'Код скопирован.');
+    } catch {
+      message(status,'Скопируй код вручную.',true);
+    }
+  });
+  async function loadCodeState() {
+    retry.hidden=true;
+    issue.disabled=true;
+    message(status);
+    try {
+      showCodeState(await api(endpoint));
+      issue.disabled=false;
+    } catch(error) {
+      retry.hidden=false;
+      message(status,errorText(error),true);
+    }
+  }
+  retry.addEventListener('click',loadCodeState);
+  loadCodeState();
+}
+
+const list=$('members-list');
+if(list) {
+  const endpoint='/api/admin/members';
+  const status=$('admin-status');
+  const invite=$('invite-details');
+  const rename=$('rename-member');
+  const refreshButton=$('refresh-members');
+  const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short'});
+  let selectedMember, refreshSequence=0;
+  function memberAction(label,handler,extra='') {
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='access-button '+extra;
+    button.textContent=label;
+    button.addEventListener('click',()=>handler(button));
+    return button;
+  }
+  function showInvite(result,name) {
+    $('invite-heading').textContent=name ? 'Код доступа · '+name : 'Код доступа';
+    $('issued-code').textContent=result.code;
+    message($('invite-copy-status'));
+    invite.showModal();
+  }
+  async function change(member,action,button) {
+    if(action==='disable' && !confirm('Отключить аккаунт «'+member.name+'» и завершить все его сеансы?'))return;
+    if(action==='revoke' && !confirm('Завершить все сеансы аккаунта «'+member.name+'»?'))return;
+    if(action==='issue' && (member.permanentCode || member.inviteExpiresAt) && !confirm('Заменить действующий код аккаунта «'+member.name+'»?'))return;
+    button.disabled=true;
+    message(status);
+    try {
+      const result=await api(endpoint,{action,id:member.id});
+      if(result.code)showInvite(result,member.name);
+      else message(status,'Настройки аккаунта сохранены.');
+      if(action!=='reveal')await refresh();
+    } catch(error) {
+      message(status,errorText(error),true);
+    } finally {button.disabled=false;}
+  }
+  function memberCard(member) {
+    const card=document.createElement('article');
+    card.className='member-card';
+    const details=document.createElement('div');
+    const heading=document.createElement('h3');
+    heading.textContent=member.name;
+    const summary=document.createElement('p');
+    const state=member.disabledAt?'Доступ отключён':member.sessions?'Активных сеансов: '+member.sessions:'Нет активных сеансов';
+    const login=member.lastLoginAt?'Последний вход '+date.format(member.lastLoginAt):'Ожидает первого входа';
+    summary.textContent=[member.email||'без почты',state,login].join(' · ');
+    details.append(heading,summary);
+    const actions=document.createElement('div');
+    actions.className='member-buttons';
+    actions.append(memberAction('Переименовать',()=>{
+      selectedMember=member;
+      $('rename-name').value=member.name;
+      message($('rename-status'));
+      rename.showModal();
+    }));
+    if(!member.disabledAt && member.sessions) {
+      actions.append(memberAction('Завершить сеансы',button=>change(member,'revoke',button)));
+    }
+    actions.append(member.disabledAt
+      ? memberAction('Восстановить доступ',button=>change(member,'enable',button))
+      : memberAction('Отключить',button=>change(member,'disable',button),'danger'));
+    card.append(details,actions);
+    return card;
+  }
+  async function refresh() {
+    const sequence=++refreshSequence;
+    refreshButton.disabled=true;
+    list.setAttribute('aria-busy','true');
+    try {
+      const data=await api(endpoint);
+      if(sequence!==refreshSequence)return;
+      list.replaceChildren(...data.members.map(memberCard));
+      if(!data.members.length) {
+        const empty=document.createElement('p');
+        empty.textContent='Пользователей пока нет.';
+        list.append(empty);
+      }
+    } catch(error) {
+      if(sequence!==refreshSequence)return;
+      if(list.firstElementChild?.tagName==='P')list.replaceChildren();
+      message(status,errorText(error),true);
+    } finally {
+      if(sequence===refreshSequence) {
+        list.setAttribute('aria-busy','false');
+        refreshButton.disabled=false;
+      }
+    }
+  }
+  $('create-member')?.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const form=event.currentTarget, button=form.querySelector('button');
+    button.disabled=true;
+    message(status);
+    try {
+      const name=$('member-name').value.trim();
+      const result=await api(endpoint,{action:'create',name});
+      form.reset();
+      showInvite(result,name);
+      await refresh();
+    } catch(error) {message(status,errorText(error),true);}
+    finally {button.disabled=false;}
+  });
+  $('copy-invite')?.addEventListener('click',async()=>{
+    try {
+      await navigator.clipboard.writeText('Seele\n'+location.origin+'/\nКод доступа: '+$('issued-code').textContent);
+      message($('invite-copy-status'),'Ссылка и код скопированы.');
+    } catch {message($('invite-copy-status'),'Скопируй ссылку на сайт и код вручную.',true);}
+  });
+  invite?.addEventListener('close',()=>{$('issued-code').textContent='';});
+  $('rename-cancel').addEventListener('click',()=>rename.close());
+  $('rename-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const button=event.submitter;
+    button.disabled=true;
+    try {
+      await api(endpoint,{action:'rename',id:selectedMember.id,name:$('rename-name').value});
+      rename.close();
+      await refresh();
+    } catch(error) {message($('rename-status'),errorText(error),true);}
+    finally {button.disabled=false;}
+  });
+  refreshButton.addEventListener('click',()=>{message(status);refresh();});
+  refresh();
+}

@@ -1,0 +1,87 @@
+import { createServer } from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
+import { readdirSync, readFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import handler from './dist/server/index.js';
+
+export function previewDatabase() {
+  const sqlite = new DatabaseSync(':memory:');
+  const folder = new URL('./drizzle/',import.meta.url);
+  for (const migration of readdirSync(folder).filter(file=>file.endsWith('.sql')).sort()) {
+    sqlite.exec(readFileSync(new URL(migration,folder),'utf8'));
+  }
+  return {
+    prepare(sql) {
+      return {bind(...values) {
+        const query=sqlite.prepare(sql);
+        return {
+          all:()=>({results:query.all(...values)}),
+          first:()=>query.get(...values)||null,
+          run:()=>query.run(...values)
+        };
+      }};
+    },
+    async batch(items) {
+      sqlite.exec('BEGIN');
+      try {
+        const results=items.map(item=>item.all());
+        sqlite.exec('COMMIT');
+        return results;
+      } catch(error) {
+        sqlite.exec('ROLLBACK');
+        throw error;
+      }
+    }
+  };
+}
+
+if (import.meta.main) {
+  const port = Number(process.env.VOLNA_PREVIEW_PORT || 4317);
+  const origin = 'http://127.0.0.1:' + port;
+  const env={DB:previewDatabase(),VOLNA_TRUST_OAI_HEADERS:'1',VOLNA_OWNER_ID:'local-preview-owner',VOLNA_INVITE_SECRET:randomBytes(32).toString('hex')};
+  const server = createServer(async (req, res) => {
+    try {
+      const headers = new Headers(req.headers);
+      headers.set('oai-authenticated-user-id',env.VOLNA_OWNER_ID);
+      const options={method:req.method,headers};
+      if (req.method==='POST') Object.assign(options,{body:req,duplex:'half'});
+      const url = new URL(origin);
+      const requested = new URL(req.url,origin);
+      url.pathname=requested.pathname;
+      url.search=requested.search;
+      const response = await handler.fetch(new Request(url,options),env);
+      res.writeHead(response.status,Object.fromEntries(response.headers));
+      res.end(Buffer.from(await response.arrayBuffer()));
+    } catch {
+      res.writeHead(500,{'Content-Type':'text/plain'});
+      res.end('Internal error');
+    }
+  });
+  // «Устройства» in the preview: the same DeviceHub, with the `ws` package standing in for Durable Object sockets.
+  try {
+    const {WebSocketServer}=await import('ws');
+    const {DeviceHub}=await import('./dist/server/index.js');
+    const sockets=new Set();
+    const hub=new DeviceHub({acceptWebSocket:socket=>sockets.add(socket),getWebSockets:()=>[...sockets]});
+    const wss=new WebSocketServer({noServer:true});
+    server.on('upgrade',(req,socket,head)=>{
+      const url=new URL(req.url,origin);
+      if(url.pathname!=='/api/devices/socket' || req.headers.origin!==origin){socket.destroy();return;}
+      wss.handleUpgrade(req,socket,head,ws=>{
+        let attachment=null;
+        ws.serializeAttachment=value=>{attachment=value;};
+        ws.deserializeAttachment=()=>attachment;
+        ws.on('message',data=>{
+          const text=String(data);
+          if(text==='ping')ws.send('pong');
+          else hub.webSocketMessage(ws,text);
+        });
+        ws.on('close',()=>{sockets.delete(ws);hub.webSocketClose(ws);});
+        const refused=hub.accept(ws,url);
+        if(refused)ws.close(1008,refused.text);
+      });
+    });
+  } catch {}
+  server.listen(port,'127.0.0.1',()=>console.log(origin));
+}
+

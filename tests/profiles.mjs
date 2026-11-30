@@ -1,0 +1,60 @@
+// Public profiles: @nickname, bio, banner, pinned music and people search.
+import assert from 'node:assert/strict';
+import {previewDatabase} from '../preview.mjs';
+import handler from '../dist/server/index.js';
+const env={DB:previewDatabase(),VOLNA_TRUST_OAI_HEADERS:'1',VOLNA_OWNER_ID:'owner-test'};
+const origin='https://ongaku.test';
+const call=(path,body)=>handler.fetch(new Request(origin+path,body?{method:'POST',headers:{'Content-Type':'application/json',Origin:origin,
+  'oai-authenticated-user-id':'owner-test'},body:JSON.stringify(body)}:{headers:{'oai-authenticated-user-id':'owner-test'}}),env);
+const jpeg=btoa(String.fromCharCode(0xff,0xd8,0xff,0xe0,1,2,3,4,5,6,0xff,0xd9));
+let me=await (await call('/api/profile')).json();
+assert.equal(me.handle,'');
+let r=await call('/api/profile',{accountId:me.accountId,nickname:'Даниил',handle:'@Danii_25',bio:'Слушаю всё',banner:jpeg,
+  pinned:[{id:'sc:1',title:'DINERO',artist:'MORGENSHTERN',url:'https://soundcloud.com/x/dinero'},{id:'bad'}]});
+assert.equal(r.status,200);
+me=await r.json();
+assert.equal(me.handle,'danii_25'); assert.equal(me.bio,'Слушаю всё'); assert.ok(me.banner.startsWith('/api/profile/banner/'));
+assert.equal(me.pinned.length,1);
+assert.equal((await call(me.banner)).headers.get('Content-Type'),'image/jpeg');
+assert.equal((await call('/api/profile',{accountId:me.accountId,nickname:'X',handle:'ad'})).status,400);
+assert.equal((await call('/api/profile',{accountId:me.accountId,nickname:'X',handle:'admin'})).status,400);
+// Another member with a handle
+env.DB.prepare('INSERT INTO volna_members (id,name,created_at) VALUES (?,?,?)').bind('m1','Друг',Date.now()).run();
+env.DB.prepare('INSERT INTO volna_listener_profiles (account_id,nickname,handle,bio) VALUES (?,?,?,?)').bind('m1','Лёха','lexa_beats','биты').run();
+env.DB.prepare('INSERT INTO volna_members (id,name,created_at,disabled_at) VALUES (?,?,?,?)').bind('m2','Бан',Date.now(),Date.now()).run();
+env.DB.prepare('INSERT INTO volna_listener_profiles (account_id,nickname,handle) VALUES (?,?,?)').bind('m2','Бан','lexa_banned').run();
+assert.equal((await call('/api/profile',{accountId:me.accountId,nickname:'X',handle:'lexa_beats'})).status,422);
+const found=(await (await call('/api/people?q=@lexa')).json()).people;
+assert.deepEqual(found.map(p=>p.handle),['lexa_beats']);
+assert.deepEqual((await (await call('/api/people?q=даниил')).json()).people.map(p=>p.handle),['danii_25']);
+assert.equal((await (await call('/api/people?q=%25')).json()).people.length,0);
+const friend=await (await call('/api/people/lexa_beats')).json();
+assert.equal(friend.nickname,'Лёха'); assert.equal(friend.self,false);
+assert.equal((await call('/api/people/lexa_banned')).status,404);
+assert.equal((await (await call('/api/people/danii_25')).json()).self,true);
+assert.equal((await call('/api/profile',{accountId:me.accountId,nickname:'X',handle:''})).status,400);
+console.log('profiles ok');
+// Place in the ranking
+env.DB.prepare('UPDATE volna_listener_profiles SET listening_ms=? WHERE account_id=?').bind(5000,'m1').run();
+env.DB.prepare('UPDATE volna_listener_profiles SET listening_ms=? WHERE account_id=?').bind(9000,'m2').run(); // disabled: not counted
+me=await (await call('/api/profile')).json();
+assert.equal(me.rank,null);
+env.DB.prepare('UPDATE volna_listener_profiles SET listening_ms=? WHERE account_id=?').bind(3000,'owner-test').run();
+me=await (await call('/api/profile')).json();
+assert.deepEqual([me.rank,me.ranked],[2,2]);
+assert.equal((await (await call('/api/people/lexa_beats')).json()).rank,1);
+console.log('ranking ok');
+// Name search finds people without an @nickname; their profile opens by an opaque key
+env.DB.prepare('INSERT INTO volna_members (id,name,created_at) VALUES (?,?,?)').bind('m3','Ёжик Пётр',Date.now()).run();
+let people=(await (await call('/api/people?q=ежик')).json()).people;
+assert.equal(people.length,1); assert.equal(people[0].nickname,'Ёжик Пётр'); assert.equal(people[0].handle,'');
+assert.match(people[0].key,/^~[0-9a-f]{16}$/);
+assert.ok(!JSON.stringify(people).includes('m3'));
+const hedgehog=await (await call('/api/people/'+encodeURIComponent(people[0].key))).json();
+assert.equal(hedgehog.nickname,'Ёжик Пётр');
+assert.equal((await (await call('/api/people?q=пётр')).json()).people.length,1);
+assert.deepEqual((await (await call('/api/people?q=лёха')).json()).people.map(p=>p.key),['lexa_beats']);
+assert.equal((await call('/api/people/~0000000000000000')).status,404);
+const board=(await (await call('/api/leaderboard')).json()).leaders;
+assert.deepEqual(board.map(p=>p.key),['lexa_beats','danii_25']);
+console.log('people by name ok');

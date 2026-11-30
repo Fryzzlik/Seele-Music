@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Онгаку</string>
+    <string name="playback_channel">Воспроизведение Онгаку</string>
+    <string name="playback_preparing">Подготовка воспроизведения</string>
+    <string name="previous_track">Предыдущий</string>
+    <string name="play_track">Воспроизвести</string>
+    <string name="pause_track">Пауза</string>
+    <string name="next_track">Следующий</string>
+    <string name="like_track">Нравится</string>
+    <string name="unlike_track">Снять лайк</string>
+    <string name="dislike_track">Не нравится, пропустить</string>
+</resources>

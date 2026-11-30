@@ -1,0 +1,948 @@
+const origins = {
+  youtube: 'https://www.youtube.com',
+  soundcloud: 'https://soundcloud.com',
+  spotify: 'https://open.spotify.com'
+};
+const idPattern = /^[\w-]{11}$/;
+const spotifyPattern = /^[a-zA-Z0-9]{10,35}$/;
+const htmlHeaders = { 'Accept-Language': 'en-US,en;q=0.8', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36' };
+const decode = s => String(s || '').replace(/&(?:amp|quot|apos|lt|gt|#\d+|#x[\da-f]+);/gi, entity => {
+  const known = { '&amp;': '&', '&quot;': '"', '&apos;': "'", '&lt;': '<', '&gt;': '>' };
+  const value = entity.toLowerCase();
+  const code = value.startsWith('&#x') ? parseInt(value.slice(3),16) : parseInt(value.slice(2),10);
+  return known[value] || (code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity);
+});
+const clean = s => decode(s).replace(/\s+/g,' ').trim();
+const https = s => typeof s === 'string' && /^https:\/\//i.test(s) ? s : '';
+const normalize = value => String(value ?? '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const queryWords = value => [...new Set(normalize(value).split(' ').filter(word => word.length > 1))];
+function overlap(query, text) {
+  const words = queryWords(query);
+  if (!words.length) return 0;
+  const candidate = new Set(queryWords(text));
+  return words.filter(word => candidate.has(word)).length / words.length;
+}
+
+async function getHtml(endpoint, timeout=7200) {
+  const response = await fetch(endpoint, {headers: htmlHeaders, signal: AbortSignal.timeout(timeout)});
+  if (!response.ok) throw new Error('Upstream ' + response.status);
+  return response.text();
+}
+function parseScript(html, pattern) {
+  try { return JSON.parse(html.match(pattern)?.[1] || 'null'); } catch { return null; }
+}
+const renderedText = field => field?.simpleText || field?.runs?.map(run => run.text).join('') || '';
+const youtubeFilters={tracks:'EgIQAQ==',artists:'EgIQAg==',playlists:'EgIQAw=='};
+const typesForSearch=['tracks','artists','playlists','albums'];
+const resultGroups=()=>({tracks:[],artists:[],playlists:[],albums:[]});
+const youtubeId=/^[\w-]{10,100}$/;
+function thumbnail(value) {
+  const src=value?.thumbnails?.at(-1)?.url || value?.sources?.at(-1)?.url;
+  return https(src) || (typeof src==='string' && src.startsWith('//') ? 'https:'+src : '');
+}
+const durationText = value => /^\d+(?::\d\d)+$/.test(value) ? value.split(':').reduce((n,s)=>n*60+Number(s),0) : 0;
+function youtubeResults(html) {
+  const data = parseScript(html, /(?:var\s+ytInitialData\s*=\s*)(\{[\s\S]+?\});\s*<\/script>/);
+  if(!data)throw new Error('YouTube results unavailable');
+  const items=resultGroups();
+  const seen=new Set();
+  const add=(kind,id,entry)=>{
+    if(!id || !entry.title || seen.has(kind+id) || items[kind].length>=45)return;
+    seen.add(kind+id);
+    items[kind].push({id:'youtube:'+id,platform:'youtube',...entry});
+  };
+  const addVideo=(id,title,artist,duration,cover)=>{
+    if(!idPattern.test(id||''))return;
+    add('tracks',id,{title,artist,duration,video:id,cover:cover || 'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg',url:origins.youtube+'/watch?v='+id});
+  };
+  const addArtist=(id,title,cover,verified=false)=>{if(/^UC[\w-]{15,40}$/.test(id||''))add('artists',id,{title,cover,verified,type:'artist',url:origins.youtube+'/channel/'+id});};
+  const addPlaylist=(id,title,artist,cover)=>{if(youtubeId.test(id||''))add('playlists',id,{title,artist,cover,type:'playlist',url:origins.youtube+'/playlist?list='+id});};
+  const stack=data.contents?[data.contents]:[];
+  while(stack.length) {
+    const node=stack.pop();
+    if(!node||typeof node!=='object')continue;
+    const video=node.videoRenderer || node.gridVideoRenderer;
+    const channel=node.channelRenderer || node.gridChannelRenderer;
+    const list=node.playlistRenderer || node.gridPlaylistRenderer;
+    const lock=node.lockupViewModel;
+    if(video) {
+      const title=renderedText(video.title);
+      const uploader=renderedText(video.ownerText)||renderedText(video.shortBylineText)||renderedText(video.longBylineText);
+      const live=video.badges?.some(b=>b.metadataBadgeRenderer?.style?.includes('LIVE_NOW'));
+      if(!live)addVideo(video.videoId,title,uploader,durationText(renderedText(video.lengthText)),thumbnail(video.thumbnail));
+    } else if(channel) addArtist(channel.channelId,renderedText(channel.title),thumbnail(channel.thumbnail),
+      channel.ownerBadges?.some(b=>String(b.metadataBadgeRenderer?.style).includes('VERIFIED')));
+    else if(list) addPlaylist(list.playlistId,renderedText(list.title),renderedText(list.shortBylineText),
+      thumbnail(list.thumbnail || list.thumbnails?.[0] || list.thumbnailRenderer?.playlistVideoThumbnailRenderer?.thumbnail));
+    else if(lock) {
+      const info=lock.metadata?.lockupMetadataViewModel;
+      const title=info?.title?.content;
+      const artist=info?.metadata?.contentMetadataViewModel?.metadataRows?.[0]?.metadataParts?.[0]?.text?.content || '';
+      const image=lock.contentImage?.thumbnailViewModel || lock.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel;
+      const cover=thumbnail(image?.image);
+      const stamps=image?.overlays?.flatMap(o=>o.thumbnailBottomOverlayViewModel?.badges || []) || [];
+      const duration=stamps.map(b=>durationText(b.thumbnailBadgeViewModel?.text)).find(Boolean)||0;
+      if(lock.contentType==='LOCKUP_CONTENT_TYPE_VIDEO')addVideo(lock.contentId,title,artist,duration,cover);
+      else if(lock.contentType==='LOCKUP_CONTENT_TYPE_PLAYLIST')addPlaylist(lock.contentId,title,artist,cover);
+      else if(lock.contentType==='LOCKUP_CONTENT_TYPE_CHANNEL')addArtist(lock.contentId,title,cover);
+    } else {
+      stack.push(...Object.values(node).reverse());
+    }
+  }
+  return items;
+}
+function scHydration(html) {
+  return parseScript(html, /window\.__sc_hydration\s*=\s*(\[[\s\S]*?\]);?\s*<\/script>/) || [];
+}
+function soundCloudTrack(item) {
+  const url = https(item?.permalink_url);
+  if (!url.startsWith(origins.soundcloud + '/') || !item?.title || item.kind !== 'track') return null;
+  return {id:'soundcloud:' + url, title:clean(item.title), artist:clean(item.user?.username),
+    duration:(item.duration || 0) / 1000, cover:https(item.artwork_url || item.user?.avatar_url).replace('-large.','-t500x500.'),
+    genre:clean(item.genre), tags:clean(item.tag_list), bpm:Number(item.bpm)||0,
+    popularity:Math.max(0,Number(item.playback_count)||0), platform:'soundcloud', url};
+}
+async function soundCloudPlaylist(html) {
+  const hydration = scHydration(html);
+  const playlist = hydration.find(item=>item.hydratable==='playlist')?.data;
+  if (!Array.isArray(playlist?.tracks)) return null;
+  const listed = playlist.tracks;
+  const clientId = hydration.find(item=>item.hydratable==='apiClient')?.data?.id;
+  const metadata = new Map(listed.map(track=>[track.id,track]));
+  const missing = [...new Set(listed.filter(track=>!track.title && /^\d{1,16}$/.test(String(track.id))).map(track=>track.id))];
+  if (/^[a-zA-Z0-9]{20,60}$/.test(clientId || '')) {
+    const batches = [];
+    for (let i=0;i<missing.length;i+=50) batches.push(missing.slice(i,i+50));
+    for (let i=0;i<batches.length;i+=5) {
+      await Promise.allSettled(batches.slice(i,i+5).map(async ids=>{
+        const url = new URL('https://api-v2.soundcloud.com/tracks');
+        url.search = new URLSearchParams({ids:ids.join(','),client_id:clientId});
+        const response = await fetch(url,{signal:AbortSignal.timeout(5500)});
+        if (!response.ok) throw new Error('SoundCloud '+response.status);
+        const data = await response.json();
+        if (Array.isArray(data)) data.forEach(track=>metadata.set(track.id,track));
+      }));
+    }
+  }
+  const tracks = listed.map(track=>soundCloudTrack(metadata.get(track.id))).filter(Boolean);
+  return {name:clean(playlist.title),tracks,partial:tracks.length < Math.max(listed.length,playlist.track_count||0)};
+}
+function scTracks(html, query = '', owner = '', limit = 30) {
+  const hydration = scHydration(html);
+  const byUrl = new Map();
+  const add = item => {
+    const track = soundCloudTrack(item);
+    if (track) byUrl.set(track.url,track);
+  };
+  for (const section of hydration) {
+    if (section.hydratable === 'sound') add(section.data);
+    for (const item of section.data?.tracks || []) add(item);
+    for (const item of section.data?.collection || []) add(item.track || item);
+  }
+  for (const match of html.matchAll(/<h2[^>]*>\s*<a[^>]+href="(\/[\w.-]+\/[\w.-]+)"[^>]*>([^<]+)<\/a>/gi)) {
+    const [, path, title] = match;
+    const user = path.split('/')[1];
+    if (['discover','search','pages','you','charts','platform'].includes(user) || (owner && owner !== user)) continue;
+    const url = origins.soundcloud + path;
+    if (!byUrl.has(url)) byUrl.set(url, {id:'soundcloud:' + url, title:clean(title), artist:user.replace(/-/g,' '), platform:'soundcloud',url});
+  }
+  const items = [...byUrl.values()];
+  if (query) items.sort((a,b) => overlap(query,b.artist+' '+b.title) - overlap(query,a.artist+' '+a.title));
+  return items.slice(0, limit);
+}
+function spotifyEntity(html) {
+  const data = parseScript(html, /<script\s+id="__NEXT_DATA__"[^>]*>([\s\S]+?)<\/script>/);
+  return data?.props?.pageProps?.state?.data?.entity;
+}
+// В embed одного трека обложка лежит в visualIdentity.image (несколько размеров) — берём самую большую.
+const largestImage = list => Array.isArray(list) ? [...list].sort((a,b) => (b?.maxWidth||0)-(a?.maxWidth||0))[0]?.url || '' : '';
+function spotifyTracks(entity, html='') {
+  const meta = key => {
+    const pattern = new RegExp('<meta[^>]+(?:property|name)="' + key + '"[^>]+content="([^"]+)"','i');
+    return clean(html.match(pattern)?.[1]);
+  };
+  return (entity?.trackList?.length ? entity.trackList : entity?.type === 'track' ? [entity] : []).flatMap(item => {
+    const id = item.uri?.split(':').at(-1);
+    if (!spotifyPattern.test(id || '') || !item.title || !item.uri.startsWith('spotify:track:')) return [];
+    const url = origins.spotify + '/track/' + id;
+    return [{id:'spotify:' + id, title:clean(item.title), artist:clean(item.subtitle || entity.subtitle || entity.artists?.map(artist => artist.name).join(', ')), duration:(item.duration || 0)/1000,
+      cover:https(item.coverArt?.sources?.at(0)?.url || entity.coverArt?.sources?.at(0)?.url || largestImage(item.visualIdentity?.image) ||
+        largestImage(entity.visualIdentity?.image) || meta('og:image')),
+      platform:'spotify',url}];
+  }).slice(0,150);
+}
+const spotifyTypes={tracks:'track',artists:'artist',albums:'album',playlists:'playlist'};
+const spotifyCatalogue='https://spotify.xwolf.space/api/search';
+const spotifySearchCache=new Map();
+
+function spotifyCatalogueItem(row,type) {
+  if(!row || typeof row.id!=='string' || !/^[a-zA-Z0-9]{22}$/.test(row.id))return null;
+  const title=clean(row.title || row.name).slice(0,240);
+  if(!title)return null;
+  const artist=clean(row.artist || row.owner).slice(0,240);
+  const item={
+    id:'spotify:'+row.id,title,artist,type,platform:'spotify',
+    url:origins.spotify+'/'+type+'/'+row.id,cover:https(row.thumbnail)
+  };
+  if(type==='track'){
+    item.album=clean(row.album).slice(0,240);
+    item.duration=Number.isFinite(row.duration_ms) && row.duration_ms>0?row.duration_ms/1000:durationText(row.duration);
+  }
+  return item;
+}
+
+async function spotifyCatalogueSearch(query,type,limit,signal) {
+  const key=type+'|'+query.toLowerCase();
+  const cached=spotifySearchCache.get(key);
+  if(cached?.until>Date.now() && cached.limit>=limit)return cached.items.slice(0,limit);
+
+  const endpoint=new URL(spotifyCatalogue);
+  endpoint.search=new URLSearchParams({q:query,type,limit:String(limit)});
+  const timeout=AbortSignal.timeout(2600);
+  const response=await fetch(endpoint,{
+    headers:{Accept:'application/json'},
+    signal:signal?AbortSignal.any([signal,timeout]):timeout
+  });
+  if(!response.ok)throw new Error('Spotify catalogue unavailable');
+  const payload=await response.json();
+  if(payload.success!==true || !Array.isArray(payload.results))throw new Error('Invalid Spotify catalogue response');
+  const seen=new Set();
+  const items=payload.results.slice(0,limit).flatMap(row=>{
+    const item=spotifyCatalogueItem(row,type);
+    if(!item || seen.has(item.id))return [];
+    seen.add(item.id);
+    return [item];
+  });
+  if(payload.results.length && !items.length)throw new Error('No usable Spotify catalogue items');
+  if(spotifySearchCache.size>=160)spotifySearchCache.delete(spotifySearchCache.keys().next().value);
+  spotifySearchCache.set(key,{items,limit,until:Date.now()+(items.length?180000:30000)});
+  return items;
+}
+
+async function searchSpotify(query,kind,signal) {
+  const groups=resultGroups();
+  const keys=kind==='all'?Object.keys(spotifyTypes):[kind];
+  const results=await Promise.allSettled(keys.map(key=>spotifyCatalogueSearch(query,spotifyTypes[key],kind==='all'?10:36,signal)));
+  if(signal?.aborted)return groups;
+  if(results.every(result=>result.status==='rejected'))return fallbackSpotifySearch(query,kind);
+  results.forEach((result,index)=>{
+    if(result.status==='fulfilled')groups[keys[index]]=result.value;
+  });
+  if(!Object.values(groups).some(list=>list.length))return fallbackSpotifySearch(query,kind);
+  return groups;
+}
+const spotifyKinds={track:'tracks',artist:'artists',playlist:'playlists',album:'albums'};
+const spotifySearchSites=[
+  'https://opnxng.com/search',
+  'https://lite.duckduckgo.com/lite/',
+  'https://www.bing.com/search'
+];
+const spotifyResultsCache=new Map();
+const spotifyMetadataCache=new Map();
+const spotifyLinksCache=new Map();
+function cacheSpotify(cache,key,value,limit,ttl) {
+  if(cache.size>=limit)cache.delete(cache.keys().next().value);
+  cache.set(key,{value,until:Date.now()+ttl});
+  return value;
+}
+function spotifyIndexLinks(html,type) {
+  // Search engines include both direct links and percent-encoded redirect targets.
+  const urls=html.replace(/%(?:25)?(?:2f|3a)/gi,part=>part.toLowerCase().endsWith('2f')?'/':':').replaceAll('\\/','/');
+  const ids=new Set(), candidates=[], counts={};
+  for(const [,kind,id] of urls.matchAll(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:user\/[a-zA-Z0-9_-]+\/|embed\/)?(track|artist|album|playlist)\/([a-zA-Z0-9]{22})(?![a-zA-Z0-9])/g)) {
+    const key=kind+':'+id;
+    if((type && kind!==type) || ids.has(key) || (counts[kind]||0)>=(type?10:5))continue;
+    ids.add(key);
+    counts[kind]=(counts[kind]||0)+1;
+    candidates.push({kind,id});
+    if(candidates.length>=12)break;
+  }
+  return candidates;
+}
+async function spotifyIndex(query,type) {
+  const term='site:open.spotify.com'+(type && type!=='playlist'?'/'+type:'')+' '+query+(type==='playlist'?' playlist':'');
+  return Promise.any(spotifySearchSites.map(async site=>{
+    const url=new URL(site);
+    url.searchParams.set('q',term);
+    const links=spotifyIndexLinks(await getHtml(url.href,4300),type);
+    if(!links.length)throw new Error('No Spotify links');
+    return links;
+  })).catch(()=>[]);
+}
+async function spotifySearchItem({kind,id}) {
+  const key=kind+':'+id;
+  const cached=spotifyMetadataCache.get(key);
+  if(cached?.until>Date.now())return cached.value;
+  const url=origins.spotify+'/'+kind+'/'+id;
+  const page=await getHtml(origins.spotify+'/embed/'+kind+'/'+id,4600);
+  const entity=spotifyEntity(page);
+  const item=kind==='track' ? spotifyTracks(entity,page)[0] : entity?.title && {
+    id:'spotify:'+id,title:clean(entity.title),artist:clean(entity.subtitle),
+    cover:thumbnail(entity.coverArt),type:kind,url,platform:'spotify'
+  };
+  return item?.title?cacheSpotify(spotifyMetadataCache,key,item,220,20*60000):null;
+}
+async function spotifyAppleRows(query,kind) {
+  const endpoint=new URL('https://itunes.apple.com/search');
+  endpoint.search=new URLSearchParams({term:query,media:'music',entity:{track:'song',artist:'musicArtist',album:'album'}[kind],limit:'12'});
+  const response=await fetch(endpoint,{signal:AbortSignal.timeout(2900)});
+  if(!response.ok)return [];
+  const {results}=await response.json();
+  const field={track:'trackName',artist:'artistName',album:'collectionName'}[kind];
+  return (results||[]).filter(item=>item[field] && overlap(query,item[field]+' '+item.artistName)>=.5)
+    .sort((a,b)=>spotifyAppleScore(b,field,query)-spotifyAppleScore(a,field,query));
+}
+function spotifyAppleScore(row,field,query) {
+  const title=normalize(row[field]), terms=normalize(query), artist=normalize(row.artistName);
+  const exact=terms===title || terms===artist+' '+title || terms===title+' '+artist;
+  const alternate=/\b(?:remix|mix|edit|live|karaoke|cover|tribute|instrumental)\b/i;
+  return overlap(query,title+' '+artist)*10+(exact?4:0)-
+    (!alternate.test(query)&&alternate.test(row[field]+' '+row.collectionName)?5:0);
+}
+async function spotifyCrossLink(kind,row) {
+  const field={track:'trackViewUrl',artist:'artistLinkUrl',album:'collectionViewUrl'}[kind];
+  if(!row[field])return null;
+  const apple=new URL(row[field]);
+  if(apple.hostname!=='music.apple.com' && apple.hostname!=='itunes.apple.com')return null;
+  for(const key of [...apple.searchParams.keys()])if(key!=='i')apple.searchParams.delete(key);
+  const key=kind+':'+apple.pathname+apple.search;
+  const cached=spotifyLinksCache.get(key);
+  if(cached?.until>Date.now())return cached.value;
+  const resolver=new URL('https://musiclink.one/resolve');
+  resolver.searchParams.set('q',apple.href);
+  const page=await getHtml(resolver.href,5500);
+  const link=spotifyIndexLinks(page,kind)[0];
+  return cacheSpotify(spotifyLinksCache,key,link||null,180,link?30*60000:2*60000);
+}
+async function wikiSpotifyArtist(name) {
+  const key='wiki:'+normalize(name);
+  const cached=spotifyLinksCache.get(key);
+  if(cached?.until>Date.now())return cached.value;
+  const request=async params=>{
+    const url='https://www.wikidata.org/w/api.php?'+new URLSearchParams({...params,format:'json'});
+    const response=await fetch(url,{headers:{'User-Agent':'VolnaFM/1.0 (https://ongaku.vibe-code-project.online/)'},signal:AbortSignal.timeout(2400)});
+    if(!response.ok)throw new Error('Wikidata unavailable');
+    return response.json();
+  };
+  const {search}=await request({action:'wbsearchentities',search:name,language:/[а-яё]/i.test(name)?'ru':'en',limit:'7'});
+  const ids=(search||[]).filter(entity=>normalize(entity.label)===normalize(name) || normalize(entity.match?.text)===normalize(name)).map(entity=>entity.id);
+  if(!ids.length)return null;
+  const {entities}=await request({action:'wbgetentities',ids:ids.join('|'),props:'claims'});
+  for(const id of ids) {
+    const value=entities?.[id]?.claims?.P1902?.[0]?.mainsnak?.datavalue?.value;
+    if(/^[a-zA-Z0-9]{22}$/.test(value||''))return cacheSpotify(spotifyLinksCache,key,{kind:'artist',id:value},180,30*60000);
+  }
+  return cacheSpotify(spotifyLinksCache,key,null,180,2*60000);
+}
+async function spotifyTrackFromArtist(artist,rows) {
+  if(!artist)return [];
+  const page=await getHtml(origins.spotify+'/embed/artist/'+artist.id,3100);
+  const entity=spotifyEntity(page);
+  const titles=new Set(rows.map(row=>normalize(row.trackName)));
+  return spotifyTracks(entity,page).filter(track=>titles.has(normalize(track.title)));
+}
+async function spotifyRelatedLookup(query,kind) {
+  if(kind==='artist') {
+    const artist=await wikiSpotifyArtist(query).catch(()=>null);
+    if(artist) {
+      const metadata=await spotifySearchItem(artist).catch(()=>null);
+      if(metadata)return [metadata];
+    }
+  }
+  const rows=await spotifyAppleRows(query,kind).catch(()=>[]);
+  const best=rows[0];
+  if(!best)return [];
+  const choices=rows.filter(item=>kind!=='track' || normalize(item.trackName)===normalize(best.trackName)).slice(0,2);
+  const linked=await Promise.allSettled(choices.map(async row=>{
+    const link=await spotifyCrossLink(kind,row);
+    if(!link)return null;
+    const metadata=await spotifySearchItem(link);
+    const name=row[{track:'trackName',artist:'artistName',album:'collectionName'}[kind]];
+    return metadata && normalize(metadata.title)===normalize(name)?metadata:null;
+  }));
+  const exact=linked.flatMap(result=>result.status==='fulfilled'&&result.value?[result.value]:[]);
+  if(exact.length || kind!=='track')return exact;
+  const artist=await wikiSpotifyArtist(best.artistName).catch(()=>null);
+  return spotifyTrackFromArtist(artist,choices).catch(()=>[]);
+}
+async function fallbackSpotifySearch(query,kind) {
+  const items=resultGroups();
+  const wanted=Object.keys(spotifyKinds).find(type=>spotifyKinds[type]===kind);
+  const normalized=normalize(query);
+  const cacheKey=kind+'|'+normalized;
+  const cached=spotifyResultsCache.get(cacheKey);
+  if(cached?.until>Date.now())return cached.value;
+  const candidates=await spotifyIndex(query,wanted);
+  const results=await Promise.allSettled(candidates.map(spotifySearchItem));
+  results.forEach((result,index)=>{
+    if(result.status!=='fulfilled' || !result.value)return;
+    const item=result.value, text=item.title+' '+item.artist;
+    if(overlap(query,text)>=.5 || normalize(text).includes(normalized))items[spotifyKinds[candidates[index].kind]].push(item);
+  });
+  if(!Object.values(items).some(list=>list.length) && wanted!=='playlist') {
+    const lookup=wanted||'track';
+    const [related,artist]=await Promise.all([
+      spotifyRelatedLookup(query,lookup),
+      !wanted?wikiSpotifyArtist(query).then(item=>item?spotifySearchItem(item):null).catch(()=>null):null
+    ]);
+    items[spotifyKinds[lookup]]=[...new Map(related.map(item=>[item.id,item])).values()];
+    if(artist)items.artists.push(artist);
+  }
+  return Object.values(items).some(list=>list.length) ? cacheSpotify(spotifyResultsCache,cacheKey,items,80,4*60000) : items;
+}
+let scClient, scClientUntil=0;
+async function soundCloudClient() {
+  if(scClient && Date.now()<scClientUntil)return scClient;
+  const html=await getHtml(origins.soundcloud+'/search');
+  const token=scHydration(html).find(item=>item.hydratable==='apiClient')?.data?.id;
+  if(!/^[a-zA-Z0-9]{20,60}$/.test(token||''))throw new Error('SoundCloud search unavailable');
+  scClient=token;scClientUntil=Date.now()+20*60*1000;
+  return token;
+}
+async function soundCloudJson(path,params) {
+  const id=await soundCloudClient();
+  const url=new URL(path,'https://api-v2.soundcloud.com');
+  url.search=new URLSearchParams({...params,client_id:id});
+  const response=await fetch(url,{signal:AbortSignal.timeout(5600)});
+  if([401,403].includes(response.status))scClientUntil=0;
+  if(!response.ok)throw new Error('SoundCloud '+response.status);
+  return response.json();
+}
+function scEntity(item) {
+  const url=https(item?.permalink_url);
+  if(!url.startsWith(origins.soundcloud+'/'))return null;
+  if(item.kind==='playlist'&&item.title) return {id:'soundcloud:'+url,title:clean(item.title),artist:clean(item.user?.username),
+    cover:https(item.artwork_url || item.tracks?.find(t=>t.artwork_url)?.artwork_url || item.user?.avatar_url).replace('-large.','-t500x500.'),
+    count:item.track_count,url,platform:'soundcloud',type:'playlist'};
+  if(item.kind==='user'&&item.username) return {id:'soundcloud:'+url,title:clean(item.username),
+    cover:https(item.avatar_url).replace('-large.','-t500x500.'),count:item.track_count,followers:item.followers_count,verified:!!item.verified,
+    type:'artist',url,platform:'soundcloud'};
+  return null;
+}
+function addSoundCloud(data,items) {
+  for(const item of data.collection||[]) {
+    const result=item.kind==='track' ? soundCloudTrack(item) : scEntity(item);
+    if(!result)continue;
+    const category=item.kind==='track'?'tracks':item.kind==='user'?'artists':item.is_album?'albums':'playlists';
+    if(category==='albums')result.type='album';
+    items[category].push(result);
+  }
+}
+async function soundCloudSearch(query,kind) {
+  const items=resultGroups();
+  const apiKind={tracks:'/search/tracks',artists:'/search/users',playlists:'/search/playlists'}[kind] || '/search';
+  const params={q:query,limit:'52',linked_partitioning:'1'};
+  try {
+    const response=await soundCloudJson(apiKind,params);
+    addSoundCloud(response,items);
+    if(kind==='playlists' && items.albums.length){items.playlists.push(...items.albums);items.albums=[];}
+    return items;
+  } catch {
+    const suffix={artists:'/people',playlists:'/sets',tracks:'/sounds'}[kind] || '';
+    const url=new URL('/search'+suffix,origins.soundcloud);
+    url.searchParams.set('q',query);
+    const html=await getHtml(url.href);
+    items.tracks=kind==='tracks'||kind==='all' ? scTracks(html,query,'',40):[];
+    for(const match of html.matchAll(/<h2[^>]*>\s*<a[^>]+href="(\/[\w.-]+(?:\/sets\/[\w.-]+)?)"[^>]*>([^<]+)<\/a>/gi)) {
+      const [,path,title]=match;
+      if(/^\/(?:search|discover|you|charts|pages|terms-of-use|privacy)(?:\/|$)/.test(path))continue;
+      const type=path.includes('/sets/')?'playlist':'artist';
+      if(kind==='tracks'||kind==='artists'&&type!=='artist'||kind==='playlists'&&type!=='playlist')continue;
+      const url=origins.soundcloud+path;
+      items[type==='playlist'?'playlists':'artists'].push({id:'soundcloud:'+url,title:clean(title),type,platform:'soundcloud',url});
+    }
+    return items;
+  }
+}
+async function search(platform,q,kind,signal) {
+  if(platform==='youtube') {
+    const url=new URL('/results',origins.youtube);
+    url.searchParams.set('search_query',q);
+    if(youtubeFilters[kind]&&kind!=='tracks')url.searchParams.set('sp',youtubeFilters[kind]);
+    const items=youtubeResults(await getHtml(url.href));
+    if(kind==='tracks'&&!items.tracks.length) {
+      url.searchParams.set('sp',youtubeFilters.tracks);
+      return youtubeResults(await getHtml(url.href));
+    }
+    return items;
+  }
+  if(platform==='soundcloud')return soundCloudSearch(q,kind);
+  if(platform==='spotify')return searchSpotify(q,kind,signal);
+  return resultGroups();
+}
+const youtubePlaylistId = /^[\w-]{10,100}$/;
+function readYoutubePlaylist(data) {
+  const tracks = [];
+  const stack = data ? [data] : [];
+  let continuation = '';
+  while (stack.length) {
+    const node = stack.pop();
+    if (!node || typeof node !== 'object') continue;
+    const lockup = node.lockupViewModel;
+    if (lockup?.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO') {
+      const id = lockup.contentId;
+      const metadata = lockup.metadata?.lockupMetadataViewModel;
+      const title = metadata?.title?.content;
+      const artist = metadata?.metadata?.contentMetadataViewModel?.metadataRows?.[0]?.metadataParts?.[0]?.text?.content || '';
+      if (!idPattern.test(id || '') || !title) continue;
+      const badges = lockup.contentImage?.thumbnailViewModel?.overlays?.flatMap(o=>o.thumbnailBottomOverlayViewModel?.badges || []) || [];
+      const stamp = badges.map(b=>b.thumbnailBadgeViewModel?.text).find(text=>/^\d+(?::\d\d)+$/.test(text || ''));
+      const duration = stamp ? stamp.split(':').reduce((time,part)=>time*60+Number(part),0) : 0;
+      tracks.push({id:'youtube:'+id,title,artist,duration,platform:'youtube',video:id,
+        cover:'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg',url:origins.youtube+'/watch?v='+id});
+      continue;
+    }
+    const v = node.playlistVideoRenderer;
+    if (v) {
+      const id = v.videoId;
+      const title = renderedText(v.title);
+      if (!idPattern.test(id || '') || !title || v.isPlayable === false || /^(?:\[?(?:Private|Deleted) video\]?|Видео удалено)$/i.test(title)) continue;
+      tracks.push({
+        id:'youtube:'+id,title,artist:renderedText(v.shortBylineText),
+        duration:Number(v.lengthSeconds)||0,platform:'youtube',video:id,
+        cover:'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg',url:origins.youtube+'/watch?v='+id
+      });
+      continue;
+    }
+    const token = node.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token || node.continuationCommand?.token;
+    if (typeof token === 'string' && token.length < 5000) continuation ||= token;
+    stack.push(...Object.values(node).reverse());
+  }
+  return {tracks,continuation};
+}
+async function youtubeCollection(id) {
+  const html = await getHtml(origins.youtube+'/playlist?list='+id);
+  const page = parseScript(html, /(?:var\s+ytInitialData\s*=\s*)(\{[\s\S]+?\});\s*<\/script>/);
+  const first = readYoutubePlaylist(page?.contents);
+  const title = clean(page?.metadata?.playlistMetadataRenderer?.title);
+  const stats = page?.sidebar?.playlistSidebarRenderer?.items?.[0]?.playlistSidebarPrimaryInfoRenderer?.stats;
+  const total = Number(renderedText(stats?.[0]).match(/[\d.,\s]+/)?.[0].replace(/[^\d]/g,'') || 0);
+  const key = html.match(/"INNERTUBE_API_KEY":"([\w-]+)"/)?.[1];
+  const version = html.match(/"INNERTUBE_CLIENT_VERSION":"([\d.]+)"/)?.[1];
+  let cursor = first.continuation;
+  const visited = new Set();
+  const tracks = first.tracks;
+  const started = Date.now();
+  while (cursor && key && version && !visited.has(cursor) && tracks.length < (total || 1000) && Date.now()-started < 19000) {
+    visited.add(cursor);
+    try {
+      const response = await fetch(origins.youtube+'/youtubei/v1/browse?key='+key,{
+        method:'POST',headers:{...htmlHeaders,'Content-Type':'application/json'},signal:AbortSignal.timeout(3800),
+        body:JSON.stringify({context:{client:{clientName:'WEB',clientVersion:version,hl:'en',gl:'US'}},continuation:cursor})
+      });
+      if (!response.ok) break;
+      const next = readYoutubePlaylist(await response.json());
+      if (!next.tracks.length) break;
+      tracks.push(...next.tracks);
+      cursor = next.continuation;
+    } catch { break; }
+  }
+  return {name:title,tracks:[...new Map(tracks.map(track=>[track.id,track])).values()],partial:total ? tracks.length < total : !!cursor};
+}
+
+const shortHosts = {soundcloud:['on.soundcloud.com','snd.sc'],spotify:['spotify.link','spoti.fi']};
+async function resolveShort(provider,url) {
+  const allowed = shortHosts[provider] || [];
+  for (let depth=0;depth<4 && allowed.includes(url.hostname);depth++) {
+    const response = await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(4000),headers:htmlHeaders});
+    const next = response.headers.get('Location');
+    if (!next) return url;
+    url = new URL(next,url);
+    if (url.protocol!=='https:') return null;
+  }
+  return url;
+}
+// Все страницы списка SoundCloud (лайки или треки профиля): до 5000 треков и не дольше 20 секунд.
+async function soundCloudAll(path,limit=5000) {
+  const byUrl=new Map(), started=Date.now();
+  let page=await soundCloudJson(path,{limit:'200',linked_partitioning:'1'});
+  let next='';
+  for(;;) {
+    for(const item of page.collection||[]) {
+      const track=soundCloudTrack(item?.track||item);
+      if(track && !byUrl.has(track.url))byUrl.set(track.url,track);
+    }
+    next=typeof page.next_href==='string'?page.next_href:'';
+    if(!next || byUrl.size>=limit || Date.now()-started>20000)break;
+    let link;
+    try {link=new URL(next);} catch {break;}
+    if(link.protocol!=='https:' || link.hostname!=='api-v2.soundcloud.com')break;
+    const params=Object.fromEntries(link.searchParams);
+    delete params.client_id;
+    page=await soundCloudJson(link.pathname,params);
+  }
+  return {tracks:[...byUrl.values()].slice(0,limit),partial:!!next};
+}
+// Перенос из Spotify: треки по ссылкам (Ctrl+A, Ctrl+C в приложении Spotify), до 40 за один запрос.
+async function spotifyTrackBatch(raw) {
+  const ids=[...new Set(String(raw||'').split(',').map(id=>id.trim()).filter(id=>spotifyPattern.test(id)))].slice(0,40);
+  const tracks=[];
+  for(let i=0;i<ids.length;i+=10) {
+    const found=await Promise.allSettled(ids.slice(i,i+10).map(async id=>{
+      const html=await getHtml(origins.spotify+'/embed/track/'+id);
+      return spotifyTracks(spotifyEntity(html),html)[0]||null;
+    }));
+    for(const result of found)if(result.status==='fulfilled' && result.value)tracks.push(result.value);
+  }
+  return tracks;
+}
+async function collection(provider, raw) {
+  let url;
+  try { url = new URL(raw); } catch { return []; }
+  if (url.protocol !== 'https:') return [];
+  url = await resolveShort(provider,url);
+  if (!url) return [];
+  const parts = url.pathname.split('/').filter(Boolean).filter(part => !/^intl-[a-z]+$/i.test(part));
+  if(provider==='youtube' && url.hostname==='www.youtube.com') {
+    if(url.pathname==='/playlist'){
+      const id=url.searchParams.get('list');
+      return youtubePlaylistId.test(id||'') ? youtubeCollection(id) : [];
+    }
+    const first=parts[0];
+    const validPart=value=>/^[\p{L}\p{N}_.@-]{1,100}$/u.test(value||'');
+    const handle=first?.startsWith('@') && validPart(decodeURIComponent(first));
+    const channel=['channel','user','c'].includes(first) && validPart(decodeURIComponent(parts[1]||''));
+    if(handle || channel) {
+      const base=parts.slice(0,handle?1:2).join('/');
+      const html=await getHtml(origins.youtube+'/'+base+'/videos');
+      const items=youtubeResults(html);
+      const data=parseScript(html,/(?:var\s+ytInitialData\s*=\s*)(\{[\s\S]+?\});\s*<\/script>/);
+      return {name:clean(data?.metadata?.channelMetadataRenderer?.title),tracks:items.tracks,
+        partial:items.tracks.length>=30};
+    }
+  }
+  if (provider === 'spotify' && url.hostname === 'open.spotify.com') {
+    const [type, id] = parts;
+    if (!['playlist','album','track','artist','user'].includes(type) || !spotifyPattern.test(id || '')) return [];
+    const endpoint = origins.spotify + '/embed/' + type + '/' + id;
+    if (type === 'user') {
+      const html = await getHtml(origins.spotify + '/user/' + id);
+      const ids = [...new Set([...html.matchAll(/(?:spotify:playlist:|open\.spotify\.com\/playlist\/)([a-zA-Z0-9]{22})/g)].map(m => m[1]))].slice(0,4);
+      const lists = await Promise.allSettled(ids.map(async list => spotifyTracks(spotifyEntity(await getHtml(origins.spotify + '/embed/playlist/' + list)))));
+      return lists.flatMap(result => result.status === 'fulfilled' ? result.value : []);
+    }
+    const html = await getHtml(endpoint);
+    const entity = spotifyEntity(html);
+    const tracks = spotifyTracks(entity,html);
+    return {name:clean(entity?.title),tracks,partial:(type==='playlist' || type==='artist') && tracks.length>=100};
+  }
+  if (provider === 'soundcloud' && ['soundcloud.com','www.soundcloud.com','m.soundcloud.com'].includes(url.hostname)) {
+    if (!parts.length || parts.length > 3 || parts.some(part => !/^[\w.-]+$/.test(part))) return [];
+    const profile = parts.length === 1 || ['tracks','likes'].includes(parts[1]);
+    const path = profile && parts.length === 1 ? [...parts,'tracks'] : parts;
+    const html = await getHtml(origins.soundcloud + '/' + path.join('/'));
+    if (parts[1] === 'sets') {
+      const playlist = await soundCloudPlaylist(html);
+      if (playlist) return playlist;
+    }
+    const tracks=scTracks(html,'',profile&&parts[1]!=='likes'?parts[0]:'',1000);
+    const person=profile ? scHydration(html).find(entry=>entry.hydratable==='user')?.data : null;
+    if(profile && /^\d{1,16}$/.test(String(person?.id))) {
+      // Перенос из SoundCloud: все лайки (или все треки профиля) постранично, а не только первая страница.
+      try {
+        const found=await soundCloudAll('/users/'+person.id+(parts[1]==='likes'?'/track_likes':'/tracks'));
+        if(found.tracks.length)return {name:clean(person.username),...found};
+      } catch {}
+    }
+    const name=clean(person?.username || html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i)?.[1]);
+    return {name,tracks,partial:profile && tracks.length>=10};
+  }
+  return [];
+}
+const waveArtistCache=new Map();
+let lastMusicBrainzSearch=0;
+async function waveJSON(url,signal) {
+  const response=await fetch(url,{signal,headers:{
+    Accept:'application/json','User-Agent':'Ongaku/1.0 (https://ongaku.vibe-code-project.online/)'
+  }});
+  if(!response.ok)throw new Error('Catalog unavailable');
+  return response.json();
+}
+async function listenBrainzTracks(artist,popular) {
+  const name=normalize(artist), key=name+'|'+popular;
+  const cached=waveArtistCache.get(key);
+  if(cached && cached.expires>Date.now())return cached.tracks;
+  // MusicBrainz allows approximately one search per second for a client.
+  if(Date.now()-lastMusicBrainzSearch<1100)return [];
+  lastMusicBrainzSearch=Date.now();
+  const signal=AbortSignal.timeout(5800);
+  const lookup=new URL('https://musicbrainz.org/ws/2/artist/');
+  lookup.search=new URLSearchParams({query:'artist:"'+artist.replace(/["\\]/g,' ')+'"',fmt:'json',limit:'5'});
+  const {artists}=await waveJSON(lookup,signal);
+  const match=artists?.find(item=>[item.name,item['sort-name'],...(item.aliases||[]).map(alias=>alias.name)]
+    .some(alias=>normalize(alias)===name));
+  if(!/^[\da-f-]{36}$/i.test(match?.id||''))return [];
+  const radio=new URL('https://api.listenbrainz.org/1/lb-radio/artist/'+match.id);
+  radio.search=new URLSearchParams({mode:popular?'easy':'medium',max_similar_artists:'7',
+    max_recordings_per_artist:'9',pop_begin:popular?'60':'0',pop_end:'100'});
+  const rows=Object.values(await waveJSON(radio,signal)).flat().filter(row=>/^[\da-f-]{36}$/i.test(row.recording_mbid||''));
+  if(!rows.length)return [];
+  const picks=[...new Map(rows.map(row=>[row.recording_mbid,row])).values()].slice(0,72);
+  const meta=new URL('https://api.listenbrainz.org/1/metadata/recording/');
+  meta.search=new URLSearchParams({recording_mbids:picks.map(row=>row.recording_mbid).join(','),inc:'artist tag'});
+  const metadata=await waveJSON(meta,signal);
+  const tracks=picks.flatMap(row=>{
+    const item=metadata[row.recording_mbid];
+    const recording=item?.recording;
+    const title=clean(recording?.name), artist=clean(item?.artist?.name||row.similar_artist_name);
+    if(!title || !artist)return [];
+    const tags=(item.tag?.recording||[]).filter(tag=>tag.count>0 && !tag.tag.startsWith('_'))
+      .sort((a,b)=>b.count-a.count).slice(0,12).map(tag=>tag.tag);
+    const genres=(item.tag?.artist||[]).filter(tag=>tag.genre_mbid && tag.count>0)
+      .sort((a,b)=>b.count-a.count).slice(0,4).map(tag=>tag.tag);
+    return [{id:'mb:'+row.recording_mbid,title,artist,genre:genres.join(', '),tags:tags.join(' '),
+      duration:(Number(recording.length)||0)/1000,popularity:Math.max(0,Number(row.total_listen_count)||0),related:true}];
+  });
+  if(waveArtistCache.size>=96)waveArtistCache.delete(waveArtistCache.keys().next().value);
+  waveArtistCache.set(key,{tracks,expires:Date.now()+3600000});
+  return tracks;
+}
+// Resolve a SoundCloud track to a direct CDN stream so the page can play it in a plain <audio>
+// element (works with the screen locked on iPhone and in the Android notification player).
+async function soundCloudStream(link,allowHls) {
+  const page=https(link);
+  if(!page.startsWith(origins.soundcloud+'/'))return [];
+  const track=await soundCloudJson('/resolve',{url:page});
+  if(track?.kind!=='track' || track.policy==='BLOCK')return [];
+  if(track.policy==='SNIP' || (track.media?.transcodings||[]).every(item=>item.snipped))return {snipped:true,streams:[]};
+  const options=(track.media?.transcodings||[]).filter(item=>!item.snipped && https(item.url)
+    && !/opus|ogg/i.test(item.format?.mime_type||''));
+  const progressive=options.filter(item=>item.format?.protocol==='progressive');
+  const hls=allowHls?options.filter(item=>item.format?.protocol==='hls'):[];
+  const ordered=[...progressive,...hls.sort((a,b)=>/mp4a|aac/i.test(b.format?.mime_type||'')-/mp4a|aac/i.test(a.format?.mime_type||''))];
+  const id=await soundCloudClient();
+  const streams=[];
+  for(const item of ordered.slice(0,3)) {
+    try {
+      const target=new URL(item.url);
+      target.searchParams.set('client_id',id);
+      if(track.track_authorization)target.searchParams.set('track_authorization',track.track_authorization);
+      const response=await fetch(target,{signal:AbortSignal.timeout(5000)});
+      if(!response.ok)continue;
+      const found=https((await response.json())?.url);
+      if(found)streams.push({url:found,hls:item.format?.protocol==='hls'});
+    } catch {}
+    if(streams.length>=2)break;
+  }
+  return streams;
+}
+// ---------- "Моя волна" on Deezer's public catalogue (similar artists, artist radio, charts) ----------
+const deezerCache=new Map();
+async function deezer(path,params={},ttl=30*60000) {
+  const url=new URL(path,'https://api.deezer.com');
+  for(const [key,value] of Object.entries(params))url.searchParams.set(key,String(value));
+  const cached=deezerCache.get(url.href);
+  if(cached && cached.until>Date.now())return cached.data;
+  const response=await fetch(url,{signal:AbortSignal.timeout(5500),headers:{Accept:'application/json'}});
+  if(!response.ok)throw new Error('Deezer '+response.status);
+  const data=await response.json();
+  if(data?.error)throw new Error('Deezer '+(data.error.code||'error'));
+  if(deezerCache.size>600)deezerCache.delete(deezerCache.keys().next().value);
+  deezerCache.set(url.href,{data,until:Date.now()+ttl});
+  return data;
+}
+async function deezerArtist(name) {
+  const wanted=normalize(name);
+  if(!wanted)return null;
+  const found=(await deezer('/search/artist',{q:name,limit:8},6*3600000)).data||[];
+  return found.find(item=>normalize(item.name)===wanted) ||
+    found.find(item=>overlap(name,item.name)>=.75 && overlap(item.name,name)>=.75) || null;
+}
+function deezerTrack(item,via) {
+  if(!item?.id || !item.title || !item.artist?.name || item.readable===false)return null;
+  return {id:'deezer:'+item.id,title:clean(item.title),artist:clean(item.artist.name),album:clean(item.album?.title),
+    duration:Number(item.duration)||0,cover:https(item.album?.cover_xl||item.album?.cover_big||item.album?.cover_medium),
+    preview:https(item.preview),popularity:Math.max(0,Number(item.rank)||0),bpm:Number(item.bpm)||0,
+    platform:'deezer',deezer:'https://www.deezer.com/track/'+item.id,related:true,via};
+}
+const waveColdStart={
+  ru:['Макс Корж','Zivert','Скриптонит','Miyagi & Andy Panda','Баста','Три дня дождя','MACAN','Земфира'],
+  all:['The Weeknd','Tame Impala','M83','Daft Punk','ODESZA','Arctic Monkeys','Lana Del Rey','Kendrick Lamar']
+};
+async function waveMix(url) {
+  const get=name=>(url.searchParams.get(name)||'').slice(0,200);
+  const mode=['personal','discovery','artists','track'].includes(get('mode'))?get('mode'):'personal';
+  const taste=['fresh','liked','popular'].includes(get('taste'))?get('taste'):'fresh';
+  const mood=get('mood'), tempo=get('tempo'), lang=get('lang')==='ru'?'ru':'all';
+  const offset=Math.max(0,Math.min(1000,Number(get('offset'))||0));
+  let seeds=get('artists').split('|').map(clean).filter(Boolean).slice(0,6);
+  const seedArtist=clean(get('seedArtist')), seedTitle=clean(get('seedTitle'));
+  if(mode==='track' && seedArtist)seeds=[seedArtist,...seeds.filter(name=>normalize(name)!==normalize(seedArtist))];
+  const cold=!seeds.length;
+  if(cold) {
+    const pool=waveColdStart[lang];
+    seeds=Array.from({length:4},(_,i)=>pool[(offset*2+i)%pool.length]);
+  }
+  const rotate=(list,step)=>list.length?[...list.slice(step%list.length),...list.slice(0,step%list.length)]:list;
+  const ordered=mode==='track'?seeds:rotate(seeds,offset);
+  const artists=(await Promise.all(ordered.slice(0,4).map(name=>deezerArtist(name).catch(()=>null)))).filter(Boolean);
+  const seedIds=new Set(artists.map(item=>item.id));
+  const jobs=[];
+  const add=(promise,via)=>jobs.push(promise.then(data=>(data.data||[]).map(item=>deezerTrack(item,via)).filter(Boolean)).catch(()=>[]));
+  const relatedOf=async(artist,count,perArtist)=>{
+    const related=((await deezer('/artist/'+artist.id+'/related',{limit:30},6*3600000)).data||[]).filter(item=>!seedIds.has(item.id));
+    const picks=rotate(related,offset*count).slice(0,count);
+    const lists=await Promise.all(picks.map(item=>deezer('/artist/'+item.id+'/top',{limit:perArtist}).then(data=>(data.data||[])).catch(()=>[])));
+    return {data:lists.flat()};
+  };
+  const [first,second]=artists;
+  if(mode==='discovery') {
+    for(const artist of artists.slice(0,3))add(relatedOf(artist,4,3),'related');
+  } else if(mode==='artists') {
+    for(const artist of artists.slice(0,3))add(deezer('/artist/'+artist.id+'/top',{limit:12}),'artist');
+    if(first)add(deezer('/artist/'+first.id+'/radio',{limit:25}),'radio');
+  } else {
+    if(first)add(deezer('/artist/'+first.id+'/radio',{limit:30}),'radio');
+    if(second)add(deezer('/artist/'+second.id+'/radio',{limit:20}),'radio');
+    if(first)add(relatedOf(first,3,3),'related');
+    if(mode==='track' && first)add(deezer('/artist/'+first.id+'/top',{limit:5}),'artist');
+  }
+  if(taste==='popular' || cold)add(deezer('/chart/0/tracks',{limit:40}),'chart');
+  if(mood==='phonk')add(deezer('/search',{q:'phonk',limit:30}),'mood');
+  const seen=new Set(), tracks=[];
+  const skip=normalize(seedTitle)+'|'+normalize(seedArtist);
+  for(const item of (await Promise.all(jobs)).flat()) {
+    const key=normalize(item.title)+'|'+normalize(item.artist);
+    if(seen.has(key) || key===skip || /\b(?:karaoke|instrumental|sped up|slowed|nightcore)\b/i.test(item.title))continue;
+    seen.add(key);
+    tracks.push(item);
+  }
+  // Tempo is only known per track: look it up for a limited number of candidates.
+  if(['slow','fast'].includes(tempo) || ['up','chill','sad'].includes(mood)) {
+    const sample=tracks.slice(0,36);
+    await Promise.all(sample.map(async item=>{
+      try {item.bpm=Number((await deezer('/track/'+item.id.slice(7),{},24*3600000)).bpm)||0;} catch {}
+    }));
+  }
+  return {tracks,seeds:artists.map(item=>item.name),cold};
+}
+export async function api(request, url) {
+  try {
+    const provider = url.searchParams.get('platform');
+    if (url.pathname === '/api/soundcloud/stream') {
+      const found=await soundCloudStream(url.searchParams.get('url')||'',url.searchParams.get('hls')==='1');
+      return Response.json(Array.isArray(found)?{streams:found}:found,{headers:{'Cache-Control':'no-store'}});
+    }
+    if (url.pathname === '/api/wave/mix') {
+      return Response.json(await waveMix(url),{headers:{'Cache-Control':'no-store'}});
+    }
+    if (url.pathname === '/api/wave/related') {
+      const artist=(url.searchParams.get('artist')||'').trim().slice(0,100);
+      const tracks=artist ? await listenBrainzTracks(artist,url.searchParams.get('taste')==='popular') : [];
+      return Response.json({tracks});
+    }
+    if (url.pathname === '/api/search' && Object.hasOwn(origins, provider)) {
+      const q = (url.searchParams.get('q') || '').trim().slice(0,160);
+      const requested = url.searchParams.get('type');
+      const kind = requested==='all'||typesForSearch.includes(requested) ? requested : 'tracks';
+      const items = q ? await search(provider,q,kind,request.signal) : resultGroups();
+      return Response.json(items,{headers:{'Cache-Control':Object.values(items).some(list=>list.length) ? 'public, max-age=240' : 'no-store'}});
+    }
+    if (url.pathname === '/api/spotify/tracks') {
+      return Response.json({tracks:await spotifyTrackBatch(url.searchParams.get('ids'))},{headers:{'Cache-Control':'no-store'}});
+    }
+    if (url.pathname === '/api/collection' && ['soundcloud','spotify','youtube'].includes(provider)) {
+      const result = await collection(provider,url.searchParams.get('url') || '');
+      return Response.json(Array.isArray(result) ? {tracks:result} : result,{headers:{'Cache-Control':'no-store'}});
+    }
+    return Response.json({error:'unknown_endpoint'}, {status:404});
+  } catch {
+    return Response.json({error:'upstream_unavailable',tracks:[]}, {status:502});
+  }
+}
+
+
+// ---------- AI lyrics: Whisper on Cloudflare Workers AI, fed with the SoundCloud audio of the song ----------
+const toBase64=bytes=>globalThis.Buffer?globalThis.Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength).toString('base64'):(()=>{
+  let text='';
+  for(let i=0;i<bytes.length;i+=0x8000)text+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
+  return btoa(text);
+})();
+async function readLimited(response,limit) {
+  const reader=response.body.getReader(), parts=[];
+  let size=0;
+  for(;;) {
+    const {done,value}=await reader.read();
+    if(done)break;
+    size+=value.length;
+    if(size>limit){reader.cancel();throw new Error('too_large');}
+    parts.push(value);
+  }
+  const out=new Uint8Array(size);
+  let at=0;
+  for(const part of parts){out.set(part,at);at+=part.length;}
+  return out;
+}
+async function soundCloudAudio(link) {
+  const page=https(link);
+  if(!page.startsWith(origins.soundcloud+'/'))return null;
+  const track=await soundCloudJson('/resolve',{url:page});
+  if(track?.kind!=='track' || track.policy==='BLOCK' || track.policy==='SNIP')return null;
+  const options=(track.media?.transcodings||[]).filter(item=>!item.snipped && /mpeg/i.test(item.format?.mime_type||''));
+  const pick=options.find(item=>item.format?.protocol==='progressive') || options.find(item=>item.format?.protocol==='hls');
+  if(!pick)return null;
+  const id=await soundCloudClient();
+  const target=new URL(pick.url);
+  target.searchParams.set('client_id',id);
+  if(track.track_authorization)target.searchParams.set('track_authorization',track.track_authorization);
+  const located=https((await (await fetch(target,{signal:AbortSignal.timeout(6000)})).json())?.url);
+  if(!located)return null;
+  const limit=24*1024*1024;
+  if(pick.format.protocol==='progressive') {
+    const response=await fetch(located,{signal:AbortSignal.timeout(25000)});
+    return response.ok?{bytes:await readLimited(response,limit),duration:(track.duration||0)/1000}:null;
+  }
+  // HLS with MP3 segments: the segments concatenate into one valid MP3 file.
+  const playlist=await (await fetch(located,{signal:AbortSignal.timeout(6000)})).text();
+  const segments=playlist.split(/\r?\n/).filter(line=>line && !line.startsWith('#')).map(line=>new URL(line,located).href);
+  const chunks=[];
+  for(let i=0;i<segments.length;i+=8) {
+    const batch=await Promise.all(segments.slice(i,i+8).map(async url=>{
+      const response=await fetch(url,{signal:AbortSignal.timeout(15000)});
+      if(!response.ok)throw new Error('segment');
+      return new Uint8Array(await response.arrayBuffer());
+    }));
+    chunks.push(...batch);
+  }
+  const size=chunks.reduce((sum,chunk)=>sum+chunk.length,0);
+  if(size>limit)return null;
+  const bytes=new Uint8Array(size);
+  let at=0;
+  for(const chunk of chunks){bytes.set(chunk,at);at+=chunk.length;}
+  return {bytes,duration:(track.duration||0)/1000};
+}
+function whisperLines(result) {
+  const segments=Array.isArray(result?.segments)?result.segments:[];
+  const lines=[];
+  for(const segment of segments) {
+    const text=clean(segment.text);
+    if(!text || /^[\p{P}\s♪]*$/u.test(text) || /^(?:thank you\.?|субтитры.*|продолжение следует.*)$/i.test(text))continue;
+    if(lines.at(-1)?.text===text && Number(segment.start)-lines.at(-1).time<4)continue;
+    lines.push({time:Math.max(0,Math.round(Number(segment.start)*100)/100),text:text.slice(0,200)});
+  }
+  return lines;
+}
+async function aiLyrics(request,url,env) {
+  if(!env.AI)return Response.json({error:'ai_unavailable',lines:[]},{status:503});
+  const title=clean(url.searchParams.get('title')).slice(0,160), artist=clean(url.searchParams.get('artist')).slice(0,160);
+  const duration=Number(url.searchParams.get('duration'))||0;
+  if(!title)return Response.json({lines:[]});
+  const key=normalize(title)+'|'+normalize(artist);
+  const cached=await env.DB.prepare('SELECT lines,duration FROM volna_ai_lyrics WHERE lyrics_key=?').bind(key).first();
+  if(cached)return Response.json({lines:JSON.parse(cached.lines),duration:cached.duration,source:'ai',cached:true});
+  let link=https(url.searchParams.get('soundcloud'));
+  if(!link.startsWith(origins.soundcloud+'/')) {
+    const found=(await search('soundcloud',(artist+' '+title).trim(),'tracks',request.signal).catch(()=>({tracks:[]}))).tracks||[];
+    const best=found.map(item=>({item,score:overlap(title,item.title)*.7+(artist?overlap(artist,item.artist+' '+item.title)*.3:.3)-
+      (duration && item.duration && Math.abs(item.duration-duration)>20?.4:0)})).sort((a,b)=>b.score-a.score)[0];
+    if(!best || best.score<.6)return Response.json({lines:[],reason:'no_audio'});
+    link=best.item.url;
+  }
+  const audio=await soundCloudAudio(link).catch(()=>null);
+  if(!audio)return Response.json({lines:[],reason:'no_audio'});
+  const result=await env.AI.run('@cf/openai/whisper-large-v3-turbo',{audio:toBase64(audio.bytes),task:'transcribe',vad_filter:true});
+  const lines=whisperLines(result);
+  if(lines.length>=3)await env.DB.prepare('INSERT OR REPLACE INTO volna_ai_lyrics (lyrics_key,lines,duration,created_at) VALUES (?,?,?,?)')
+    .bind(key,JSON.stringify(lines),audio.duration||null,Date.now()).run();
+  return Response.json({lines,duration:audio.duration,source:'ai'});
+}

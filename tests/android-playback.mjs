@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import {createAudio} from '../dist/audio.js';
+import {createAndroidAudio} from '../dist/android-audio.js';
+
+globalThis.window={};
+globalThis.document=new EventTarget();
+document.hidden=false;
+Object.defineProperty(globalThis,'navigator',{value:{userAgent:'Android',platform:'Linux'}});
+
+class BrowserAudio extends EventTarget {
+  paused=true;
+  attempts=[];
+  hasAttribute(name){return name==='src'&&Boolean(this.src);}
+  removeAttribute(){this.src='';}
+  load(){}
+  pause(){this.paused=true;}
+  async play(){
+    this.attempts.push(this.src);
+    this.paused=false;
+    this.dispatchEvent(new Event('playing'));
+  }
+}
+let observe;
+const commands=[];
+let enhanced=false;
+const android={
+  available:()=>true,
+  supportsControls:()=>enhanced,
+  observe:callback=>{observe=callback;},
+  send(type,body){
+    commands.push({type,...body});
+    return true;
+  }
+};
+const element=new BrowserAudio();
+const player=createAudio({audio:element,android,frame:{replaceChildren(){}}},{
+  update(){},
+  error(){assert.fail('Native startup should try browser playback before reporting an error');}
+});
+const source='https://ongaku.test/song.mp3';
+const track={id:'song',title:'Song',duration:120};
+
+let pending=player.playMedia([source],'direct',{track});
+const first=commands.findLast(c=>c.type==='play').item;
+let started=false;
+pending.then(value=>{started=value;});
+observe({track:{...first,playRequest:'stale'},event:'error'});
+observe({track:first,event:'status',playing:true,position:0});
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(started,false);
+assert.equal(player.state.buffering,true);
+observe({track:first,event:'status',playing:true,position:410,duration:120000});
+assert.equal(await pending,true);
+assert.equal(player.state.android,true);
+assert.equal(player.state.time,.41);
+assert.deepEqual(element.attempts,[]);
+
+pending=player.playMedia([source],'direct',{track});
+const second=commands.findLast(c=>c.type==='play').item;
+assert.notEqual(first.playRequest,second.playRequest);
+observe({track:second,event:'error'});
+assert.equal(await pending,true);
+assert.equal(commands.at(-1).type,'stop');
+assert.equal(player.state.android,false);
+assert.equal(player.state.isPlaying,true);
+assert.deepEqual(element.attempts,[source]);
+observe({track:second,event:'status',playing:true,position:500,duration:120000});
+assert.equal(player.state.android,false);
+
+const controller=new AbortController();
+pending=player.playMedia([source],'preview',{track,signal:controller.signal});
+controller.abort();
+assert.equal(await pending,false);
+assert.equal(commands.at(-1).type,'stop');
+assert.deepEqual(element.attempts,[source]);
+
+enhanced=true;
+pending=player.playMedia([source],'direct',{track});
+const third=commands.findLast(c=>c.type==='play').item;
+observe({track:third,event:'status',playing:true,position:530,duration:120000,nextId:'next',previousId:'previous'});
+assert.equal(await pending,true);
+assert.equal(Boolean(player.skipAndroid('unprepared')),false);
+assert.equal(player.skipAndroid('next'),true);
+assert.deepEqual(commands.at(-1),{type:'skip-ready',id:'next',parent:'song'});
+assert.equal(player.skipAndroid('previous'),true);
+assert.equal(player.queueAndroid('song',[]),true);
+assert.equal(Boolean(player.skipAndroid('next')),false);
+player.reset();
+assert.equal(commands.at(-1).type,'release');
+
+globalThis.window=new EventTarget();
+document.documentElement={lang:'en'};
+const messages=[], snapshots=[], controls=[];
+const bridge=createAndroidAudio();
+bridge.observe(event=>snapshots.push(event));
+bridge.onControl(event=>controls.push(event));
+let ready=0;
+bridge.onReady(()=>ready++);
+const port={postMessage:message=>messages.push(JSON.parse(message)),close(){}};
+function connect(version,source=null) {
+  const event=new Event('message');
+  Object.assign(event,{data:'volna-native:'+version,ports:[port],source});
+  window.dispatchEvent(event);
+}
+connect('v2',{});
+assert.equal(bridge.available(),false);
+connect('v1');
+assert.equal(bridge.supportsControls(),false);
+connect('v2');
+assert.equal(bridge.supportsControls(),true);
+assert.equal(ready,2);
+assert.deepEqual(messages.slice(-2),[{type:'language',value:'en'},{type:'sync'}]);
+port.onmessage({data:JSON.stringify({event:'control',action:'like',id:'1',track})});
+port.onmessage({data:JSON.stringify({event:'status',playing:true,track})});
+assert.deepEqual(controls,[{event:'control',action:'like',id:'1',track}]);
+assert.deepEqual(snapshots,[{event:'status',playing:true,track}]);
+console.log('Verified Android startup, browser fallback, ready-track skips and media action routing.');

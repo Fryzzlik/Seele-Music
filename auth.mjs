@@ -1,0 +1,203 @@
+// Seele accounts: Google sign-in and email + password. Open registration; the admin is the Google account
+// whose verified e-mail equals VOLNA_ADMIN_EMAIL (mapped onto the existing VOLNA_OWNER_ID profile).
+const passwordIterations=20000; // Workers free plan has a tight CPU budget per request.
+const authEncoder=new TextEncoder();
+const b64url=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const fromB64url=text=>Uint8Array.from(atob(text.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(text.length/4)*4,'=')),c=>c.charCodeAt(0));
+
+async function passwordHash(password,salt,iterations=passwordIterations) {
+  const key=await crypto.subtle.importKey('raw',authEncoder.encode(password),'PBKDF2',false,['deriveBits']);
+  return b64url(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:fromB64url(salt),iterations},key,256));
+}
+function sameText(a,b) {
+  if(typeof a!=='string' || typeof b!=='string' || a.length!==b.length)return false;
+  let diff=0;
+  for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);
+  return diff===0;
+}
+const cleanEmail=value=>typeof value==='string'?value.trim().toLowerCase().slice(0,254):'';
+const validEmail=value=>/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
+
+let googleKeys={keys:[],until:0};
+async function googleKey(kid) {
+  if(Date.now()>googleKeys.until || !googleKeys.keys.some(key=>key.kid===kid)) {
+    const response=await fetch('https://www.googleapis.com/oauth2/v3/certs',{signal:AbortSignal.timeout(5000)});
+    if(!response.ok)throw new Error('google_keys');
+    googleKeys={keys:(await response.json()).keys||[],until:Date.now()+3600000};
+  }
+  return googleKeys.keys.find(key=>key.kid===kid);
+}
+async function verifyGoogleToken(token,clientId) {
+  const parts=typeof token==='string'?token.split('.'):[];
+  if(parts.length!==3 || !clientId)return null;
+  const header=JSON.parse(new TextDecoder().decode(fromB64url(parts[0])));
+  const claims=JSON.parse(new TextDecoder().decode(fromB64url(parts[1])));
+  if(header.alg!=='RS256')return null;
+  const jwk=await googleKey(header.kid);
+  if(!jwk)return null;
+  const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+  const valid=await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,fromB64url(parts[2]),authEncoder.encode(parts[0]+'.'+parts[1]));
+  if(!valid)return null;
+  const now=Date.now()/1000;
+  if(!['accounts.google.com','https://accounts.google.com'].includes(claims.iss) || claims.aud!==clientId ||
+    !(claims.exp>now) || !claims.sub)return null;
+  return claims;
+}
+
+async function openSession(db,accountId) {
+  const token=randomSession(), now=Date.now();
+  await db.batch([
+    db.prepare('INSERT INTO volna_sessions (token_digest,account_id,expires_at) VALUES (?,?,?)')
+      .bind(await accessDigest(token),accountId,now+sessionLifetime),
+    db.prepare('UPDATE volna_members SET last_login_at=? WHERE id=?').bind(now,accountId)
+  ]);
+  return {'Set-Cookie':rememberSession(token,sessionLifetime/1000)};
+}
+async function memberState(db,id) {
+  return db.prepare('SELECT id,disabled_at AS disabledAt,music_onboarded_at AS onboarded FROM volna_members WHERE id=?').bind(id).first();
+}
+async function createMember(db,{name,email}) {
+  const id='member:'+crypto.randomUUID();
+  await db.prepare('INSERT INTO volna_members (id,name,created_at,email) VALUES (?,?,?,?)')
+    .bind(id,(name||email.split('@')[0]||'Слушатель').slice(0,80),Date.now(),email||null).run();
+  return id;
+}
+async function signedIn(db,accountId) {
+  const member=await memberState(db,accountId);
+  if(!member)return accessReply({error:'account_missing'},404);
+  if(member.disabledAt!==null)return accessReply({error:'member_disabled'},403);
+  return accessReply({ok:true,next:member.onboarded?'/':'/connect'},200,await openSession(db,accountId));
+}
+
+async function registerWithPassword(request,url,env) {
+  if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
+  const body=await accessInput(request,url);
+  if(!body)return accessReply({error:'invalid_request'},403);
+  const email=cleanEmail(body.email), password=typeof body.password==='string'?body.password:'';
+  // Новая форма присылает никнейм (@handle); старые закэшированные версии — только имя.
+  const handle=typeof body.handle==='string'?body.handle.trim().toLowerCase().replace(/^@/,''):null;
+  const name=handle||(typeof body.name==='string'?body.name.trim().slice(0,80):'');
+  if(!validEmail(email))return accessReply({error:'invalid_email'},400);
+  if(handle!==null) {
+    if(!handle)return accessReply({error:'handle_required'},400);
+    if(!handlePattern.test(handle) || reservedHandles.has(handle) || handle.endsWith('.'))return accessReply({error:'invalid_handle'},400);
+  }
+  if(password.length<8 || password.length>200)return accessReply({error:'weak_password'},400);
+  const db=env.DB, now=Date.now();
+  if(!await loginAllowed(db,request,now))return accessReply({error:'try_later'},429);
+  const taken=await db.prepare("SELECT 1 FROM volna_identities WHERE provider='password' AND subject=?").bind(email).first();
+  if(taken)return accessReply({error:'email_taken'},409);
+  if(handle && await db.prepare('SELECT 1 FROM volna_listener_profiles WHERE handle=?').bind(handle).first())
+    return accessReply({error:'handle_taken'},422);
+  const id=await createMember(db,{name,email});
+  if(handle) {
+    try {
+      await db.prepare('INSERT INTO volna_listener_profiles(account_id,nickname,handle) VALUES (?,?,?) ON CONFLICT(account_id) DO UPDATE SET handle=excluded.handle')
+        .bind(id,handle,handle).run();
+    } catch {} // ник успели занять в ту же секунду — человек выберет другой в профиле
+  }
+  const salt=b64url(crypto.getRandomValues(new Uint8Array(16)));
+  await db.batch([
+    db.prepare("INSERT INTO volna_identities (provider,subject,account_id,email,created_at) VALUES ('password',?,?,?,?)").bind(email,id,email,now),
+    db.prepare('INSERT INTO volna_passwords (account_id,salt,hash,iterations) VALUES (?,?,?,?)')
+      .bind(id,salt,await passwordHash(password,salt),passwordIterations)
+  ]);
+  return signedIn(db,id);
+}
+async function loginWithPassword(request,url,env) {
+  if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
+  const body=await accessInput(request,url);
+  if(!body)return accessReply({error:'invalid_request'},403);
+  const email=cleanEmail(body.email), password=typeof body.password==='string'?body.password.slice(0,200):'';
+  const db=env.DB;
+  if(!await loginAllowed(db,request,Date.now()))return accessReply({error:'try_later'},429);
+  const row=await db.prepare(
+    "SELECT p.account_id AS id,p.salt,p.hash,p.iterations FROM volna_identities i JOIN volna_passwords p ON p.account_id=i.account_id "+
+    "WHERE i.provider='password' AND i.subject=?").bind(email).first();
+  if(!row) {
+    // Почта есть, но аккаунт создан через Google — подсказываем, как войти, вместо «неверный пароль».
+    const google=await db.prepare("SELECT 1 FROM volna_identities WHERE provider='google' AND email=?").bind(email).first();
+    return accessReply({error:google?'google_account':'wrong_password'},400);
+  }
+  if(!sameText(await passwordHash(password,row.salt,row.iterations),row.hash))
+    return accessReply({error:'wrong_password'},400);
+  return signedIn(db,row.id);
+}
+async function loginWithGoogle(request,url,env) {
+  if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
+  const body=await accessInput(request,url,8192);
+  if(!body)return accessReply({error:'invalid_request'},403);
+  const claims=await verifyGoogleToken(body.credential,env.GOOGLE_CLIENT_ID).catch(()=>null);
+  if(!claims)return accessReply({error:'google_failed'},400);
+  const db=env.DB, now=Date.now();
+  const email=claims.email_verified===true?cleanEmail(claims.email):'';
+  const known=await db.prepare("SELECT account_id AS id FROM volna_identities WHERE provider='google' AND subject=?").bind(claims.sub).first();
+  let id=known?.id;
+  if(!id) {
+    const admin=email && env.VOLNA_ADMIN_EMAIL && email===cleanEmail(env.VOLNA_ADMIN_EMAIL) && env.VOLNA_OWNER_ID;
+    if(admin) {
+      id=env.VOLNA_OWNER_ID;
+      await db.prepare('INSERT INTO volna_members (id,name,created_at,email) VALUES (?,?,?,?) '+
+        'ON CONFLICT(id) DO UPDATE SET email=excluded.email,disabled_at=NULL').bind(id,claims.name||'Владелец',now,email).run();
+    } else id=await createMember(db,{name:claims.name,email});
+    await db.prepare("INSERT INTO volna_identities (provider,subject,account_id,email,created_at) VALUES ('google',?,?,?,?)")
+      .bind(claims.sub,id,email||null,now).run();
+  }
+  return signedIn(db,id);
+}
+async function finishMusicOnboarding(request,url,env,account) {
+  if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
+  if(!account)return accessReply({error:'sign_in_required'},401);
+  if(!await accessInput(request,url))return accessReply({error:'invalid_request'},403);
+  await env.DB.prepare('UPDATE volna_members SET music_onboarded_at=? WHERE id=?').bind(Date.now(),account.id).run();
+  return accessReply({ok:true});
+}
+function authConfig(env) {
+  return accessReply({google:env.GOOGLE_CLIENT_ID||''});
+}
+// Android app: Google refuses sign-in inside WebViews, so the app opens the login page in the real browser with a
+// random pair id, the signed-in browser confirms it, and the app redeems the pair for its own session.
+const validPair=value=>typeof value==='string' && /^[a-f0-9]{48}$/.test(value);
+async function claimAppPair(request,url,env,account) {
+  if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
+  if(!account)return accessReply({error:'sign_in_required'},401);
+  const body=await accessInput(request,url);
+  if(!body || !validPair(body.pair))return accessReply({error:'invalid_request'},400);
+  const now=Date.now();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM volna_app_pairs WHERE expires_at<=?').bind(now),
+    env.DB.prepare('INSERT OR REPLACE INTO volna_app_pairs (pair_digest,account_id,expires_at) VALUES (?,?,?)')
+      .bind(await accessDigest('pair:'+body.pair),account.id,now+10*minute)
+  ]);
+  return accessReply({ok:true});
+}
+async function redeemAppPair(request,url,env) {
+  if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
+  const body=await accessInput(request,url);
+  if(!body || !validPair(body.pair))return accessReply({error:'invalid_request'},400);
+  const row=await env.DB.prepare('DELETE FROM volna_app_pairs WHERE pair_digest=? AND expires_at>? RETURNING account_id AS id')
+    .bind(await accessDigest('pair:'+body.pair),Date.now()).first();
+  if(!row)return accessReply({pending:true},202);
+  return signedIn(env.DB,row.id);
+}
+function legalPage(kind,language) {
+  const privacy=kind==='privacy';
+  return accessPage(privacy?'Политика конфиденциальности':'Условия использования',`
+    <main class="login-page legal-page">
+      <div class="access-brand"><img src="/assets/icon-192.png?v=2" alt="">Seele</div>
+      <section class="access-card">${privacy?`
+        <h1>Политика конфиденциальности</h1>
+        <p>Seele — личный некоммерческий музыкальный проект с сайта vibe-code-project.online.</p>
+        <p><b>Что хранится:</b> имя и адрес почты из Google или из формы регистрации, хеш пароля (сам пароль не хранится), лайки, история прослушиваний и настройки плеера.</p>
+        <p><b>Зачем:</b> только чтобы ты мог входить в свой аккаунт и видеть свою музыку на разных устройствах. Данные не продаются и не передаются третьим лицам.</p>
+        <p><b>Сторонние сервисы:</b> музыка воспроизводится через встроенные плееры YouTube, SoundCloud и Spotify; у них свои правила конфиденциальности. Сайт работает на Cloudflare.</p>
+        <p><b>Удаление:</b> чтобы удалить аккаунт и все данные, напиши на gajdardaniil025@gmail.com.</p>`:`
+        <h1>Условия использования</h1>
+        <p>Seele предоставляется бесплатно и «как есть», без гарантий бесперебойной работы.</p>
+        <p>Музыка принадлежит её правообладателям и воспроизводится через официальные плееры YouTube, SoundCloud и Spotify. Seele не хранит и не распространяет аудиофайлы.</p>
+        <p>Не используй сервис для нарушения закона или чужих прав. Владелец может отключить аккаунт за злоупотребления.</p>
+        <p>Вопросы: gajdardaniil025@gmail.com.</p>`}
+        <p><a class="access-button" href="/login">Ко входу</a></p>
+      </section>
+    </main>`,language);
+}

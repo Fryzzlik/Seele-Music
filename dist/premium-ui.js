@@ -1,0 +1,442 @@
+// Seele Premium on the client: badge, profile look (colours, effects, avatar ring, name style),
+// the Premium page with plans and the premium part of the profile editor.
+
+export const colorPresets=[
+  ['Блерпл',['#5865f2','#eb459e']],['Закат',['#ff7a59','#a23cff']],['Мята',['#3ee6b0','#1f6feb']],
+  ['Сакура',['#ffb3d1','#ff5c8a']],['Океан',['#00b4ff','#0b2f8a']],['Лава',['#ff4d2e','#5a0f1f']],
+  ['Золото',['#f7d774','#b8641d']],['Полночь',['#3b3f9e','#0b0b1a']],['Лайм',['#c6ff4d','#0f8a5f']],['Неон',['#00ffe0','#ff00c8']]
+];
+export const effectNames={none:'Без эффекта',sparkles:'Искры',snow:'Снег',hearts:'Сердечки',stars:'Звёзды',aurora:'Северное сияние',sakura:'Сакура'};
+export const ringNames={none:'Без рамки',glow:'Свечение',rainbow:'Радуга',fire:'Огонь',ice:'Лёд',gold:'Золото',neon:'Неон',
+  flowers:'Цветочки',sakura:'Сакура',diamonds:'Алмазики',hearts:'Сердечки',stars:'Звёздочки',crown:'Корона',lightning:'Молнии',
+  orbit:'Орбита',cat:'Кошачьи ушки',halo:'Нимб',horns:'Рожки'};
+export const nameStyles={plain:'Обычное',gradient:'Градиент',glow:'Свечение',rainbow:'Радуга'};
+export const defaultStyle={colors:['#5865f2','#eb459e'],effect:'sparkles',ring:'glow',name:'gradient',neon:false,ringColors:null};
+
+const hex=value=>typeof value==='string' && /^#[0-9a-f]{6}$/i.test(value)?value.toLowerCase():null;
+export function cleanLook(style) {
+  if(!style || typeof style!=='object')return null;
+  const colors=Array.isArray(style.colors)?style.colors.map(hex):[];
+  return {
+    colors:[colors[0]||defaultStyle.colors[0],colors[1]||defaultStyle.colors[1]],
+    effect:Object.hasOwn(effectNames,style.effect)?style.effect:'none',
+    neon:style.neon===true || style.effect==='neon',
+    ringColors:Array.isArray(style.ringColors) && style.ringColors.length===2 && style.ringColors.every(hex)?style.ringColors.map(hex):null,
+    ring:Object.hasOwn(ringNames,style.ring)?style.ring:'none',
+    name:Object.hasOwn(nameStyles,style.name)?style.name:'plain'
+  };
+}
+// The look only shows while Premium is active.
+export function activeLook(person) {
+  return person?.premium?cleanLook(person.style):null;
+}
+export function badge(person) {
+  return person?.premium?'<span class="premium-badge" role="img" aria-label="Premium" title="Seele Premium"></span>':'';
+}
+export function colorVars(look) {
+  return look?' style="--p1:'+look.colors[0]+';--p2:'+look.colors[1]+'"':'';
+}
+// Name in lists (leaderboard, search): coloured like on the profile.
+export function nameClass(person) {
+  const look=activeLook(person);
+  return look && look.name!=='plain'?' premium-name name-'+look.name:'';
+}
+
+// Decorated avatar frames: small pictures placed around the avatar.
+const shapes={
+  flower:'<svg viewBox="0 0 24 24"><g fill="var(--petal,#ffb3d1)"><circle cx="12" cy="6" r="4.6"/><circle cx="17.7" cy="10.1" r="4.6"/><circle cx="15.5" cy="16.9" r="4.6"/><circle cx="8.5" cy="16.9" r="4.6"/><circle cx="6.3" cy="10.1" r="4.6"/></g><circle cx="12" cy="12" r="3.4" fill="#ffd54a"/></svg>',
+  leaf:'<svg viewBox="0 0 24 24"><path d="M3 21C3 10 10 3 21 3c0 11-7 18-18 18Z" fill="var(--deco2,#5fd17a)"/><path d="M5 19 17 7" stroke="#2f9e50" stroke-width="1.4"/></svg>',
+  diamond:'<svg viewBox="0 0 24 24"><polygon points="6,3 18,3 23,9 12,22 1,9" fill="#bff4ff"/><polygon points="1,9 23,9 12,22" fill="var(--deco1,#5fc9ff)"/><polygon points="6,3 9,9 12,3 15,9 18,3" fill="#fff"/><polygon points="9,9 15,9 12,22" fill="var(--deco2,#8fe2ff)"/></svg>',
+  heart:'<svg viewBox="0 0 24 24"><path d="M12 21s-8.5-5.3-8.5-11.2A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8.5 2.8C20.5 15.7 12 21 12 21Z" fill="var(--deco1,#ff4d8d)"/><ellipse cx="8" cy="9.5" rx="1.6" ry="1" fill="#fff" opacity=".7"/></svg>',
+  star:'<svg viewBox="0 0 24 24"><polygon points="12,1.5 15,8.6 22.6,9.2 16.8,14.2 18.6,21.6 12,17.6 5.4,21.6 7.2,14.2 1.4,9.2 9,8.6" fill="var(--deco1,#ffd84d)" stroke="var(--deco2,#ff9f1c)" stroke-width=".8"/></svg>',
+  crown:'<svg viewBox="0 0 24 24"><path d="M2 19 3.5 6.5 8.5 11 12 3.5 15.5 11l5-4.5L22 19Z" fill="var(--deco1,#f7c948)" stroke="#a86b10" stroke-width="1"/><rect x="2" y="19" width="20" height="2.6" rx="1" fill="var(--deco2,#e0a92e)"/><circle cx="12" cy="14" r="1.8" fill="#ff4d6d"/><circle cx="6.8" cy="15" r="1.2" fill="#5fc9ff"/><circle cx="17.2" cy="15" r="1.2" fill="#5fc9ff"/></svg>',
+  bolt:'<svg viewBox="0 0 24 24"><polygon points="13,1 4,14 11,14 9,23 20,9 13,9" fill="var(--deco1,#ffe14d)" stroke="var(--deco2,#ff8a00)" stroke-width="1"/></svg>',
+  planet:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5" fill="var(--deco1,var(--p2,#ff6ad5))"/><ellipse cx="12" cy="12" rx="11" ry="3.4" fill="none" stroke="#fff" stroke-width="1.5" transform="rotate(-22 12 12)"/></svg>',
+  moon:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#e4e9ff"/><circle cx="9" cy="9" r="2" fill="#c3cbef"/><circle cx="15" cy="15" r="1.4" fill="#c3cbef"/></svg>',
+  ear:'<svg viewBox="0 0 24 24"><polygon points="1,23 12,1 23,23" fill="#2b2e38" stroke="#ffffff40"/><polygon points="7,21 12,9 17,21" fill="var(--deco1,#ff9ec7)"/></svg>',
+  horn:'<svg viewBox="0 0 24 24"><path d="M5 23C5 13 11 6 21 1c-3 7-5 13-4 22Z" fill="var(--deco1,#e3303c)"/><path d="M8 21c1-6 4-11 9-15" stroke="#ff8088" stroke-width="1.2" fill="none"/></svg>'
+};
+const around=(from,to,step,make)=>{const list=[];for(let a=from;a<=to;a+=step)list.push(make(a,list.length));return list;};
+const decorations={
+  flowers:[...around(120,240,20,(a,i)=>[a,i%2?20:28,i%3===1?'leaf':'flower',a+90,['#ffb3d1','#ffffff','#c9a7ff'][i%3]]),[30,22,'flower',0,'#ffb3d1'],[52,15,'leaf',140]],
+  sakura:around(0,315,45,(a,i)=>[a,i%2?15:21,'flower',a,i%2?'#ffd6e7':'#ff9fc4']),
+  diamonds:around(0,315,45,(a,i)=>[a,i%2?13:19,'diamond',0]),
+  hearts:around(0,300,60,(a,i)=>[a,i%2?16:22,'heart',0]),
+  stars:around(0,324,36,(a,i)=>[a,i%2?11:17,'star',a]),
+  crown:[[-14,46,'crown',-14]],
+  lightning:[[40,26,'bolt',25],[140,22,'bolt',160],[220,26,'bolt',200],[320,22,'bolt',-25]],
+  orbit:[[0,22,'planet',0],[180,13,'moon',0]],
+  cat:[[-38,40,'ear',-24,null,55],[38,40,'ear',24,null,55]],
+  horns:[[-34,34,'horn',-14,null,56,true],[34,34,'horn',14,null,56]]
+};
+const behind=new Set(['cat','horns']);
+function decoLayer(ring,own) {
+  if(ring==='halo')return '<span class="avatar-deco deco-halo" aria-hidden="true"><b></b></span>';
+  const items=decorations[ring];
+  if(!items)return '';
+  return '<span class="avatar-deco deco-'+ring+(behind.has(ring)?' behind':'')+'" aria-hidden="true">'+items.map(([angle,size,shape,turn=0,petal,radius=50,flip],index)=>{
+    const rad=angle*Math.PI/180;
+    const left=(50+radius*Math.sin(rad)).toFixed(1), top=(50-radius*Math.cos(rad)).toFixed(1);
+    const tint=own && petal?own[index%2]:petal;
+    return '<i style="left:'+left+'%;top:'+top+'%;width:'+size+'%;--turn:'+turn+'deg;--i:'+index+(tint?';--petal:'+tint:'')+(flip?';--flip:-1':'')+'">'+shapes[shape]+'</i>';
+  }).join('')+'</span>';
+}
+// Avatar with the Premium frame; the inner span is the one that gets the picture.
+export function avatarFrame(look,classes='listener-avatar') {
+  const ring=look && look.ring!=='none'?look.ring:'';
+  const own=ring && look.ringColors?look.ringColors:null;
+  const vars=look?' style="--p1:'+look.colors[0]+';--p2:'+look.colors[1]+(own?';--rc1:'+own[0]+';--rc2:'+own[1]+';--deco1:'+own[0]+';--deco2:'+own[1]:'')+'"':'';
+  return '<span class="avatar-frame'+(ring?' frame-'+ring:'')+'"'+vars+'><span class="'+classes+(ring?' ring ring-'+ring:'')+(own?' ring-custom':'')+'" aria-hidden="true"></span>'+decoLayer(ring,own)+'</span>';
+}
+// Leaderboard rows of Premium people get their colours and effect.
+export function rowLook(person) {
+  const look=activeLook(person);
+  return look?{cls:' premium-row'+(look.neon?' look-neon':''),vars:colorVars(look),fx:effectLayer(look.effect,true)}:{cls:'',vars:'',fx:''};
+}
+
+// Particles are placed by index, so the layout is the same on every visit.
+const counts={sparkles:16,snow:26,hearts:12,stars:28,sakura:16};
+export function effectLayer(effect,compact=false) {
+  if(!effect || effect==='none')return '';
+  const count=Math.ceil((counts[effect]||0)*(compact?.5:1));
+  let particles='';
+  for(let index=0;index<count;index++) {
+    const x=(index*37+11)%100, y=(index*53+7)%100;
+    const duration=(effect==='snow'?6:effect==='sakura'?8:effect==='hearts'?6.5:3)+(index*7%5)*.7;
+    const delay=-((index*1.37)%duration).toFixed(2);
+    const size=.6+(index*13%7)/10;
+    particles+='<i style="--x:'+x+'%;--y:'+y+'%;--d:'+duration.toFixed(2)+'s;--delay:'+delay+'s;--s:'+size.toFixed(2)+'"></i>';
+  }
+  if(effect==='stars')particles+='<b class="shooting"></b>';
+  if(effect==='aurora')particles='<b></b><b></b><b></b>';
+  return '<div class="premium-fx fx-'+effect+'" aria-hidden="true">'+particles+'</div>';
+}
+export function lookClasses(look) {
+  return look?' premium-look'+(look.neon?' look-neon':''):'';
+}
+
+const money=(cents,currency='usd')=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:currency.toUpperCase(),minimumFractionDigits:cents%100?2:0}).format(cents/100);
+const dateText=time=>new Date(time).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});
+const checkoutErrors={payments_not_configured:'Оплата ещё не подключена. Загляни чуть позже.',already_subscribed:'У тебя уже есть активная подписка.',
+  checkout_failed:'Платёжная система не ответила. Попробуй ещё раз.',no_subscription:'Подписка не найдена.',portal_failed:'Не удалось открыть управление подпиской.'};
+
+export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
+  const features=[
+    ['gem','Значок Premium','Красивый кристалл возле ника — в профиле, в поиске и в таблице лидеров.'],
+    ['palette','Цвета профиля','Градиент из двух цветов, как в Nitro: готовые палитры или свои.'],
+    ['sparkles','Эффекты профиля','Искры, снег, сердечки, звёзды, северное сияние и сакура плюс неоновая обводка — в профиле и в таблице лидеров.'],
+    ['person','Рамки аватарки','17 рамок: цветочки, алмазики, корона, кошачьи ушки, нимб, рожки, молнии, орбита и другие — видно и в таблице лидеров.'],
+    ['activity','Стиль имени','Градиент, свечение или переливающаяся радуга — и в таблице лидеров тоже.'],
+    ['settings','Эксклюзивные темы','Темы плеера «Нитро», «Голограмма» и «Чистое золото».'],
+    ['palette','Перекрась весь Seele','Свои цвета для фона, панелей, дока, текста и кнопок — 10 готовых палитр или свои.'],
+    ['music','Цвет плеера','Покрась сам плеер в любой цвет или градиент, добавь свечение.']
+  ];
+  const gem='<span class="premium-badge big" aria-hidden="true"></span>';
+  let waiting=0;
+
+  async function premiumPage(options={}) {
+    page.innerHTML='<p class="page-status" id="premium-load" role="status">Загружаем Premium…</p>';
+    let state,profile;
+    try {[state,profile]=await Promise.all([session.premium(),session.getProfile()]);}
+    catch {const load=page.querySelector('#premium-load');if(load)load.textContent='Не удалось загрузить Premium. Открой страницу ещё раз.';return;}
+    if(!page.querySelector('#premium-load'))return;
+    const {month,year}=state.prices;
+    const monthly=money(Math.round(year.amount/12),year.currency);
+    const preview={...profile,premium:true,style:activeLook(profile)||defaultStyle};
+    const active=state.active;
+    const status=active?
+      '<div class="premium-status">'+icon('heart')+'<div><b>Premium активен</b><span>'+
+        (state.source==='admin'?'Подарок до '+dateText(state.until):(state.renews?'Продлится ':'Действует до ')+dateText(state.until))+'</span></div>'+
+        (state.manageable?'<button class="outline-button" type="button" id="premium-manage">Управлять подпиской</button>':'')+
+        '<button class="primary-button" type="button" id="premium-customize">'+icon('sparkles')+'Настроить профиль</button></div>':'';
+    const plan=(key,title,price,period,extra)=>'<article class="premium-plan'+(key==='year'?' best':'')+'">'+
+      (key==='year'?'<span class="premium-saving">на '+year.saving+'% выгоднее</span>':'')+
+      '<h3>'+title+'</h3><p class="premium-price"><b>'+price+'</b><span>'+period+'</span></p>'+extra+
+      '<button class="'+(key==='year'?'primary-button':'outline-button')+' premium-buy" type="button" data-plan="'+key+'"'+(state.ready&&!(active&&state.renews)?'':' disabled')+'>'+
+      (active&&state.renews?'Уже оформлено':active?'Продлить':'Оформить')+'</button></article>';
+    page.innerHTML='<section class="premium-hero"'+colorVars(preview.style)+'>'+effectLayer('sparkles')+
+      '<div class="premium-hero-text">'+gem+'<h1>Seele Premium</h1><p>Сделай профиль заметным: цвета и эффекты как в Nitro, значок возле ника и эксклюзивные темы плеера.</p></div>'+
+      '<div class="premium-hero-card">'+miniCard(preview)+'</div></section>'+status+
+      '<section class="premium-plans" aria-label="Тарифы">'+
+      plan('month','Месяц',money(month.amount,month.currency),'в месяц','<p class="premium-note">Отмена в любой момент</p>')+
+      plan('year','Год',money(year.amount,year.currency),'в год','<p class="premium-note">Всего '+monthly+' в месяц</p>')+'</section>'+
+      (state.ready?'':'<p class="premium-wait">Оплата скоро появится — подписку пока может выдать только владелец сайта.</p>')+
+      '<a class="premium-russia" href="https://t.me/Ongaku_Manager" target="_blank" rel="noopener noreferrer">'+
+        '<span class="premium-russia-flag" aria-hidden="true"></span><span><b>Ты из России?</b> Stripe не принимает карты российских банков. '+
+        'Напиши нашему менеджеру в Telegram — <u>@Ongaku_Manager</u>, и он поможет купить подписку.</span>'+icon('chevron-right')+'</a>'+
+      '<p class="premium-message listener-status" role="status"></p>'+
+      '<section class="premium-features"><h2>Что входит</h2><div class="premium-feature-grid">'+features.map(([glyph,title,text])=>
+        '<article>'+icon(glyph)+'<h3>'+title+'</h3><p>'+text+'</p></article>').join('')+'</div></section>'+
+      '<p class="premium-fine">Premium меняет только внешний вид — музыка, поиск и всё остальное остаются бесплатными. '+
+      'Оплата проходит через Stripe, подписка включается автоматически сразу после оплаты. Из России — через менеджера в Telegram @Ongaku_Manager.</p>';
+    fillMini(page.querySelector('.premium-hero-card'),preview);
+    const message=page.querySelector('.premium-message');
+    page.querySelectorAll('.premium-buy').forEach(button=>button.addEventListener('click',async()=>{
+      button.disabled=true;message.textContent='Открываем оплату…';message.classList.remove('error');
+      try {
+        const {url}=await session.checkout(button.dataset.plan);
+        if(!/^https:\/\/checkout\.stripe\.com\//.test(url))throw new Error('checkout_failed');
+        location.assign(url);
+      } catch(error) {
+        message.textContent=checkoutErrors[error.message]||'Не удалось открыть оплату. Попробуй ещё раз.';message.classList.add('error');button.disabled=false;
+      }
+    }));
+    page.querySelector('#premium-manage')?.addEventListener('click',async event=>{
+      event.currentTarget.disabled=true;
+      try {
+        const {url}=await session.portal();
+        if(!/^https:\/\/billing\.stripe\.com\//.test(url))throw new Error('portal_failed');
+        location.assign(url);
+      } catch(error) {message.textContent=checkoutErrors[error.message]||checkoutErrors.portal_failed;message.classList.add('error');event.target.disabled=false;}
+    });
+    page.querySelector('#premium-customize')?.addEventListener('click',()=>{go('profile');setTimeout(()=>document.querySelector('#person-edit')?.click(),400);});
+    // Back from Stripe: the payment confirmation can take a few seconds to arrive.
+    if(options.returned && !active) {
+      const round=++waiting;
+      message.textContent='Ждём подтверждение оплаты…';
+      for(let attempt=0;attempt<15 && round===waiting;attempt++) {
+        await new Promise(done=>setTimeout(done,2000));
+        if(round!==waiting || !page.querySelector('.premium-plans'))return;
+        const next=await session.premium().catch(()=>null);
+        if(next?.active){waiting++;toast?.('Premium включён! Настрой свой профиль ✦');premiumPage();return;}
+      }
+      if(round===waiting && page.querySelector('.premium-plans'))message.textContent='Оплата ещё обрабатывается. Обнови страницу через минуту.';
+    }
+  }
+
+  // Small profile card used for previews.
+  function miniCard(person) {
+    const look=activeLook(person);
+    return '<div class="premium-mini'+lookClasses(look)+'"'+colorVars(look)+'>'+effectLayer(look?.effect)+
+      '<div class="premium-mini-banner"></div>'+avatarFrame(look)+
+      '<span class="premium-mini-row"><b class="premium-mini-name'+(look&&look.name!=='plain'?' premium-name name-'+look.name:'')+'">'+escape(person.nickname||'Ты')+'</b>'+badge(person)+'</span>'+
+      (person.handle?'<small>@'+escape(person.handle)+'</small>':'')+'</div>';
+  }
+  function fillMini(holder,person) {
+    const spot=holder?.querySelector('.premium-mini .listener-avatar');
+    if(!spot)return;
+    const path=person.avatar;
+    if(path && (/^\/api\/profile\/avatar\/[0-9a-f-]{36}$/.test(path) || path.startsWith('data:image/jpeg;base64,'))) {
+      const image=new Image();image.alt='';image.src=path;spot.replaceChildren(image);
+    } else spot.innerHTML=icon('person');
+  }
+
+  // Premium block in the profile editor. Returns a getter for the chosen look (undefined = unchanged).
+  function editorSection(profile) {
+    if(!profile.premium) {
+      return '<section class="premium-editor locked">'+gem+'<div><b>Цвета, эффекты и рамка профиля</b><span>Доступно с Seele Premium — от $3 в месяц.</span></div>'+
+        '<button type="button" class="primary-button" id="premium-open">Открыть Premium</button></section>';
+    }
+    const look=cleanLook(profile.style)||defaultStyle;
+    const chips=(group,names,current)=>'<div class="premium-chips" data-group="'+group+'">'+Object.entries(names).map(([key,label])=>
+      '<button type="button" class="chip'+(key===current?' active':'')+'" data-value="'+key+'" aria-pressed="'+(key===current)+'">'+label+'</button>').join('')+'</div>';
+    return '<section class="premium-editor"><h3>'+gem+'Premium-оформление</h3>'+
+      '<div class="premium-editor-preview"></div>'+
+      '<span class="premium-label">Цвета профиля</span><div class="premium-swatches">'+colorPresets.map(([label,[a,b]])=>
+        '<button type="button" class="premium-swatch" data-colors="'+a+','+b+'" title="'+label+'" aria-label="'+label+'" style="--a:'+a+';--b:'+b+'"></button>').join('')+
+      '<label class="premium-color" title="Основной цвет"><input type="color" id="premium-c1" value="'+look.colors[0]+'" aria-label="Основной цвет"></label>'+
+      '<label class="premium-color" title="Акцент"><input type="color" id="premium-c2" value="'+look.colors[1]+'" aria-label="Цвет акцента"></label></div>'+
+      '<span class="premium-label">Эффект профиля</span>'+chips('effect',effectNames,look.effect)+
+      '<button type="button" class="premium-neon-switch" id="premium-neon" role="switch" aria-checked="'+look.neon+'"><span class="neon-sample">Неоновая обводка</span>'+
+      '<small>Переливающаяся светящаяся рамка вокруг профиля — работает вместе с любым эффектом</small><span class="toggle'+(look.neon?' on':'')+'" aria-hidden="true"></span></button>'+
+      '<span class="premium-label">Рамка аватарки</span>'+chips('ring',ringNames,look.ring)+
+      '<span class="premium-label">Цвет рамки</span><div class="premium-swatches ring-swatches">'+
+      '<button type="button" class="ring-default'+(look.ringColors?'':' active')+'" data-ring-colors="">Стандартный</button>'+
+      '<button type="button" class="ring-default ring-profile" data-ring-colors="profile">Цвета профиля</button>'+
+      colorPresets.map(([label,[a,b]])=>'<button type="button" class="premium-swatch'+(look.ringColors&&look.ringColors[0]===a&&look.ringColors[1]===b?' active':'')+
+        '" data-ring-colors="'+a+','+b+'" title="'+label+'" aria-label="Рамка: '+label+'" style="--a:'+a+';--b:'+b+'"></button>').join('')+
+      '<label class="premium-color" title="Цвет рамки 1"><input type="color" id="ring-c1" value="'+(look.ringColors?.[0]||look.colors[0])+'" aria-label="Цвет рамки 1"></label>'+
+      '<label class="premium-color" title="Цвет рамки 2"><input type="color" id="ring-c2" value="'+(look.ringColors?.[1]||look.colors[1])+'" aria-label="Цвет рамки 2"></label></div>'+
+      '<span class="premium-label">Стиль имени</span>'+chips('name',nameStyles,look.name)+
+      '<button type="button" class="text-button" id="premium-reset">Сбросить оформление</button></section>';
+  }
+  function bindEditor(form,profile,live) {
+    form.querySelector('#premium-open')?.addEventListener('click',()=>{form.closest('dialog')?.close();go('premium');});
+    if(!profile.premium)return ()=>undefined;
+    let look=cleanLook(profile.style)||{...defaultStyle};
+    let touched=false;
+    const preview=form.querySelector('.premium-editor-preview');
+    const draw=()=>{
+      const person={...profile,...live(),premium:true,style:look};
+      preview.innerHTML=miniCard(person);
+      fillMini(preview,person);
+    };
+    const set=next=>{look={...look,...next};touched=true;draw();};
+    form.querySelectorAll('.premium-chips').forEach(group=>group.addEventListener('click',event=>{
+      const chip=event.target.closest('[data-value]');
+      if(!chip)return;
+      group.querySelectorAll('.chip').forEach(other=>{other.classList.toggle('active',other===chip);other.setAttribute('aria-pressed',String(other===chip));});
+      set({[group.dataset.group]:chip.dataset.value});
+    }));
+    const r1=form.querySelector('#ring-c1'),r2=form.querySelector('#ring-c2');
+    const ringButtons=[...form.querySelectorAll('[data-ring-colors]')];
+    const markRing=chosen=>ringButtons.forEach(button=>button.classList.toggle('active',button===chosen));
+    ringButtons.forEach(button=>button.addEventListener('click',()=>{
+      const value=button.dataset.ringColors;
+      const colors=value==='profile'?[...look.colors]:value?value.split(','):null;
+      if(colors){r1.value=colors[0];r2.value=colors[1];}
+      markRing(button);set({ringColors:colors});
+    }));
+    for(const input of [r1,r2])input.addEventListener('input',()=>{markRing(null);set({ringColors:[r1.value,r2.value]});});
+    const c1=form.querySelector('#premium-c1'),c2=form.querySelector('#premium-c2');
+    form.querySelectorAll('.premium-swatch[data-colors]').forEach(swatch=>swatch.addEventListener('click',()=>{
+      const colors=swatch.dataset.colors.split(',');
+      c1.value=colors[0];c2.value=colors[1];set({colors});
+    }));
+    for(const input of [c1,c2])input.addEventListener('input',()=>set({colors:[c1.value,c2.value]}));
+    const neon=form.querySelector('#premium-neon');
+    const showNeon=()=>{neon.setAttribute('aria-checked',String(look.neon));neon.querySelector('.toggle').classList.toggle('on',look.neon);};
+    neon.addEventListener('click',()=>{set({neon:!look.neon});showNeon();});
+    form.querySelector('#premium-reset').addEventListener('click',()=>{
+      look={colors:[...defaultStyle.colors],effect:'none',ring:'none',name:'plain',neon:false,ringColors:null};
+      markRing(ringButtons[0]);
+      showNeon();
+      c1.value=look.colors[0];c2.value=look.colors[1];
+      form.querySelectorAll('.premium-chips').forEach(group=>group.querySelectorAll('.chip').forEach(chip=>{
+        const on=chip.dataset.value===look[group.dataset.group];chip.classList.toggle('active',on);chip.setAttribute('aria-pressed',String(on));
+      }));
+      touched=true;draw();
+    });
+    form.addEventListener('input',event=>{if(!event.target.closest('.premium-editor'))draw();});
+    draw();
+    return ()=>touched?look:undefined;
+  }
+
+  // Owner tools on someone's profile.
+  function adminBlock(person) {
+    return '<section class="listener-card premium-admin"><h2>'+gem+'Premium · управление</h2><p>'+
+      (person.premium?'У пользователя есть Premium'+(person.premiumUntil?' до '+dateText(person.premiumUntil):'.'):'У пользователя нет Premium.')+'</p>'+
+      '<form class="premium-owner-form premium-admin-form">'+termFields()+'<button class="primary-button" type="submit">Выдать</button></form>'+
+      (person.premium?'<div class="listener-private-actions"><button class="outline-button" type="button" data-grant="0">Забрать Premium</button></div>':'')+
+      '<p class="listener-status" role="status"></p></section>';
+  }
+  function bindAdmin(key,reload) {
+    const block=page.querySelector('.premium-admin');
+    if(!block)return;
+    const out=block.querySelector('.listener-status'), form=block.querySelector('form');
+    bindTerm(form);
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      const term=readTerm(form);
+      if(term.error){out.textContent=term.error;out.classList.add('error');return;}
+      const button=form.querySelector('[type="submit"]');
+      button.disabled=true;out.textContent='Выдаём…';out.classList.remove('error');
+      try {
+        const result=await session.grantPremium(key,term.days);
+        toast?.(term.forever?'Premium выдан'+' навсегда.':'Premium выдан до'+' '+dateText(result.until));
+        reload();
+      } catch {out.textContent='Не получилось. Попробуй ещё раз.';out.classList.add('error');button.disabled=false;}
+    });
+    block.addEventListener('click',async event=>{
+      const button=event.target.closest('[data-grant="0"]');
+      if(!button || !confirmRemove(block))return;
+      button.disabled=true;out.textContent='Сохраняем…';out.classList.remove('error');
+      try {
+        await session.grantPremium(key,0);
+        toast?.('Premium забран');
+        reload();
+      } catch {out.textContent='Не получилось. Попробуй ещё раз.';out.classList.add('error');button.disabled=false;}
+    });
+  }
+  // Поле срока: число + дни/недели/месяцы/годы или «Навсегда» (общее для профиля и панели владельца).
+  function termFields() {
+    return '<input class="field grant-amount" type="number" min="1" max="3650" step="1" value="30" aria-label="Срок" required>'+
+      '<select class="field grant-unit" aria-label="Единица срока"><option value="1" selected>дней</option><option value="7">недель</option>'+
+      '<option value="30">месяцев</option><option value="365">лет</option><option value="forever">Навсегда</option></select>';
+  }
+  function bindTerm(form) {
+    const amount=form.querySelector('.grant-amount'), unit=form.querySelector('.grant-unit');
+    const sync=()=>{const forever=unit.value==='forever';amount.hidden=forever;amount.required=!forever;};
+    unit.addEventListener('change',sync);
+    return sync;
+  }
+  function readTerm(form) {
+    const unit=form.querySelector('.grant-unit').value, amount=Number(form.querySelector('.grant-amount').value);
+    if(unit==='forever')return {days:3650,forever:true};
+    if(!Number.isInteger(amount) || amount<1)return {error:'Впиши срок целым числом, например 2.'};
+    const days=amount*Number(unit);
+    if(days>3650)return {error:'Максимум — 10 лет. Для бессрочного выбери «Навсегда».'};
+    return {days,forever:false};
+  }
+  // Two-step remove without a browser dialog.
+  function confirmRemove(block) {
+    const button=block.querySelector('[data-grant="0"]');
+    if(button.dataset.sure)return true;
+    button.dataset.sure='1';button.textContent='Точно забрать?';
+    setTimeout(()=>{if(button.isConnected){delete button.dataset.sure;button.textContent='Забрать Premium';}},4000);
+    return false;
+  }
+  // Owner panel in my profile: give Premium by @nickname and see who has it.
+  const grantErrors={not_found:'Такого пользователя нет. Проверь @никнейм.',invalid_days:'Выбери срок.',forbidden:'Выдавать Premium может только владелец.'};
+  function ownerPanel() {
+    return '<section class="listener-card premium-owner"><h2>'+gem+'Панель владельца</h2><h3>Выдать Premium</h3>'+
+      '<form class="premium-owner-form"><input class="field" id="grant-person" placeholder="@никнейм" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="40" aria-label="Никнейм" required>'+
+      termFields()+
+      '<button class="primary-button" type="submit">Выдать</button></form><p class="listener-status" role="status"></p>'+
+      '<h3>Выдать часы прослушивания</h3><form class="premium-owner-form hours-form"><input class="field" id="hours-person" placeholder="@никнейм" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="40" aria-label="Никнейм" required>'+
+      '<input class="field hours-input" id="hours-amount" type="number" step="0.5" min="-100000" max="100000" value="10" aria-label="Часы" required><span class="hours-unit">ч</span>'+
+      '<button class="primary-button" type="submit">Выдать</button></form><p class="listener-status hours-status" role="status">Можно и себе. Минус перед числом — забрать часы.</p>'+
+      '<h3>У кого есть Premium</h3><div class="premium-owner-list" role="status">Загружаем…</div></section>';
+  }
+  async function fillOwnerList(box) {
+    try {
+      const {people}=await session.premiumList();
+      if(!box.isConnected)return;
+      box.innerHTML=people.length?'<ul>'+people.map(person=>'<li><button type="button" class="text-button" data-open="'+escape(person.key)+'"><b>'+escape(person.nickname)+'</b>'+
+        (person.handle?' <small>@'+escape(person.handle)+'</small>':'')+(person.self?' <small>· Ты</small>':'')+'</button>'+
+        '<span>'+(person.source==='admin'?(person.until-Date.now()>5*365*86400000?'Подарок навсегда':'Подарок до '+dateText(person.until)):
+          (person.plan==='year'?'Год':'Месяц')+(person.renews?' · продлится ':' · до ')+dateText(person.until))+'</span>'+
+        '<button type="button" class="text-button" data-remove="'+escape(person.key)+'">Забрать</button></li>').join('')+'</ul>':'Пока ни у кого нет Premium.';
+    } catch {if(box.isConnected)box.textContent='Не удалось загрузить список.';}
+  }
+  function bindOwnerPanel(reload) {
+    const panel=page.querySelector('.premium-owner');
+    if(!panel)return;
+    const hoursForm=panel.querySelector('.hours-form'), hoursOut=panel.querySelector('.hours-status');
+    hoursForm.addEventListener('submit',async event=>{
+      event.preventDefault();
+      const person=hoursForm.querySelector('#hours-person').value.trim().replace(/^@/,'').toLowerCase();
+      const hours=Number(hoursForm.querySelector('#hours-amount').value);
+      if(!person || !hours){hoursOut.textContent='Впиши @никнейм и количество часов.';hoursOut.classList.add('error');return;}
+      const button=hoursForm.querySelector('[type="submit"]');
+      button.disabled=true;hoursOut.textContent='Выдаём…';hoursOut.classList.remove('error');
+      try {
+        const result=await session.grantListening(person,hours);
+        toast?.(result.nickname+': '+(hours>0?'+':'')+hours+' ч · теперь '+Math.floor(result.listeningMs/3600000)+' ч прослушивания');
+        reload();
+      } catch(error) {hoursOut.textContent=({...grantErrors,invalid_hours:'Впиши число часов, например 10.'})[error.message]||'Не получилось. Попробуй ещё раз.';hoursOut.classList.add('error');}
+      finally {button.disabled=false;}
+    });
+    const form=panel.querySelector('form'), out=panel.querySelector('.listener-status'), list=panel.querySelector('.premium-owner-list');
+    fillOwnerList(list);
+    const syncAmount=bindTerm(form);
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      const person=form.querySelector('#grant-person').value.trim().replace(/^@/,'').toLowerCase();
+      if(!person)return;
+      const term=readTerm(form);
+      if(term.error){out.textContent=term.error;out.classList.add('error');return;}
+      const {days,forever}=term;
+      const button=form.querySelector('[type="submit"]');
+      button.disabled=true;out.textContent='Выдаём…';out.classList.remove('error');
+      try {
+        const result=await session.grantPremium(person,days);
+        toast?.('Готово: '+result.nickname+(forever?' получил Premium'+' навсегда.':' получил Premium до'+' '+dateText(result.until||Date.now()+days*86400000)));
+        out.textContent='';form.reset();syncAmount();
+        reload();
+      } catch(error) {out.textContent=grantErrors[error.message]||'Не получилось. Попробуй ещё раз.';out.classList.add('error');}
+      finally {button.disabled=false;}
+    });
+    list.addEventListener('click',async event=>{
+      const open=event.target.closest('[data-open]');
+      if(open){go('user',open.dataset.open);return;}
+      const remove=event.target.closest('[data-remove]');
+      if(!remove)return;
+      if(!remove.dataset.sure){remove.dataset.sure='1';remove.textContent='Точно?';setTimeout(()=>{if(remove.isConnected){delete remove.dataset.sure;remove.textContent='Забрать';}},4000);return;}
+      remove.disabled=true;
+      try {await session.grantPremium(remove.dataset.remove,0);toast?.('Premium забран');reload();}
+      catch {remove.disabled=false;toast?.('Не получилось забрать Premium');}
+    });
+  }
+  return {premiumPage,editorSection,bindEditor,adminBlock,bindAdmin,miniCard,ownerPanel,bindOwnerPanel};
+}

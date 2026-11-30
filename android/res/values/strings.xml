@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Ongaku</string>
+    <string name="playback_channel">Ongaku playback</string>
+    <string name="playback_preparing">Preparing playback</string>
+    <string name="previous_track">Previous</string>
+    <string name="play_track">Play</string>
+    <string name="pause_track">Pause</string>
+    <string name="next_track">Next</string>
+    <string name="like_track">Like</string>
+    <string name="unlike_track">Remove like</string>
+    <string name="dislike_track">Dislike and skip</string>
+</resources>

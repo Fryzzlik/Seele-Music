@@ -1,0 +1,90 @@
+const accessAssets=new Set([
+  '/access.css','/access-ui.js','/assets/favicon.svg','/assets/icon-180.png','/assets/icon-192.png','/assets/icon-512.png',
+  '/manifest.webmanifest','/pwa.js','/service-worker.js','/offline.html','/language.js','/language.css'
+]);
+const readMethods=new Set(['GET','HEAD']);
+
+function serveVolnaAsset(request,name,account) {
+  let language=selectedLanguage(request);
+  // /_/<language>/file — normally a free static asset; this is the fallback (local preview, missing [assets]).
+  const prefixed=/^\/_\/(ru|en|de)(\/.+)$/.exec(name);
+  if(prefixed) {
+    language=prefixed[1];
+    name=prefixed[2];
+  }
+  const variant=localized[language];
+  const entry=variant && Object.hasOwn(variant,name)?variant[name]:Object.hasOwn(bundled,name)?bundled[name]:null;
+  if(!entry)return new Response('Not found',{status:404,headers:accountHeaders});
+  const [type,content]=entry;
+  let body=request.method==='HEAD'?null:Uint8Array.from(atob(content),char=>char.charCodeAt(0));
+  if(body && name==='/index.html' && !prefixed) {
+    let html=new TextDecoder().decode(body);
+    if(account && !account.admin)html=html.replace('<meta charset="utf-8">','<meta charset="utf-8"><meta name="volna-profile" content="'+account.id+'">');
+    // Styles and scripts come from the free static copy in the page's language.
+    html=html.replace(/((?:href|src)=")\.\/([^"]+\.(?:css|js)(?:\?[^"]*)?")/g,'$1./_/'+language+'/$2');
+    body=new TextEncoder().encode(html);
+  }
+  return new Response(body,{headers:{...accountHeaders,'Content-Type':type,'Content-Language':language,
+    'Vary':'Cookie','Referrer-Policy':'strict-origin-when-cross-origin'}});
+}
+export default {
+  async fetch(request,env) {
+    const url=new URL(request.url), path=url.pathname;
+    const language=selectedLanguage(request);
+    const translate=phrase=>translations[language]?.[phrase]??phrase;
+    try {
+      if(path==='/api/access/login')return accessReply({error:'codes_disabled'},410);
+      if(path==='/api/auth/config')return authConfig(env);
+      if(path==='/api/auth/register')return await registerWithPassword(request,url,env);
+      if(path==='/api/auth/login')return await loginWithPassword(request,url,env);
+      if(path==='/api/auth/google')return await loginWithGoogle(request,url,env);
+      if(path==='/api/auth/pair/redeem')return await redeemAppPair(request,url,env);
+      if(readMethods.has(request.method) && (path==='/privacy' || path==='/terms'))return legalPage(path.slice(1),language);
+      if(path==='/api/premium/webhook')return await premiumWebhook(request,env);
+      if(path==='/api/access/logout')return await endSession(request,url,env);
+      if(path==='/api/admin/owner-code')return await manageOwnerCode(request,url,env);
+      if(path==='/api/admin/members')return await manageMembers(request,url,env);
+      if(readMethods.has(request.method) && accessAssets.has(path))return serveVolnaAsset(request,path);
+      const account=await accessAccount(request,env);
+      if(path==='/api/auth/pair/claim')return await claimAppPair(request,url,env,account);
+      if(path==='/api/auth/music-onboarded')return await finishMusicOnboarding(request,url,env,account);
+      if(path==='/api/account/likes')return await accountLikes(request,url,env?.DB,account);
+      if(path.startsWith('/api/')) {
+        if(!account)return accessReply({error:'sign_in_required'},401);
+        if(path==='/api/devices/socket')return await deviceSocket(request,url,env,account);
+        if(path==='/api/premium')return await premiumStatus(request,env,account);
+        if(path==='/api/premium/checkout')return await premiumCheckout(request,url,env,account);
+        if(path==='/api/premium/portal')return await premiumPortal(request,url,env,account);
+        if(path==='/api/premium/grant')return await premiumGrant(request,url,env,account);
+        if(path==='/api/premium/list')return await premiumList(request,env,account);
+        if(path==='/api/listening/grant')return await listeningGrant(request,url,env,account);
+        if(path==='/api/profile')return await listenerProfile(request,url,env.DB,account,env.VOLNA_OWNER_ID);
+        if(path==='/api/listening')return await recordListening(request,url,env.DB,account);
+        if(path==='/api/leaderboard')return await listenerRanking(request,url,env.DB,account,env.VOLNA_OWNER_ID);
+        if(path.startsWith('/api/profile/avatar/'))return await listenerAvatar(request,url,env.DB,env.VOLNA_OWNER_ID);
+        if(path.startsWith('/api/profile/banner/'))return await listenerBanner(request,url,env.DB,env.VOLNA_OWNER_ID);
+        if(path==='/api/people')return await searchPeople(request,url,env.DB,env.VOLNA_OWNER_ID);
+        if(path.startsWith('/api/people/'))return await personProfile(request,url,env.DB,account,env.VOLNA_OWNER_ID);
+        if(!readMethods.has(request.method))return accessReply({error:'method_not_allowed'},405);
+        if(path==='/api/lyrics/ai')return await aiLyrics(request,url,env);
+        const response=await api(request,url);
+        const headers=new Headers(response.headers);
+        headers.set('Cache-Control',accountHeaders['Cache-Control']);
+        return new Response(response.body,{status:response.status,headers});
+      }
+      if(!readMethods.has(request.method))return new Response('Method not allowed',{status:405,headers:accountHeaders});
+      if(path==='/login')return account && !url.searchParams.has('app_pair')?accessRedirect('/'):loginPage(language,!!account);
+      if(!account)return accessRedirect('/login');
+      if(path==='/connect')return musicSignInPage(language,!account.onboarded);
+      if(!account.onboarded && (path==='/' || path==='/index.html'))return accessRedirect('/connect');
+      if(path==='/admin/music')return account.admin?accessRedirect('/connect'):new Response(translate('Доступ разрешён только владельцу.'),{status:403,headers:accountHeaders});
+      if(path==='/admin') {
+        return account.admin?adminPage(language,Boolean(ownerAccount(request,env))):new Response(translate('Доступ разрешён только владельцу.'),{status:403,headers:accountHeaders});
+      }
+      return serveVolnaAsset(request,path==='/'?'/index.html':path,account);
+    } catch {
+      if(path.startsWith('/api/'))return accessReply({error:'storage_unavailable'},503);
+      return new Response(translate('Сайт временно недоступен. Попробуй ещё раз.'),{status:503,headers:accountHeaders});
+    }
+  }
+};

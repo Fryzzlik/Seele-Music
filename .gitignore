@@ -1,0 +1,17 @@
+/dist/server/
+/generate-catalog.mjs
+/node_modules/
+
+/OWNER-CODE.txt
+/dist/public/
+
+# Локальные служебные файлы и секреты — не выкладываем
+/.wrangler/
+.env
+.env.*
+.dev.vars
+*.p12
+*.jks
+*.keystore
+*.apk
+

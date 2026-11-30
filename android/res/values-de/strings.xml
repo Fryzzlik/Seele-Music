@@ -1,0 +1,11 @@
+<resources>
+    <string name="playback_channel">Ongaku-Wiedergabe</string>
+    <string name="playback_preparing">Wiedergabe wird vorbereitet</string>
+    <string name="previous_track">Zurück</string>
+    <string name="play_track">Abspielen</string>
+    <string name="pause_track">Pause</string>
+    <string name="next_track">Weiter</string>
+    <string name="like_track">Gefällt mir</string>
+    <string name="unlike_track">Gefällt mir entfernen</string>
+    <string name="dislike_track">Gefällt mir nicht, überspringen</string>
+</resources>

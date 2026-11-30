@@ -1,0 +1,192 @@
+import {trackKey} from './music.js?v=11';
+import {browserProfile} from './ui.js?v=33';
+
+const endpoint='./api/account/likes';
+const root='volna.fm.likes-sync.v1.'+(browserProfile?browserProfile+'.':'');
+const marker=root+'current';
+const batchSize=55;
+const queuePrefix=owner=>root+'pending.'+encodeURIComponent(owner||'guest')+'.';
+const importMarker=owner=>root+'imported.'+encodeURIComponent(owner);
+
+function read(key) {
+  try {return localStorage.getItem(key)||'';} catch {return '';}
+}
+function write(key,value) {
+  try {localStorage.setItem(key,value);} catch {}
+}
+function remove(key) {
+  try {localStorage.removeItem(key);} catch {}
+}
+function allKeys(prefix) {
+  try {return Object.keys(localStorage).filter(key=>key.startsWith(prefix));} catch {return [];}
+}
+function trackMap(likes) {
+  return new Map(likes.filter(track=>track?.id&&track?.title).map(track=>[trackKey(track),track]));
+}
+async function cloud(body) {
+  const options={credentials:'same-origin',cache:'no-store',redirect:'manual',signal:AbortSignal.timeout(12000)};
+  if(body)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const response=await fetch(endpoint,options);
+  if(!response.ok) {
+    const error=new Error('Cloud sync '+response.status);
+    error.status=response.type==='opaqueredirect'?401:response.status;
+    throw error;
+  }
+  return response.json();
+}
+
+export function createLikesSync({getLikes,replaceLikes,onState}) {
+  let owner=read(marker);
+  let profile=null;
+  let baseline=trackMap(getLikes());
+  let inFlight=false, again=false, timer, retryIn=2000, lastOrder=Date.now();
+  const memory=new Map();
+
+  function pending(account=owner) {
+    const prefix=queuePrefix(account);
+    const entries=new Map();
+    for(const key of allKeys(prefix)) {
+      try {
+        const item=JSON.parse(read(key));
+        if(item?.id&&item.key&&Number.isFinite(item.order))entries.set(key,item);
+      } catch {}
+    }
+    for(const [key,entry] of memory)if(key.startsWith(prefix))entries.set(key,entry);
+    return [...entries.entries()].sort((a,b)=>a[1].order-b[1].order || a[0].localeCompare(b[0]));
+  }
+  function enqueue(item,account=owner) {
+    const key=queuePrefix(account)+item.id;
+    memory.set(key,item);
+    write(key,JSON.stringify(item));
+  }
+  function acknowledge(key) {
+    memory.delete(key);
+    remove(key);
+  }
+  function operation(key,track) {
+    lastOrder=Math.max(Date.now(),lastOrder+1);
+    enqueue({id:crypto.randomUUID(),key,track,order:lastOrder});
+  }
+  function observe() {
+    const current=trackMap(getLikes());
+    const removals=[...baseline.keys()].filter(key=>!current.has(key));
+    const additions=[...current].filter(([key])=>!baseline.has(key)).reverse();
+    baseline=current;
+    if(!removals.length&&!additions.length)return;
+    removals.forEach(key=>operation(key,null));
+    additions.forEach(([key,track])=>operation(key,track));
+    onState({status:'syncing',account:profile});
+    schedule(180);
+  }
+  function apply(rows) {
+    const local=trackMap(getLikes());
+    const next=trackMap(rows.map(track=>{
+      const previous=local.get(trackKey(track));
+      return previous?.playPlatform&&!track.playPlatform ? {...track,playPlatform:previous.playPlatform} : track;
+    }));
+    const newLikes=new Map();
+    for(const [,change] of pending()) {
+      next.delete(change.key);
+      newLikes.delete(change.key);
+      if(change.track)newLikes.set(change.key,change.track);
+    }
+    const following=[...[...newLikes.values()].reverse(),...next.values()];
+    const current=getLikes();
+    baseline=trackMap(following);
+    if (following.length!==current.length || following.some((track,i)=>JSON.stringify(track)!==JSON.stringify(current[i]))) {
+      replaceLikes(following);
+    }
+  }
+  function schedule(delay=0) {
+    clearTimeout(timer);
+    timer=setTimeout(sync,delay);
+  }
+  async function sync() {
+    if(inFlight){again=true;return;}
+    inFlight=true;
+    try {
+      if(!profile||pending().length)onState({status:'syncing',account:profile});
+      let snapshot=await cloud();
+      const account=snapshot.account;
+      if(!account?.id || !Array.isArray(snapshot.likes))throw new Error('Invalid account');
+      if((browserProfile && account.id!==browserProfile) || (!browserProfile && !account.admin)) {
+        location.reload();
+        return;
+      }
+      if(account.id!==owner) {
+        const previous=owner;
+        owner=account.id;
+        write(marker,owner);
+        if(!previous) {
+          for(const [key,item] of pending('')){
+            enqueue(item,owner);
+            acknowledge(key);
+          }
+        } else {
+          // An existing browser cache belongs to the previous signed-in account.
+          replaceLikes([]);
+          baseline=new Map();
+        }
+      }
+      profile=account;
+      const needsImport=!read(importMarker(owner));
+      const local=needsImport?[...getLikes()]:[];
+      if(needsImport) {
+        for(let i=0;i<local.length;i+=batchSize)await cloud({accountId:owner,seed:local.slice(i,i+batchSize),offset:i});
+        if(!local.length)await cloud({accountId:owner,seed:[]});
+        write(importMarker(owner),'1');
+      }
+      const queue=pending();
+      for(let i=0;i<queue.length;i+=batchSize) {
+        const batch=queue.slice(i,i+batchSize);
+        await cloud({accountId:owner,changes:batch.map(([,change])=>change)});
+        batch.forEach(([key])=>acknowledge(key));
+      }
+      if(needsImport||queue.length)snapshot=await cloud();
+      if(snapshot.account?.id!==owner){again=true;return;}
+      apply(snapshot.likes);
+      const remaining=pending().length;
+      onState({status:remaining?'syncing':'saved',account:profile});
+      retryIn=2000;
+      if(remaining)again=true;
+    } catch(error) {
+      if(error.status===401) {
+        profile=null;
+        onState({status:'signedOut',account:null});
+      } else if(error.status===409) {
+        again=true;
+      } else {
+        onState({status:'offline',account:profile});
+        if(navigator.onLine && (!profile||pending().length)) {
+          schedule(retryIn);
+          retryIn=Math.min(retryIn*2,30000);
+        }
+      }
+    } finally {
+      inFlight=false;
+      if(again){again=false;schedule(100);}
+    }
+  }
+  function start() {
+    schedule();
+    window.addEventListener('online',()=>schedule());
+    window.addEventListener('focus',()=>schedule());
+    window.addEventListener('storage',event=>{
+      if(event.newValue&&event.key?.startsWith(queuePrefix(owner)))schedule(200);
+    });
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule();});
+    // Свои лайки уходят на сервер сразу, а чужие изменения (с другого устройства) подтягиваются
+    // при возврате на вкладку и раз в 5 минут. Раньше опрос шёл каждые 25 с — ~144 запроса в час на вкладку.
+    setInterval(()=>{if(!document.hidden&&navigator.onLine)schedule();},300000);
+  }
+  // Save a new order of the whole list: re-sending every like, last one first, gives the first track the newest time.
+  function reorder() {
+    const list=getLikes();
+    baseline=trackMap(list);
+    [...list].reverse().forEach(track=>operation(trackKey(track),track));
+    onState({status:'syncing',account:profile});
+    schedule(180);
+  }
+  return {observe,start,reorder,refresh:()=>schedule()};
+}
+

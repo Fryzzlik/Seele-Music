@@ -1,0 +1,310 @@
+import {prepareAvatar,prepareBanner} from './listener.js?v=7';
+import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui.js?v=15';
+
+function durationText(milliseconds) {
+  const seconds=Math.floor(milliseconds/1000);
+  const hours=Math.floor(seconds/3600), minutes=Math.floor(seconds%3600/60);
+  return hours ? hours+' ч '+minutes+' мин' : minutes ? minutes+' мин '+seconds%60+' с' : seconds+' с';
+}
+const avatarPath=/^\/api\/profile\/avatar\/[0-9a-f-]{36}$/;
+
+export function createListenerViews({page,session,head,icon,escape,signOut,syncLikes,rows,go,toast}) {
+  function avatar(holder,path) {
+    if(!holder)return;
+    if(!path || !(avatarPath.test(path) || path.startsWith('data:image/jpeg;base64,'))) {
+      holder.innerHTML=icon('person');
+      return;
+    }
+    const image=new Image();
+    image.alt='';
+    image.onerror=()=>{if(holder.firstChild===image)holder.innerHTML=icon('person');};
+    holder.replaceChildren(image);
+    image.src=path;
+  }
+  function status(node,text,error=false) {
+    node.textContent=text;
+    node.classList.toggle('error',error);
+  }
+  const premiumViews=createPremiumViews({page,session,icon,escape,go,toast,head});
+  const navigate=(view,label)=>'<button type="button" class="outline-button" data-view="'+view+'">'+label+'</button>';
+  const refresh='<button type="button" class="outline-button" id="refresh-leaders">'+icon('repeat')+'Обновить</button>';
+  let leadersPeriod='week';
+  try {leadersPeriod=localStorage.getItem('seele-leaders-period')==='all'?'all':'week';} catch {}
+
+  const bannerPath=/^\/api\/profile\/banner\/[0-9a-f-]{36}$/;
+  function banner(holder,path) {
+    if(!holder)return;
+    const ok=path && (bannerPath.test(path) || path.startsWith('data:image/jpeg;base64,'));
+    holder.style.backgroundImage=ok?'url("'+path+'")':'';
+    holder.classList.toggle('empty',!ok);
+  }
+  // Shared layout for my profile and other people's profiles.
+  function profileShell(person,self) {
+    const look=activeLook(person);
+    return '<section class="person'+lookClasses(look)+'"'+colorVars(look)+'>'+effectLayer(look?.effect)+'<div class="person-banner" aria-hidden="true"></div>'+
+      '<div class="person-head">'+avatarFrame(look,'person-avatar listener-avatar')+
+      '<div class="person-names"><h1><span class="'+(look&&look.name!=='plain'?'premium-name name-'+look.name:'')+'">'+escape(person.nickname||'Без имени')+'</span>'+badge(person)+'</h1>'+
+      (person.handle?'<span class="person-handle">@'+escape(person.handle)+'</span>':'')+
+      (person.bio?'<p class="person-bio">'+escape(person.bio)+'</p>':'')+
+      '<small class="person-time">Слушает Seele · '+durationText(person.listeningMs||0)+'</small>'+
+      '<button type="button" class="person-rank'+(person.rank&&person.rank<=3?' top':'')+'" data-view="leaders">'+icon('activity')+
+      (person.rank?'<b>#'+person.rank+'</b><span>место из '+person.ranked+' в таблице лидеров</span>':'<span>'+(self?'Включи музыку, чтобы попасть в таблицу лидеров':'Пока нет в таблице лидеров')+'</span>')+
+      '</button></div>'+
+      (self?'<button type="button" class="outline-button person-edit" id="person-edit">'+icon('settings')+'Редактировать</button>':'')+'</div>'+
+      '<h2 class="person-section">Музыка в профиле</h2><div class="person-music"></div></section>';
+  }
+  function fillShell(person,self) {
+    avatar(page.querySelector('.person-avatar'),person.avatar);
+    banner(page.querySelector('.person-banner'),person.banner);
+    const music=page.querySelector('.person-music');
+    if(!music)return;
+    music.innerHTML=person.pinned?.length?rows(person.pinned,'page'):
+      '<p class="person-empty">'+(self?'Закрепи треки через ⋮ → «Закрепить в профиле», и они появятся здесь.':'Пока ничего не закреплено.')+'</p>';
+  }
+  const handleError={invalid_handle:'Никнейм: 3–24 символа, латиница, цифры, «_» и «.».',handle_taken:'Этот никнейм уже занят.',handle_required:'Придумай @никнейм — без него нельзя продолжить.',
+    invalid_nickname:'Введи имя длиной до 40 символов.',invalid_bio:'Описание — до 160 символов.',
+    invalid_avatar:'Не удалось обработать аватарку.',premium_required:'Оформление профиля доступно с Premium.',invalid_style:'Не удалось сохранить оформление.',invalid_banner:'Не удалось обработать баннер. Попробуй картинку поменьше.'};
+
+  async function profilePage() {
+    page.innerHTML='<p class="page-status" id="profile-load" role="status">Загружаем профиль…</p>';
+    let profile;
+    try {profile=await session.getProfile();}
+    catch {const load=page.querySelector('#profile-load');if(load)load.textContent='Не удалось загрузить профиль. Открой его ещё раз.';return;}
+    if(!page.querySelector('#profile-load'))return;
+    page.innerHTML=profileShell(profile,true)+
+      (profile.premium?'<button type="button" class="premium-strip on" data-view="premium"><span class="premium-badge" aria-hidden="true"></span><b>Premium активен</b><span>Цвета, эффекты и рамка — в «Редактировать»</span></button>':
+        '<button type="button" class="premium-strip" data-view="premium"><span class="premium-badge" aria-hidden="true"></span><b>Seele Premium</b><span>Эффекты профиля, цвета как в Nitro и значок возле ника — от $3/мес</span>'+icon('chevron-right')+'</button>')+
+      (profile.admin?premiumViews.ownerPanel():'')+
+      '<section class="listener-card leaders-mini"><div class="leaders-mini-head"><h2>Таблица лидеров</h2>'+
+      '<button type="button" class="text-button" data-view="leaders">Вся таблица</button></div><div class="leaders-mini-list" role="status">Загружаем…</div></section>'+
+      '<section class="listener-card people-card"><h2>Найти людей</h2><form class="people-form" role="search">'+
+      '<input class="field" id="people-query" type="search" placeholder="@никнейм или имя" autocomplete="off" maxlength="40" aria-label="Никнейм или имя">'+
+      '<button class="primary-button" type="submit">'+icon('search')+'Найти</button></form><div class="people-results" role="status"></div></section>'+
+      '<section class="listener-card listener-settings"><h2>Аккаунт</h2>'+
+      '<div class="listener-private-actions">'+
+      '<button class="outline-button" type="button" data-action="sheet-devices">Устройства</button>'+
+      '<button class="outline-button" type="button" id="profile-likes">Лайки и синхронизация</button>'+
+      '<a class="outline-button" href="/admin"'+(profile.admin?'':' hidden')+'>Админ-панель</a>'+
+      '<a class="outline-button" href="/connect">Музыкальные аккаунты</a>'+
+      '<button class="outline-button" type="button" id="profile-exit">Выйти</button></div></section>';
+    fillShell(profile,true);
+    page.querySelector('#profile-exit').addEventListener('click',event=>signOut(event.currentTarget));
+    page.querySelector('#profile-likes').addEventListener('click',syncLikes);
+    page.querySelector('#person-edit').addEventListener('click',()=>editProfile(profile));
+    bindPeopleSearch();
+    miniLeaders(profile);
+    premiumViews.bindOwnerPanel(()=>profilePage());
+    if(!profile.handle)editProfile(profile,true);
+  }
+
+  // Top 5 plus your own line, right in the profile.
+  async function miniLeaders(profile) {
+    const box=page.querySelector('.leaders-mini-list');
+    try {
+      const {leaders}=await session.leaderboard();
+      if(!box.isConnected)return;
+      if(!leaders.length){box.textContent='Пока пусто. Включи музыку, чтобы стать первым.';return;}
+      const top=leaders.slice(0,5);
+      const own=leaders.find(person=>person.self);
+      const list=own && !top.includes(own)?[...top,null,own]:top;
+      box.innerHTML='<ol class="leaders-mini-rows">'+list.map(person=>person?(row=>'<li data-person="'+escape(person.key||'')+'" class="'+(person.self?'self':'')+row.cls+'"'+row.vars+'>'+row.fx+'<span class="leaders-pos">'+person.position+'</span>'+
+        avatarFrame(activeLook(person))+'<b'+colorVars(activeLook(person))+'><span class="'+nameClass(person)+'">'+escape(person.nickname)+'</span>'+badge(person)+(person.self?' · Ты':'')+'</b><small>'+durationText(person.listeningMs)+'</small></li>')(rowLook(person))
+        :'<li class="gap" aria-hidden="true">…</li>').join('')+'</ol>'+
+        (!own&&profile.rank?'<p class="leaders-mini-own">Твоё место: #'+profile.rank+' из '+profile.ranked+'.</p>':'');
+      const holders=[...box.querySelectorAll('li:not(.gap) .listener-avatar')];
+      list.filter(Boolean).forEach((person,index)=>avatar(holders[index],person.avatar));
+      box.addEventListener('click',event=>{
+        const row=event.target.closest('[data-person]');
+        if(row?.dataset.person)go('user',row.dataset.person);
+      });
+    } catch {if(box.isConnected)box.textContent='Не удалось загрузить таблицу.';}
+  }
+
+  function bindPeopleSearch() {
+    const form=page.querySelector('.people-form');
+    const out=page.querySelector('.people-results');
+    let attempt=0;
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      const query=form.querySelector('input').value.trim();
+      if(!query){out.textContent='';return;}
+      const current=++attempt;
+      out.textContent='Ищем…';
+      try {
+        const {people}=await session.searchPeople(query);
+        if(current!==attempt)return;
+        out.innerHTML=people.length?'<div class="people-list">'+people.map(person=>'<button type="button" class="person-chip" data-person="'+escape(person.key)+'">'+
+          avatarFrame(activeLook(person))+'<span><b'+colorVars(activeLook(person))+'><span class="'+nameClass(person)+'">'+escape(person.nickname)+'</span>'+badge(person)+'</b>'+(person.handle?'<small>@'+escape(person.handle)+'</small>':'')+'</span></button>').join('')+'</div>'
+          :'Никого не нашли. Проверь имя или @никнейм.';
+        out.querySelectorAll('.listener-avatar').forEach((holder,index)=>avatar(holder,people[index].avatar));
+      } catch {if(current===attempt)out.textContent='Не получилось найти. Попробуй ещё раз.';}
+    });
+    out.addEventListener('click',event=>{
+      const target=event.target.closest('[data-person]');
+      if(target)go('user',target.dataset.person);
+    });
+  }
+
+  async function userPage(handle) {
+    page.innerHTML='<p class="page-status" id="user-load" role="status">Загружаем профиль…</p>';
+    try {
+      const person=await session.person(handle);
+      if(!page.querySelector('#user-load'))return;
+      const viewer=await session.getProfile().catch(()=>null);
+      if(!page.querySelector('#user-load'))return;
+      page.innerHTML='<button type="button" class="text-button person-back" data-view="profile">'+icon('chevron')+'Мой профиль</button>'+profileShell(person,person.self)+
+        (viewer?.admin && !person.self?premiumViews.adminBlock(person):'');
+      fillShell(person,person.self);
+      premiumViews.bindAdmin(handle,()=>userPage(handle));
+      page.querySelector('#person-edit')?.addEventListener('click',()=>go('profile'));
+    } catch(error) {
+      const load=page.querySelector('#user-load');
+      if(load)load.textContent=error.message==='not_found'?'Такого пользователя нет.':'Не удалось загрузить профиль.';
+    }
+  }
+
+  // Without a @nickname the profile dialog cannot be closed: the nickname is required for every account.
+  function editProfile(profile,first=false) {
+    const dialog=document.querySelector('#dialog');
+    const required=!profile.handle;
+    delete dialog.dataset.locked;
+    if(dialog.open)dialog.close();
+    if(required)dialog.dataset.locked='1';
+    dialog.innerHTML='<div class="dialog-top"><h2>'+(first||required?'Создай профиль':'Профиль')+'</h2>'+
+      (required?'':'<button class="icon-button soft" type="button" data-action="close-dialog" aria-label="Закрыть">'+icon('x')+'</button>')+'</div>'+
+      (required?'<p class="profile-required">Придумай @никнейм — по нему тебя найдут друзья. Без него продолжить нельзя.</p>':'')+
+      '<form class="profile-form"><div class="profile-images"><button type="button" class="person-banner edit" id="edit-banner" aria-label="Выбрать баннер"><span>Баннер</span></button>'+
+      '<button type="button" class="person-avatar listener-avatar edit" id="edit-avatar" aria-label="Выбрать аватарку"></button></div>'+
+      '<div class="profile-image-actions"><button type="button" class="text-button" id="drop-banner">Убрать баннер</button><button type="button" class="text-button" id="drop-avatar">Убрать аватарку</button></div>'+
+      '<input type="file" id="pick-avatar" accept="image/*" hidden><input type="file" id="pick-banner" accept="image/*" hidden>'+
+      '<label>Имя<input class="field" id="edit-name" maxlength="40" required autocomplete="nickname"></label>'+
+      '<label>Никнейм — по нему тебя найдут<span class="handle-field"><span>@</span><input class="field" id="edit-handle" maxlength="24" autocomplete="off" '+
+      'pattern="[A-Za-z0-9_][A-Za-z0-9_.]{2,23}" placeholder="nickname" spellcheck="false" autocapitalize="none"></span></label>'+
+      '<label>О себе<textarea class="field" id="edit-bio" maxlength="160" rows="2" placeholder="Что слушаешь?"></textarea></label>'+
+      (required?'':premiumViews.editorSection(profile))+
+      '<p class="listener-status" role="status"></p><div class="form-actions">'+(required?'':'<button type="button" class="outline-button" data-action="close-dialog">Отмена</button>')+
+      '<button class="primary-button" type="submit">Сохранить</button></div></form>';
+    const form=dialog.querySelector('form');
+    const $=selector=>form.querySelector(selector);
+    const message=$('.listener-status');
+    const changes={};
+    $('#edit-name').value=profile.nickname||'';
+    $('#edit-handle').value=profile.handle||'';
+    $('#edit-bio').value=profile.bio||'';
+    if(required)$('#edit-handle').required=true;
+    avatar($('#edit-avatar'),profile.avatar);
+    banner($('#edit-banner'),profile.banner);
+    let busy=0;
+    const chosenLook=premiumViews.bindEditor(form,profile,()=>({nickname:$('#edit-name').value,handle:$('#edit-handle').value.replace(/^@/,''),
+      avatar:changes.avatar===null?null:changes.avatar?'data:image/jpeg;base64,'+changes.avatar:profile.avatar}));
+    const pick=(input,prepare,apply,key)=>input.addEventListener('change',async()=>{
+      const file=input.files?.[0];input.value='';
+      if(!file)return;
+      busy++;status(message,'Обрабатываем картинку…');
+      try {const result=await prepare(file);changes[key]=result.encoded;apply(result.preview);status(message,'');}
+      catch {status(message,'Выбери картинку до 12 МБ, которую поддерживает браузер.',true);}
+      finally {busy--;}
+    });
+    $('#edit-avatar').addEventListener('click',()=>$('#pick-avatar').click());
+    $('#edit-banner').addEventListener('click',()=>$('#pick-banner').click());
+    pick($('#pick-avatar'),prepareAvatar,preview=>avatar($('#edit-avatar'),preview),'avatar');
+    pick($('#pick-banner'),prepareBanner,preview=>banner($('#edit-banner'),preview),'banner');
+    $('#drop-avatar').addEventListener('click',()=>{changes.avatar=null;avatar($('#edit-avatar'),null);});
+    $('#drop-banner').addEventListener('click',()=>{changes.banner=null;banner($('#edit-banner'),null);});
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      if(busy)return;
+      if(required && !$('#edit-handle').value.trim().replace(/^@/,'')) {status(message,'Придумай @никнейм — без него нельзя продолжить.',true);$('#edit-handle').focus();return;}
+      const save=form.querySelector('[type="submit"]');
+      save.disabled=true;status(message,'Сохраняем…');
+      try {
+        const style=chosenLook();
+        const result=await session.saveProfile({...changes,...(style?{style}:{}),nickname:$('#edit-name').value,handle:$('#edit-handle').value,bio:$('#edit-bio').value});
+        delete dialog.dataset.locked;
+        dialog.close();
+        toast?.(required?'Профиль создан!':'Профиль сохранён');
+        Object.assign(profile,result);
+        if(document.documentElement.dataset.view==='profile')profilePage();
+      } catch(error) {
+        status(message,handleError[error.message]||'Не удалось сохранить профиль. Попробуй ещё раз.',true);
+      } finally {save.disabled=false;}
+    });
+    if(required) {
+      const hold=event=>{if(dialog.dataset.locked)event.preventDefault();};
+      dialog.addEventListener('cancel',hold);
+      // Something else closed the dialog while the nickname is still missing: show it again.
+      dialog.addEventListener('close',()=>{
+        dialog.removeEventListener('cancel',hold);
+        if(dialog.dataset.locked && !profile.handle)setTimeout(()=>{if(!dialog.open)editProfile(profile,true);},0);
+      },{once:true});
+    }
+    dialog.showModal();
+    $('#edit-handle').focus();
+  }
+  let asked=false;
+  function requireHandle(profile) {
+    if(profile.handle || asked)return;
+    asked=true;
+    editProfile(profile,true);
+  }
+
+  async function pinTrack(track) {
+    const profile=await session.getProfile();
+    const key=item=>(item.title||'').toLowerCase()+'|'+(item.artist||'').toLowerCase();
+    const pinned=profile.pinned||[];
+    const exists=pinned.some(item=>key(item)===key(track));
+    const next=exists?pinned.filter(item=>key(item)!==key(track)):[track,...pinned].slice(0,12);
+    const result=await session.saveProfile({nickname:profile.nickname,pinned:next});
+    Object.assign(profile,result);
+    return !exists;
+  }
+  async function isPinned(track) {
+    try {
+      const profile=await session.getProfile();
+      const key=item=>(item.title||'').toLowerCase()+'|'+(item.artist||'').toLowerCase();
+      return (profile.pinned||[]).some(item=>key(item)===key(track));
+    } catch {return false;}
+  }
+
+  async function leadersPage() {
+    const weekly=leadersPeriod==='week';
+    page.innerHTML=head('Таблица лидеров',weekly?'По времени прослушивания в Seele за эту неделю (с понедельника).':'По времени прослушивания в Seele за всё время.',navigate('profile','Мой профиль')+refresh)+
+      '<div class="ranking-period" role="group" aria-label="Период">'+
+      '<button type="button" data-period="week" aria-pressed="'+weekly+'">За неделю</button>'+
+      '<button type="button" data-period="all" aria-pressed="'+!weekly+'">За всё время</button></div>'+
+      '<section class="listener-card ranking-card" aria-label="Рейтинг слушателей"><p class="listener-status" role="status">Загружаем рейтинг…</p></section>';
+    const card=page.querySelector('.ranking-card');
+    page.querySelector('#refresh-leaders').addEventListener('click',leadersPage);
+    page.querySelectorAll('[data-period]').forEach(button=>button.addEventListener('click',()=>{
+      leadersPeriod=button.dataset.period;
+      try {localStorage.setItem('seele-leaders-period',leadersPeriod);} catch {}
+      leadersPage();
+    }));
+    try {
+      const {leaders,own}=await session.leaderboard(leadersPeriod);
+      if(!card.isConnected)return;
+      if(!leaders.length) {
+        card.querySelector('p').textContent=weekly?'На этой неделе пока никто не слушал. Включи музыку и стань первым.':'Пока нет результатов. Включи музыку, чтобы появиться в рейтинге.';
+        return;
+      }
+      card.innerHTML=(own>50?'<p class="ranking-summary">Твоё место · '+own+'</p>':'')+
+        '<table class="ranking-table"><caption class="sr-only">Самые активные слушатели</caption><thead><tr>'+
+        '<th scope="col">#</th><th scope="col">Слушатель</th><th scope="col">Время</th></tr></thead><tbody>'+
+        leaders.map(person=>{const row=rowLook(person);return '<tr'+(person.self?' data-self':'')+(row.cls?' class="'+row.cls.trim()+'"'+row.vars:'')+'><td>'+row.fx+person.position+'</td><td>'+row.fx+'<div class="ranking-user">'+
+          avatarFrame(activeLook(person))+'<span><button type="button" class="ranking-name" data-person="'+escape(person.key||'')+'" '+
+          'title="Открыть профиль"'+colorVars(activeLook(person))+'><strong class="'+nameClass(person)+'">'+escape(person.nickname)+'</strong>'+badge(person)+'</button>'+
+          (person.self?' <span class="ranking-you">· Ты</span>':'')+'</span></div></td><td>'+row.fx+durationText(person.listeningMs)+'</td></tr>';}).join('')+
+        '</tbody></table>';
+      card.querySelectorAll('.listener-avatar').forEach((holder,index)=>avatar(holder,leaders[index].avatar));
+      card.querySelectorAll('tbody tr').forEach((row,index)=>{
+        row.addEventListener('click',()=>{if(leaders[index].key)go('user',leaders[index].key);});
+      });
+    } catch {
+      if(card.isConnected)card.querySelector('p').textContent='Не удалось загрузить рейтинг. Нажми «Обновить».';
+    }
+  }
+  return {
+    profilePage,leadersPage,userPage,pinTrack,isPinned,requireHandle,premiumPage:premiumViews.premiumPage,
+    updateAvatar:profile=>avatar(document.querySelector('#top-avatar'),profile.avatar)
+  };
+}

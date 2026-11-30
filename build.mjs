@@ -1,0 +1,61 @@
+import {readdir, readFile, mkdir, writeFile} from 'node:fs/promises';
+import {extname,join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {localizedAssets,readTranslations,translateAsset} from './translate-assets.mjs';
+const root = fileURLToPath(new URL('./dist/',import.meta.url));
+const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.woff2':'font/woff2','.txt':'text/plain; charset=utf-8','.webmanifest':'application/manifest+json; charset=utf-8'};
+const assets = {};
+async function scan(directory, prefix='') {
+  for (const entry of await readdir(directory,{withFileTypes:true})) {
+    const path = join(directory,entry.name);
+    if (entry.isDirectory()) {if (entry.name === 'assets') await scan(path,prefix+entry.name+'/');continue;}
+    const type = types[extname(entry.name)];
+    if (type) assets['/'+prefix+entry.name] = [type,(await readFile(path)).toString('base64')];
+  }
+}
+await scan(root);
+const translations=await readTranslations();
+const localized={en:{},de:{}};
+for(const language of Object.keys(localized)) {
+  for(const path of localizedAssets) {
+    const [type,contents]=assets[path];
+    const translated=translateAsset(path,Buffer.from(contents,'base64').toString('utf8'),translations[language],language);
+    localized[language][path]=[type,Buffer.from(translated).toString('base64')];
+  }
+}
+// Static copies served by Cloudflare directly (free, no Worker request):
+// /_/<language>/… holds every file in that language; the root holds only files that are never translated.
+// index.html and offline.html stay in the Worker (sign-in check, profile tag, language).
+const publicRoot=new URL('./dist/public/',import.meta.url);
+const {rm}=await import('node:fs/promises');
+await rm(publicRoot,{recursive:true,force:true});
+const writeStatic=async(path,contents)=>{
+  const target=new URL('.'+path,publicRoot);
+  await mkdir(new URL('./',target),{recursive:true});
+  await writeFile(target,Buffer.from(contents,'base64'));
+};
+for(const [path,[,contents]] of Object.entries(assets)) {
+  if(path.endsWith('.html'))continue;
+  if(!localizedAssets.includes(path))await writeStatic(path,contents);
+  for(const language of ['ru','en','de']) {
+    await writeStatic('/_/'+language+path,localized[language]?.[path]?.[1]??contents);
+  }
+}
+const index = new URL('./dist/server/index.js',import.meta.url);
+await mkdir(new URL('./dist/server/',import.meta.url),{recursive:true});
+const provider = await readFile(new URL('./providers.mjs',import.meta.url),'utf8');
+const account = await readFile(new URL('./account.mjs',import.meta.url),'utf8');
+const access = await readFile(new URL('./access.mjs',import.meta.url),'utf8') + '\n' + await readFile(new URL('./auth.mjs',import.meta.url),'utf8');
+const pages = await readFile(new URL('./access-pages.mjs',import.meta.url),'utf8');
+const listeners = await readFile(new URL('./listeners.mjs',import.meta.url),'utf8');
+const localization = await readFile(new URL('./localization.mjs',import.meta.url),'utf8');
+const blob = 'const bundled = ' + JSON.stringify(assets) + ';\n';
+const worker = [
+  provider,account,access,pages,listeners,localization,blob,
+  'const localized='+JSON.stringify(localized)+';\nconst translations='+JSON.stringify(translations)+';',
+  await readFile(new URL('./premium.mjs',import.meta.url),'utf8'),
+  await readFile(new URL('./devices.mjs',import.meta.url),'utf8'),
+  await readFile(new URL('./worker.mjs',import.meta.url),'utf8')
+].join('\n');
+await writeFile(index,worker);
+

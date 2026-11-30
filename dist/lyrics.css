@@ -1,0 +1,56 @@
+.lyrics-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.lyrics-heading strong, .lyrics-heading small { display: block; }
+.lyrics-heading small, .lyrics-follow, .lyrics-status { color: var(--muted); }
+.lyrics-heading strong { font-size: 1.05rem; }
+.lyrics-follow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .75rem;
+  white-space: nowrap;
+}
+.lyrics-follow input { accent-color: var(--accent); }
+.lyrics-status:empty { display: none; }
+.lyrics-list {
+  position: relative;
+  max-block-size: min(56dvh, 510px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-top: 8px;
+  padding: 0 4px;
+}
+.lyrics-list:empty { display: none; }
+.lyrics-list p {
+  margin: 0;
+  padding: 5px 6px;
+  font-size: clamp(1rem, 3.8vw, 1.25rem);
+  line-height: 1.55;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.lyrics-list p[aria-current="true"] {
+  border-radius: 8px;
+  background: rgba(var(--accent-rgb), .13);
+  color: var(--bright);
+}
+.lyrics-list .lyric-pause { min-height: .85rem; }
+.lyrics-plain { white-space: pre-wrap; }
+@media (max-width: 640px) {
+  .player .transport-buttons > .player-lyrics { display: grid; width: 30px; }
+}
+.lyrics-sync{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:.75rem;color:var(--muted);margin:6px 0 2px}
+.lyrics-sync[hidden]{display:none}
+.lyrics-offset{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
+.lyrics-offset button{font:inherit;font-size:.72rem;color:inherit;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:99px;padding:3px 9px;cursor:pointer}
+.lyrics-offset button:hover{color:#fff;border-color:rgba(255,255,255,.3)}
+.lyrics-offset output{min-width:56px;text-align:center;font-variant-numeric:tabular-nums}
+.lyrics-list p[tabindex]{cursor:pointer}
+.lyrics-list p[tabindex]:hover{color:var(--text)}

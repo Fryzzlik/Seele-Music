@@ -1,0 +1,19 @@
+.language-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  color: var(--text, #f4f4f5);
+}
+.language-picker select {
+  color: inherit;
+  background: var(--surface, #202025);
+  border: 1px solid var(--line, #36363c);
+  border-radius: 8px;
+  padding: 7px 12px;
+  min-height: 36px;
+  font: inherit;
+  color-scheme: dark;
+}
+.language-picker select:focus-visible { outline: 2px solid var(--accent, #a675ff); outline-offset: 3px; }
+.login-page > .language-picker, .admin-page > .language-picker { margin: 0 0 14px; }

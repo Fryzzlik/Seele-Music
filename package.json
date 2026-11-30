@@ -1,0 +1,1 @@
+{"name":"volna-fm","private":true,"type":"module","scripts":{"build":"node build.mjs","preview":"node preview.mjs"},"devDependencies":{"acorn":"^8.15.0"}}
