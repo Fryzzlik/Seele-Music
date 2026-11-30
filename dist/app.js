@@ -1,8 +1,8 @@
 import catalog from './catalog.js';
-import {createLikesSync} from './likes-sync.js?v=19';
+import {createLikesSync} from './likes-sync.js?v=20';
 import {tasteProfile,wavePlan,orderWave,waveModes,waveLanguage,trackLanguage,artistOf,matchesWave,waveMoodEvidence} from './taste.js?v=9';
 import {previewBpm} from './wave-tempo.js';
-import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets} from './design.js?v=22';
+import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets} from './design.js?v=23';
 import {startVisualizer} from './visual.js?v=8';
 import {bindVisualRotation,phoneViewport} from './drag.js?v=4';
 import {searchTypes,groupedTracks,recentQuery,recentAlbums,albumSongs} from './phone.js?v=7';
@@ -18,7 +18,7 @@ import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './tr
 import {createLyricsView} from './lyrics.js?v=3';
 import {createListenerSession} from './listener.js?v=7';
 import {createListenerViews} from './listener-ui.js?v=25';
-import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, themes, visualNames, checkedData, load, save, browserProfile} from './ui.js?v=33';
+import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, themes, visualNames, checkedData, load, save, browserProfile} from './ui.js?v=34';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];

@@ -128,8 +128,14 @@ export function designControls(data,{esc,icon,chip,btn,themes,visualNames,premiu
   return orderPanels('<div class="studio-layout">' +
     panel('studio-ui','Интерфейс','settings','<div class="studio-columns">'+['layout','density','font','scale','align','artwork','player'].map(key=>options(key)).join('')+
       '<label class="studio-slider" for="radius"><span>Скругление</span><output id="radius-label">'+data.radius+' px</output><input class="range" id="radius" type="range" min="0" max="28" value="'+data.radius+
-      '" style="--range:'+data.radius/28*100+'%"></label>'+slider('dockTransparency')+slider('playerTransparency')+'</div>'+sw('glass','Liquid Glass — стекло как на iPhone')+(style.glass?'<div class="studio-columns studio-sliders">'+slider('glassBlur')+'</div>'+
-      '<p class="studio-note">Насколько прозрачное стекло — ползунок «Прозрачность панелей» в «Цвет и фон».</p>':'')) +
+      '" style="--range:'+data.radius/28*100+'%"></label></div>') +
+    // Liquid Glass — отдельный заметный блок первым в «Кастомизации» (бесплатно).
+    panel('studio-glass','Liquid Glass','sparkles','<p class="studio-note">Стекло как на iPhone: весь Seele становится полупрозрачным, с размытием и бликами. Бесплатно.</p>'+
+      '<button type="button" class="glass-cta'+(style.glass?' on':'')+'" data-action="style-toggle" data-value="glass" role="switch" aria-checked="'+style.glass+'">'+
+      '<span class="glass-cta-text"><b>'+(style.glass?'Liquid Glass включён':'Включить Liquid Glass')+'</b><small>'+(style.glass?'Нажми, чтобы выключить':'Нажми, чтобы включить')+'</small></span>'+
+      '<span class="toggle'+(style.glass?' on':'')+'" aria-hidden="true"></span></button>'+
+      '<div class="studio-columns studio-sliders">'+(style.glass?slider('glassBlur'):'')+slider('dockTransparency')+slider('playerTransparency')+'</div>'+
+      (style.glass?'<p class="studio-note">Насколько прозрачное стекло — ползунок «Прозрачность панелей» в «Цвет и фон».</p>':'')) +
     panel('studio-home','Главный экран','wave',sw('greeting','Приветствие по времени суток')+sw('mixes','Карточки подборок')+sw('history','Недавнее на главной')) +
     panel('studio-looks','Готовые стили','sparkles','<div class="look-grid">'+lookButtons+'</div><div class="page-actions studio-actions">'+saved+btn('Сохранить мой стиль','save-look','plus')+'</div>') +
     panel('studio-accent','Акцент','sparkles','<p class="studio-note">'+(premium?'Все акценты открыты.':'Аврора, Лунный лёд, Неоновый фиолетовый и Spotify Green — бесплатно. Остальные и свой цвет — с Premium ✦.')+'</p>'+
@@ -153,7 +159,7 @@ export function designControls(data,{esc,icon,chip,btn,themes,visualNames,premiu
     '</div>');
 }
 // Order of the customization panels.
-const panelOrder=['studio-looks','studio-ui','studio-accent','studio-background','studio-color','studio-player-color','studio-visual','studio-storage','studio-home'];
+const panelOrder=['studio-glass','studio-looks','studio-ui','studio-accent','studio-background','studio-color','studio-player-color','studio-visual','studio-storage','studio-home'];
 function orderPanels(html) {
   const start='<div class="studio-layout">';
   const body=html.slice(start.length,-'</div>'.length);

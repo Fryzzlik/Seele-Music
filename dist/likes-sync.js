@@ -1,5 +1,5 @@
 import {trackKey} from './music.js?v=11';
-import {browserProfile} from './ui.js?v=33';
+import {browserProfile} from './ui.js?v=34';
 
 const endpoint='./api/account/likes';
 const root='volna.fm.likes-sync.v1.'+(browserProfile?browserProfile+'.':'');
