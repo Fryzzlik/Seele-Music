@@ -70,6 +70,13 @@
   backdrop-filter:blur(var(--lg-blur)) saturate(185%) brightness(1.06);-webkit-backdrop-filter:blur(var(--lg-blur)) saturate(185%) brightness(1.06);
 }
 :root[data-glass="on"] :is(.setting,.studio-panel,.dialog,.sound-panel,.wave-settings,.library-card,.listener-card,.premium-hero-card,.track-sheet){border-radius:max(var(--radius),22px)}
+/* На компьютере «Везде» стоит внутри поля поиска: никакой своей плашки, только тонкий разделитель слева
+   (стекло и «Перекрасить весь Seele» раньше рисовали вокруг него некрасивый квадрат). На телефоне это круглая кнопка — её не трогаем. */
+@media(min-width:641px){
+  :root .topbar .search-form .source-select,:root[data-glass="on"] .topbar .search-form .source-select,:root[data-paint="on"] .topbar .search-form .source-select{
+    background:none!important;border:0!important;border-left:1px solid rgba(255,255,255,.14)!important;border-radius:0!important;box-shadow:none!important;
+    backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+}
 :root[data-glass="on"] .dialog{background:radial-gradient(130% 85% at 12% -12%,rgba(255,255,255,.18),transparent 48%),linear-gradient(160deg,rgba(40,40,62,.5),rgba(18,18,30,.42))}
 :root[data-glass="on"] .dialog::backdrop{background:rgba(6,6,14,.3);backdrop-filter:blur(8px)}
 /* Мелкие элементы: стеклянные «капли» без размытия (чтобы длинные списки не тормозили) */
