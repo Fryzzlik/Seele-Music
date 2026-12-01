@@ -17,7 +17,7 @@ import {languagePicker,languageReturnView} from './language.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
 import {createLyricsView} from './lyrics.js?v=4';
 import {createListenerSession} from './listener.js?v=8';
-import {createListenerViews} from './listener-ui.js?v=26';
+import {createListenerViews} from './listener-ui.js?v=29';
 import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save, browserProfile} from './ui.js?v=37';
 
 const $ = selector => document.querySelector(selector);
@@ -1020,6 +1020,40 @@ function uniqueTracks(list) {
   });
 }
 // "Моя волна" v2: real recommendations (similar artists / artist radio from Deezer), soft mood & tempo.
+// Подходит ли трек под выбранные темп и настроение. У Deezer темп (BPM) известен редко, поэтому смотрим на всё сразу:
+// темп, громкость (gain: около -13…-16 — спокойное, -9 и громче — энергичное), откуда трек (плейлисты Deezer,
+// собранные под «грустное», «медленное» и т. п.), слова в названии и «рэп с матом на половинном темпе».
+// good — признаки «подходит», bad — явное «не подходит».
+function waveFit(track,preferences) {
+  const bpm=track.bpm||0, gain=Number.isFinite(track.gain)?track.gain:null;
+  const calm=gain!==null && gain<=-11.5, quiet=gain!==null && gain<=-10.5, loud=gain!==null && gain>=-8.5;
+  const words=mood=>waveMoodEvidence(track,mood)>0;
+  // Рэп/трэп часто записан в Deezer «половинным» темпом (70 вместо 140): громкий трек с матом и BPM < 85 на деле быстрый.
+  const halfTime=bpm>0 && bpm<85 && loud && track.explicit;
+  let good=0, bad=0;
+  const tempo=preferences.tempo, mood=preferences.mood;
+  if(tempo==='slow') {
+    if(track.via==='tempo' || (bpm && bpm<=92 && !halfTime) || calm)good++;
+    if((bpm && bpm>=115) || halfTime || (loud && track.via!=='tempo') || /\b(?:sped up|nightcore|speed up)\b/i.test(track.title||''))bad++;
+  } else if(tempo==='fast') {
+    if(track.via==='tempo' || bpm>=120 || halfTime)good++;
+    if(calm || (bpm && bpm<100 && !halfTime && !loud))bad++;
+  }
+  if(mood==='sad') {
+    if(track.via==='mood' || words('sad'))good++;
+    if(words('up') || words('phonk') || (bpm>=130 && !halfTime) || (gain!==null && gain>=-7.5 && track.via!=='mood'))bad++;
+  } else if(mood==='chill') {
+    if(track.via==='mood' || words('chill') || quiet)good++;
+    if(words('phonk') || (gain!==null && gain>=-7) || (bpm>=135 && !halfTime))bad++;
+  } else if(mood==='up') {
+    if(track.via==='mood' || words('up') || (bpm>=112 && !quiet))good++;
+    if(words('sad') || (gain!==null && gain<=-13) || (bpm && bpm<88 && !halfTime))bad++;
+  } else if(mood==='phonk') {
+    if(track.via==='mood' || words('phonk'))good++;
+    if(words('sad') || words('chill') || calm)bad++;
+  }
+  return {good,bad};
+}
 const tempoRange={slow:[0,98],medium:[90,128],fast:[122,999]};
 const moodRange={up:[112,999],chill:[0,112],sad:[0,108]};
 function waveScore(track,{profileWeights,topWeight,preferences,mode,likeKeys}) {
@@ -1031,13 +1065,14 @@ function waveScore(track,{profileWeights,topWeight,preferences,mode,likeKeys}) {
   if(track.via==='related')points+=mode==='discovery'?3:1.2;
   if(preferences.taste==='popular')points+=Math.log10(1+(track.popularity||0))*0.9;
   if(preferences.taste==='liked' && likeKeys.has(trackKey(track)))points+=3;
-  const bpm=track.bpm||0;
-  if(bpm) {
-    const inRange=([min,max])=>bpm>=min&&bpm<=max;
-    if(tempoRange[preferences.tempo] && preferences.tempo!=='medium')points+=inRange(tempoRange[preferences.tempo])?2.5:-2;
-    if(moodRange[preferences.mood])points+=inRange(moodRange[preferences.mood])?1.5:-1;
+  const fit=waveFit(track,preferences);
+  points+=fit.good*3-fit.bad*8;
+  // Порядок по энергии: в «Бодром»/«Быстром» выше громкие треки, в «Грустном»/«Медленном»/«Чилле» — тихие.
+  if(Number.isFinite(track.gain)) {
+    const energetic=preferences.mood==='up' || preferences.mood==='phonk' || preferences.tempo==='fast';
+    const calm=preferences.mood==='sad' || preferences.mood==='chill' || preferences.tempo==='slow';
+    if(energetic!==calm)points+=(track.gain+11)*(energetic?0.6:-0.6);
   }
-  if(preferences.mood==='phonk' && track.via==='mood')points+=3;
   return points;
 }
 function spreadArtists(list,cap) {
@@ -1144,9 +1179,30 @@ async function smartWaveBatch(cycle,selection,combo={}) {
   const profileWeights=new Map(profile.artists.map(item=>[item.key,item.weight]));
   const topWeight=profile.artists[0]?.weight||1;
   const context={profileWeights,topWeight,preferences,mode,likeKeys};
-  const ranked=candidates.map(track=>({track,points:waveScore(track,context)}))
-    .sort((a,b)=>b.points-a.points).map(item=>item.track);
-  return spreadArtists(ranked,mode==='artists'||mode==='track'?4:2);
+  const scored=candidates.map(track=>({track,points:waveScore(track,context),fit:waveFit(track,preferences)}))
+    .sort((a,b)=>b.points-a.points);
+  // Явно неподходящие (быстрый рэп в «медленном», весёлое в «грустном») не берём совсем; сначала — те,
+  // у кого есть признаки «подходит». Неподходящие идут, только если подходящих совсем мало.
+  const matching=scored.filter(item=>!item.fit.bad && item.fit.good);
+  const neutral=scored.filter(item=>!item.fit.bad && !item.fit.good);
+  const unfit=scored.filter(item=>item.fit.bad);
+  // «Чилл» и «Средне» стоят по умолчанию — там только убираем явно неподходящее и не трогаем любимых артистов.
+  const strict=preferences.tempo!=='medium' || ['sad','up','phonk'].includes(preferences.mood);
+  let ordered=strict && matching.length>=10?matching:[...matching,...neutral,...(matching.length+neutral.length<5?unfit:[])];
+  // Свои подходящие треки (радио любимых артистов, похожие) — первыми; общие подборки Deezer под настроение
+  // только дополняют, не больше трети, — иначе любителю рэпа в «Бодром» включался шансон из чужого плейлиста.
+  const general=item=>item.track.via==='mood' || item.track.via==='tempo';
+  const own=ordered.filter(item=>!general(item)), extra=ordered.filter(general);
+  if(own.length && extra.length) {
+    const mixed=[];
+    while(own.length || extra.length) {
+      if(own.length)mixed.push(own.shift());
+      if(own.length)mixed.push(own.shift());
+      if(extra.length)mixed.push(extra.shift());
+    }
+    ordered=mixed;
+  }
+  return spreadArtists(ordered.map(item=>item.track),mode==='artists'||mode==='track'?4:2);
 }
 async function legacyWaveBatch(cycle=playback.batch,selection={mode:playback.waveMode,seed:playback.waveSeed,offset:playback.waveBatchIndex},combo={}) {
   if (!cycle) return [];

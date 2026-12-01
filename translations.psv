@@ -374,19 +374,19 @@ SoundCloud недоступен|SoundCloud unavailable|SoundCloud ist nicht verf
 мин|min|Min.
 с|s|Sek.
 Обновить|Refresh|Aktualisieren
-Твой никнейм и аватар видны в таблице лидеров.|Your nickname and avatar appear on the leaderboard.|Dein Nickname und Avatar erscheinen in der Rangliste.
+Твой никнейм и аватар видны в таблице лидеров.|Your nickname and avatar appear on the leaderboard.|Dein Spitzname und Avatar erscheinen in der Rangliste.
 Публичный профиль|Public profile|Öffentliches Profil
 Загружаем профиль…|Loading profile…|Profil wird geladen …
 Выбрать аватарку|Choose an avatar|Avatar auswählen
 Убрать|Remove|Entfernen
-Никнейм|Nickname|Nickname
+Никнейм|Nickname|Spitzname
 Время прослушивания за всё время|Total listening time|Gesamte Hörzeit
 Лайки и синхронизация|Likes and sync|Favoriten und Synchronisierung
 Музыкальные аккаунты|Music accounts|Musikkonten
 Выбери изображение до 12 МБ, которое поддерживает браузер.|Choose a browser-supported image up to 12 MB.|Wähle ein vom Browser unterstütztes Bild bis 12 MB.
 Сохраняем…|Saving…|Wird gespeichert …
 Профиль сохранён.|Profile saved.|Profil gespeichert.
-Введи никнейм длиной до 40 символов.|Enter a nickname of up to 40 characters.|Gib einen Nickname mit höchstens 40 Zeichen ein.
+Введи никнейм длиной до 40 символов.|Enter a nickname of up to 40 characters.|Gib einen Spitznamen mit höchstens 40 Zeichen ein.
 Не удалось обработать аватарку. Попробуй другое изображение.|Could not process the avatar. Try a different image.|Der Avatar konnte nicht verarbeitet werden. Versuche es mit einem anderen Bild.
 Не удалось сохранить профиль. Попробуй ещё раз.|Could not save your profile. Try again.|Das Profil konnte nicht gespeichert werden. Versuche es erneut.
 Не удалось загрузить профиль. Открой его ещё раз.|Could not load your profile. Open it again.|Das Profil konnte nicht geladen werden. Öffne es erneut.
@@ -672,9 +672,9 @@ Slowed, speed up, басы, эхо|Slowed, sped up, bass, echo|Slowed, sped up, 
 Музыка в профиле|Music on the profile|Musik im Profil
 Закрепи треки через ⋮ → «Закрепить в профиле», и они появятся здесь.|Pin tracks via ⋮ → “Pin to profile” and they will appear here.|Hefte Titel über ⋮ → „Im Profil anheften“ an, dann erscheinen sie hier.
 Пока ничего не закреплено.|Nothing pinned yet.|Noch nichts angeheftet.
-Никнейм: 3–24 символа, латиница, цифры, «_» и «.».|Nickname: 3–24 characters, Latin letters, digits, “_” and “.”.|Nickname: 3–24 Zeichen, lateinische Buchstaben, Ziffern, „_“ und „.“.
-Этот никнейм уже занят.|This nickname is already taken.|Dieser Nickname ist schon vergeben.
-Придумай @никнейм — без него нельзя продолжить.|Choose a @nickname — you can’t continue without one.|Wähle einen @Nickname — ohne ihn geht es nicht weiter.
+Юзернейм: 3–24 символа, латиница, цифры, «_» и «.».|Username: 3–24 characters, Latin letters, digits, “_” and “.”.|Benutzername: 3–24 Zeichen, lateinische Buchstaben, Ziffern, „_“ und „.“.
+Этот юзернейм уже занят.|This username is already taken.|Dieser Benutzername ist schon vergeben.
+Придумай @юзернейм — без него нельзя продолжить.|Choose a @username — you can’t continue without one.|Wähle einen @Benutzernamen — ohne ihn geht es nicht weiter.
 Введи имя длиной до 40 символов.|Enter a name of up to 40 characters.|Gib einen Namen mit bis zu 40 Zeichen ein.
 Описание — до 160 символов.|The bio can be up to 160 characters.|Die Beschreibung darf bis zu 160 Zeichen lang sein.
 Не удалось обработать аватарку.|Couldn’t process the avatar.|Avatar konnte nicht verarbeitet werden.
@@ -687,25 +687,25 @@ Premium активен|Premium is active|Premium ist aktiv
 Вся таблица|Full leaderboard|Ganze Bestenliste
 Загружаем…|Loading…|Wird geladen…
 Найти людей|Find people|Leute finden
-@никнейм или имя|@nickname or name|@Nickname oder Name
-Никнейм или имя|Nickname or name|Nickname oder Name
+@юзернейм или никнейм|@username or nickname|@Benutzername oder Spitzname
+Юзернейм или никнейм|Username or nickname|Benutzername oder Spitzname
 Найти|Find|Suchen
 Пока пусто. Включи музыку, чтобы стать первым.|Empty so far. Play some music to be the first.|Noch leer. Spiel Musik, um der Erste zu sein.
 Твоё место: #|Your place: #|Dein Platz: #
 Не удалось загрузить таблицу.|Couldn’t load the leaderboard.|Bestenliste konnte nicht geladen werden.
 Ищем…|Searching…|Suche…
-Никого не нашли. Проверь имя или @никнейм.|Nobody found. Check the name or @nickname.|Niemand gefunden. Prüfe den Namen oder @Nickname.
+Никого не нашли. Проверь никнейм или @юзернейм.|Nobody found. Check the nickname or @username.|Niemand gefunden. Prüfe den Spitznamen oder @Benutzernamen.
 Не получилось найти. Попробуй ещё раз.|Search failed. Please try again.|Suche fehlgeschlagen. Versuch es noch einmal.
 Такого пользователя нет.|There is no such user.|Diesen Nutzer gibt es nicht.
 Не удалось загрузить профиль.|Couldn’t load the profile.|Profil konnte nicht geladen werden.
 Создай профиль|Create your profile|Erstelle dein Profil
-Придумай @никнейм — по нему тебя найдут друзья. Без него продолжить нельзя.|Choose a @nickname — friends will find you by it. You can’t continue without one.|Wähle einen @Nickname — darüber finden dich Freunde. Ohne ihn geht es nicht weiter.
+Придумай @юзернейм — по нему тебя найдут друзья. Без него продолжить нельзя.|Choose a @username — friends will find you by it. You can’t continue without one.|Wähle einen @Benutzernamen — darüber finden dich Freunde. Ohne ihn geht es nicht weiter.
 Выбрать баннер|Choose a banner|Banner auswählen
 Баннер|Banner|Banner
 Убрать баннер|Remove banner|Banner entfernen
 Убрать аватарку|Remove avatar|Avatar entfernen
 Имя|Name|Name
-Никнейм — по нему тебя найдут|Nickname — people will find you by it|Nickname — darüber findet man dich
+Юзернейм — по нему тебя найдут|Username — people will find you by it|Benutzername — darüber findet man dich
 О себе|About me|Über mich
 Что слушаешь?|What are you listening to?|Was hörst du?
 Обрабатываем картинку…|Processing the image…|Bild wird verarbeitet…
@@ -791,7 +791,7 @@ Stripe не принимает карты российских банков.|Str
 , и он поможет купить подписку.|, and they’ll help you buy a subscription.|, er hilft dir beim Kauf eines Abos.
 Что входит|What’s included|Was enthalten ist
 Premium меняет только внешний вид — музыка, поиск и всё остальное остаются бесплатными.|Premium only changes the look — music, search and everything else stay free.|Premium ändert nur das Aussehen — Musik, Suche und alles andere bleiben kostenlos.
-Оплата проходит через Stripe, подписка включается автоматически сразу после оплаты. Из России — через менеджера в Telegram @Ongaku_Manager.|Payment goes through Stripe, and the subscription turns on automatically right after payment. From Russia — via our manager on Telegram @Ongaku_Manager.|Die Zahlung läuft über Stripe, das Abo wird direkt nach der Zahlung automatisch aktiviert. Aus Russland — über unseren Manager auf Telegram @Ongaku_Manager.
+Оплата проходит через Stripe, подписка включается автоматически сразу после оплаты. Из России — через менеджера в Telegram @seele_manager.|Payment goes through Stripe, and the subscription turns on automatically right after payment. From Russia — via our manager on Telegram @seele_manager.|Die Zahlung läuft über Stripe, das Abo wird direkt nach der Zahlung automatisch aktiviert. Aus Russland — über unseren Manager auf Telegram @seele_manager.
 Открываем оплату…|Opening checkout…|Zahlung wird geöffnet…
 Не удалось открыть оплату. Попробуй ещё раз.|Couldn’t open checkout. Please try again.|Zahlung konnte nicht geöffnet werden. Versuch es noch einmal.
 Ждём подтверждение оплаты…|Waiting for payment confirmation…|Warte auf die Zahlungsbestätigung…
@@ -826,12 +826,12 @@ Premium выдан на|Premium granted for|Premium vergeben für
 Premium забран|Premium revoked|Premium entzogen
 Не получилось. Попробуй ещё раз.|That didn’t work. Please try again.|Hat nicht geklappt. Versuch es noch einmal.
 Точно забрать?|Really revoke?|Wirklich entziehen?
-Такого пользователя нет. Проверь @никнейм.|There is no such user. Check the @nickname.|Diesen Nutzer gibt es nicht. Prüfe den @Nickname.
+Такого пользователя нет. Проверь @юзернейм.|There is no such user. Check the @username.|Diesen Nutzer gibt es nicht. Prüfe den @Benutzernamen.
 Выбери срок.|Choose a period.|Wähle einen Zeitraum.
 Выдавать Premium может только владелец.|Only the owner can grant Premium.|Nur der Betreiber kann Premium vergeben.
 Панель владельца|Owner panel|Betreiber-Panel
 Выдать Premium|Grant Premium|Premium vergeben
-@никнейм|@nickname|@Nickname
+@юзернейм|@username|@Benutzername
 Срок|Period|Zeitraum
 7 дней|7 days|7 Tage
 30 дней|30 days|30 Tage
@@ -848,7 +848,7 @@ Premium забран|Premium revoked|Premium entzogen
 Забрать|Revoke|Entziehen
 Пока ни у кого нет Premium.|Nobody has Premium yet.|Noch hat niemand Premium.
 Не удалось загрузить список.|Couldn’t load the list.|Liste konnte nicht geladen werden.
-Впиши @никнейм и количество часов.|Enter the @nickname and the number of hours.|Gib den @Nickname und die Anzahl der Stunden ein.
+Впиши @юзернейм и количество часов.|Enter the @username and the number of hours.|Gib den @Benutzernamen und die Anzahl der Stunden ein.
 Выдаём…|Granting…|Wird vergeben…
 ч · теперь|h · now|Std. · jetzt
 ч прослушивания|h of listening|Std. gehört
@@ -894,11 +894,11 @@ Seele — личный некоммерческий музыкальный пр�
 Сторонние сервисы:|Third-party services:|Drittanbieter:
 музыка воспроизводится через встроенные плееры YouTube, SoundCloud и Spotify; у них свои правила конфиденциальности. Сайт работает на Cloudflare.|music plays through the embedded YouTube, SoundCloud and Spotify players; they have their own privacy policies. The site runs on Cloudflare.|Musik wird über die eingebetteten Player von YouTube, SoundCloud und Spotify abgespielt; dort gelten eigene Datenschutzregeln. Die Seite läuft auf Cloudflare.
 Удаление:|Deletion:|Löschung:
-чтобы удалить аккаунт и все данные, напиши на gajdardaniil025@gmail.com.|to delete your account and all data, write to gajdardaniil025@gmail.com.|um dein Konto und alle Daten zu löschen, schreib an gajdardaniil025@gmail.com.
+чтобы удалить аккаунт и все данные, напиши менеджеру в Telegram:|to delete your account and all data, message our manager on Telegram:|um dein Konto und alle Daten zu löschen, schreib unserem Manager auf Telegram:
 Seele предоставляется бесплатно и «как есть», без гарантий бесперебойной работы.|Seele is provided free of charge and “as is”, with no guarantee of uninterrupted operation.|Seele wird kostenlos und „wie besehen“ bereitgestellt, ohne Garantie für einen unterbrechungsfreien Betrieb.
 Музыка принадлежит её правообладателям и воспроизводится через официальные плееры YouTube, SoundCloud и Spotify. Seele не хранит и не распространяет аудиофайлы.|The music belongs to its rights holders and plays through the official YouTube, SoundCloud and Spotify players. Seele does not store or distribute audio files.|Die Musik gehört ihren Rechteinhabern und wird über die offiziellen Player von YouTube, SoundCloud und Spotify abgespielt. Seele speichert und verbreitet keine Audiodateien.
 Не используй сервис для нарушения закона или чужих прав. Владелец может отключить аккаунт за злоупотребления.|Don’t use the service to break the law or violate others’ rights. The owner may disable an account for abuse.|Nutze den Dienst nicht, um Gesetze oder Rechte anderer zu verletzen. Der Betreiber kann Konten bei Missbrauch sperren.
-Вопросы: gajdardaniil025@gmail.com.|Questions: gajdardaniil025@gmail.com.|Fragen: gajdardaniil025@gmail.com.
+Вопросы:|Questions:|Fragen:
 Ко входу|Back to sign-in|Zur Anmeldung
 Чтобы выбрать картинку, обнови приложение Seele до новой версии|To choose an image, update the Seele app to the latest version|Um ein Bild auszuwählen, aktualisiere die Seele-App auf die neueste Version
 Всё из SoundCloud:|Everything from SoundCloud:|Alles aus SoundCloud:
@@ -950,9 +950,9 @@ Liquid Glass — стекло как на iPhone|Liquid Glass — glass like on 
 За всё время|All time|Gesamt
 На этой неделе пока никто не слушал. Включи музыку и стань первым.|Nobody has listened this week yet. Play some music and be the first.|Diese Woche hat noch niemand gehört. Spiel Musik und sei der Erste.
 3–24 символа: латиница, цифры, _ и точка.|3–24 characters: Latin letters, digits, _ and dot.|3–24 Zeichen: lateinische Buchstaben, Ziffern, _ und Punkt.
-Придумай никнейм.|Choose a nickname.|Wähle einen Nickname.
-Никнейм: 3–24 символа, латинские буквы, цифры, _ и точка.|Nickname: 3–24 characters, Latin letters, digits, _ and dot.|Nickname: 3–24 Zeichen, lateinische Buchstaben, Ziffern, _ und Punkt.
-Этот никнейм уже занят. Попробуй другой.|This nickname is already taken. Try another one.|Dieser Nickname ist schon vergeben. Versuch einen anderen.
+Придумай юзернейм.|Choose a username.|Wähle einen Benutzernamen.
+Юзернейм: 3–24 символа, латинские буквы, цифры, _ и точка.|Username: 3–24 characters, Latin letters, digits, _ and dot.|Benutzername: 3–24 Zeichen, lateinische Buchstaben, Ziffern, _ und Punkt.
+Этот юзернейм уже занят. Попробуй другой.|This username is already taken. Try another one.|Dieser Benutzername ist schon vergeben. Versuch einen anderen.
 дней|days|Tage
 недель|weeks|Wochen
 месяцев|months|Monate
@@ -981,3 +981,5 @@ Liquid Glass включён|Liquid Glass is on|Liquid Glass ist an
 Авто|Auto|Auto
 можно несколько|multiple choice|Mehrfachauswahl
 Оставь хотя бы один вариант|Keep at least one option|Lass mindestens eine Option ausgewählt
+Юзернейм|Username|Benutzername
+в Telegram.|on Telegram.|auf Telegram.

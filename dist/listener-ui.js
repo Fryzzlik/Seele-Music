@@ -1,5 +1,5 @@
 import {prepareAvatar,prepareBanner} from './listener.js?v=8';
-import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui.js?v=16';
+import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui.js?v=18';
 
 function durationText(milliseconds) {
   const seconds=Math.floor(milliseconds/1000);
@@ -61,7 +61,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     music.innerHTML=person.pinned?.length?rows(person.pinned,'page'):
       '<p class="person-empty">'+(self?'Закрепи треки через ⋮ → «Закрепить в профиле», и они появятся здесь.':'Пока ничего не закреплено.')+'</p>';
   }
-  const handleError={invalid_handle:'Никнейм: 3–24 символа, латиница, цифры, «_» и «.».',handle_taken:'Этот никнейм уже занят.',handle_required:'Придумай @никнейм — без него нельзя продолжить.',
+  const handleError={invalid_handle:'Юзернейм: 3–24 символа, латиница, цифры, «_» и «.».',handle_taken:'Этот юзернейм уже занят.',handle_required:'Придумай @юзернейм — без него нельзя продолжить.',
     invalid_nickname:'Введи имя длиной до 40 символов.',invalid_bio:'Описание — до 160 символов.',
     invalid_avatar:'Не удалось обработать аватарку.',premium_required:'Оформление профиля доступно с Premium.',invalid_style:'Не удалось сохранить оформление.',invalid_banner:'Не удалось обработать баннер. Попробуй картинку поменьше.'};
 
@@ -78,7 +78,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       '<section class="listener-card leaders-mini"><div class="leaders-mini-head"><h2>Таблица лидеров</h2>'+
       '<button type="button" class="text-button" data-view="leaders">Вся таблица</button></div><div class="leaders-mini-list" role="status">Загружаем…</div></section>'+
       '<section class="listener-card people-card"><h2>Найти людей</h2><form class="people-form" role="search">'+
-      '<input class="field" id="people-query" type="search" placeholder="@никнейм или имя" autocomplete="off" maxlength="40" aria-label="Никнейм или имя">'+
+      '<input class="field" id="people-query" type="search" placeholder="@юзернейм или никнейм" autocomplete="off" maxlength="40" aria-label="Юзернейм или никнейм">'+
       '<button class="primary-button" type="submit">'+icon('search')+'Найти</button></form><div class="people-results" role="status"></div></section>'+
       '<section class="listener-card listener-settings"><h2>Аккаунт</h2>'+
       '<div class="listener-private-actions">'+
@@ -135,7 +135,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
         if(current!==attempt)return;
         out.innerHTML=people.length?'<div class="people-list">'+people.map(person=>'<button type="button" class="person-chip" data-person="'+escape(person.key)+'">'+
           avatarFrame(activeLook(person))+'<span><b'+colorVars(activeLook(person))+'><span class="'+nameClass(person)+'">'+escape(person.nickname)+'</span>'+badge(person)+'</b>'+(person.handle?'<small>@'+escape(person.handle)+'</small>':'')+'</span></button>').join('')+'</div>'
-          :'Никого не нашли. Проверь имя или @никнейм.';
+          :'Никого не нашли. Проверь никнейм или @юзернейм.';
         out.querySelectorAll('.listener-avatar').forEach((holder,index)=>avatar(holder,people[index].avatar));
       } catch {if(current===attempt)out.textContent='Не получилось найти. Попробуй ещё раз.';}
     });
@@ -172,14 +172,14 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     if(required)dialog.dataset.locked='1';
     dialog.innerHTML='<div class="dialog-top"><h2>'+(first||required?'Создай профиль':'Профиль')+'</h2>'+
       (required?'':'<button class="icon-button soft" type="button" data-action="close-dialog" aria-label="Закрыть">'+icon('x')+'</button>')+'</div>'+
-      (required?'<p class="profile-required">Придумай @никнейм — по нему тебя найдут друзья. Без него продолжить нельзя.</p>':'')+
+      (required?'<p class="profile-required">Придумай @юзернейм — по нему тебя найдут друзья. Без него продолжить нельзя.</p>':'')+
       '<form class="profile-form"><div class="profile-images"><button type="button" class="person-banner edit" id="edit-banner" aria-label="Выбрать баннер"><span>Баннер</span></button>'+
       '<button type="button" class="person-avatar listener-avatar edit" id="edit-avatar" aria-label="Выбрать аватарку"></button></div>'+
       '<div class="profile-image-actions"><button type="button" class="text-button" id="drop-banner">Убрать баннер</button><button type="button" class="text-button" id="drop-avatar">Убрать аватарку</button></div>'+
       '<input type="file" id="pick-avatar" accept="image/*" hidden><input type="file" id="pick-banner" accept="image/*" hidden>'+
-      '<label>Имя<input class="field" id="edit-name" maxlength="40" required autocomplete="nickname"></label>'+
-      '<label>Никнейм — по нему тебя найдут<span class="handle-field"><span>@</span><input class="field" id="edit-handle" maxlength="24" autocomplete="off" '+
-      'pattern="[A-Za-z0-9_][A-Za-z0-9_.]{2,23}" placeholder="nickname" spellcheck="false" autocapitalize="none"></span></label>'+
+      '<label>Никнейм<input class="field" id="edit-name" maxlength="40" required autocomplete="nickname"></label>'+
+      '<label>Юзернейм — по нему тебя найдут<span class="handle-field"><span>@</span><input class="field" id="edit-handle" maxlength="24" autocomplete="off" '+
+      'pattern="[A-Za-z0-9_][A-Za-z0-9_.]{2,23}" placeholder="username" spellcheck="false" autocapitalize="none"></span></label>'+
       '<label>О себе<textarea class="field" id="edit-bio" maxlength="160" rows="2" placeholder="Что слушаешь?"></textarea></label>'+
       (required?'':premiumViews.editorSection(profile))+
       '<p class="listener-status" role="status"></p><div class="form-actions">'+(required?'':'<button type="button" class="outline-button" data-action="close-dialog">Отмена</button>')+

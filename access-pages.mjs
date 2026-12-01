@@ -15,7 +15,7 @@ function accessPage(title,content,language,csp="default-src 'self'; base-uri 'no
     '<meta name="apple-mobile-web-app-capable" content="yes"><script type="module" src="/pwa.js"></script>' +
     '<link rel="icon" type="image/png" href="/assets/icon-192.png?v=3"><link rel="stylesheet" href="/access.css?v=7">' +
     '<link rel="stylesheet" href="/language.css"><script type="module" src="/language.js"></script>'+
-    '<script src="/compat.js?v=1"></script><script type="module" src="/access-ui.js?v=12"></script></head><body>'+content+'</body></html>';
+    '<script src="/compat.js?v=3"></script><script type="module" src="/access-ui.js?v=14"></script></head><body>'+content+'</body></html>';
   return new Response(language==='ru'?html:localizeMarkup(html,translations[language],language),{
       headers:{...accountHeaders,'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'same-origin',
         'Content-Language':language,'Vary':'Cookie',
@@ -43,8 +43,8 @@ function loginPage(language,signedIn=false) {
           <button type="button" class="auth-tab active" data-auth-tab="login" role="tab" aria-selected="true">Вход</button>
           <button type="button" class="auth-tab" data-auth-tab="register" role="tab" aria-selected="false">Регистрация</button>
         </div>
-        <form id="password-auth" data-mode="login" novalidate>
-          <div class="register-only" hidden><label for="auth-name">Никнейм</label><input id="auth-name" name="handle" maxlength="24" minlength="3" pattern="@?[A-Za-z0-9_][A-Za-z0-9_.]{2,23}" placeholder="@nickname" autocomplete="username" autocapitalize="none" spellcheck="false"><small class="field-hint">3–24 символа: латиница, цифры, _ и точка.</small></div>
+        <form id="password-auth" data-mode="login" method="post" action="/login" novalidate>
+          <div class="register-only" hidden><label for="auth-name">Юзернейм</label><input id="auth-name" name="handle" maxlength="24" minlength="3" pattern="@?[A-Za-z0-9_][A-Za-z0-9_.]{2,23}" placeholder="@username" autocomplete="username" autocapitalize="none" spellcheck="false"><small class="field-hint">3–24 символа: латиница, цифры, _ и точка.</small></div>
           <label for="auth-email">Почта</label>
           <input id="auth-email" name="email" type="email" autocomplete="email" required>
           <label for="auth-password">Пароль</label>

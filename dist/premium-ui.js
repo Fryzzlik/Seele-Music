@@ -161,14 +161,14 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
       plan('month','Месяц',money(month.amount,month.currency),'в месяц','<p class="premium-note">Отмена в любой момент</p>')+
       plan('year','Год',money(year.amount,year.currency),'в год','<p class="premium-note">Всего '+monthly+' в месяц</p>')+'</section>'+
       (state.ready?'':'<p class="premium-wait">Оплата скоро появится — подписку пока может выдать только владелец сайта.</p>')+
-      '<a class="premium-russia" href="https://t.me/Ongaku_Manager" target="_blank" rel="noopener noreferrer">'+
+      '<a class="premium-russia" href="https://t.me/seele_manager" target="_blank" rel="noopener noreferrer">'+
         '<span class="premium-russia-flag" aria-hidden="true"></span><span><b>Ты из России?</b> Stripe не принимает карты российских банков. '+
-        'Напиши нашему менеджеру в Telegram — <u>@Ongaku_Manager</u>, и он поможет купить подписку.</span>'+icon('chevron-right')+'</a>'+
+        'Напиши нашему менеджеру в Telegram — <u>@seele_manager</u>, и он поможет купить подписку.</span>'+icon('chevron-right')+'</a>'+
       '<p class="premium-message listener-status" role="status"></p>'+
       '<section class="premium-features"><h2>Что входит</h2><div class="premium-feature-grid">'+features.map(([glyph,title,text])=>
         '<article>'+icon(glyph)+'<h3>'+title+'</h3><p>'+text+'</p></article>').join('')+'</div></section>'+
       '<p class="premium-fine">Premium меняет только внешний вид — музыка, поиск и всё остальное остаются бесплатными. '+
-      'Оплата проходит через Stripe, подписка включается автоматически сразу после оплаты. Из России — через менеджера в Telegram @Ongaku_Manager.</p>';
+      'Оплата проходит через Stripe, подписка включается автоматически сразу после оплаты. Из России — через менеджера в Telegram @seele_manager.</p>';
     fillMini(page.querySelector('.premium-hero-card'),preview);
     const message=page.querySelector('.premium-message');
     page.querySelectorAll('.premium-buy').forEach(button=>button.addEventListener('click',async()=>{
@@ -367,15 +367,15 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
     return false;
   }
   // Owner panel in my profile: give Premium by @nickname and see who has it.
-  const grantErrors={not_found:'Такого пользователя нет. Проверь @никнейм.',invalid_days:'Выбери срок.',forbidden:'Выдавать Premium может только владелец.'};
+  const grantErrors={not_found:'Такого пользователя нет. Проверь @юзернейм.',invalid_days:'Выбери срок.',forbidden:'Выдавать Premium может только владелец.'};
   function ownerPanel() {
     return '<section class="listener-card premium-owner"><h2>'+gem+'Панель владельца</h2>'+
       '<h3>Пользователи</h3><div class="owner-stats" role="status">Загружаем…</div>'+
       '<h3>Выдать Premium</h3>'+
-      '<form class="premium-owner-form"><input class="field" id="grant-person" placeholder="@никнейм" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="40" aria-label="Никнейм" required>'+
+      '<form class="premium-owner-form"><input class="field" id="grant-person" placeholder="@юзернейм" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="40" aria-label="Никнейм" required>'+
       termFields()+
       '<button class="primary-button" type="submit">Выдать</button></form><p class="listener-status" role="status"></p>'+
-      '<h3>Выдать часы прослушивания</h3><form class="premium-owner-form hours-form"><input class="field" id="hours-person" placeholder="@никнейм" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="40" aria-label="Никнейм" required>'+
+      '<h3>Выдать часы прослушивания</h3><form class="premium-owner-form hours-form"><input class="field" id="hours-person" placeholder="@юзернейм" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="40" aria-label="Никнейм" required>'+
       '<input class="field hours-input" id="hours-amount" type="number" step="0.5" min="-100000" max="100000" value="10" aria-label="Часы" required><span class="hours-unit">ч</span>'+
       '<button class="primary-button" type="submit">Выдать</button></form><p class="listener-status hours-status" role="status">Можно и себе. Минус перед числом — забрать часы.</p>'+
       '<h3>У кого есть Premium</h3><div class="premium-owner-list" role="status">Загружаем…</div></section>';
@@ -413,7 +413,7 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
       event.preventDefault();
       const person=hoursForm.querySelector('#hours-person').value.trim().replace(/^@/,'').toLowerCase();
       const hours=Number(hoursForm.querySelector('#hours-amount').value);
-      if(!person || !hours){hoursOut.textContent='Впиши @никнейм и количество часов.';hoursOut.classList.add('error');return;}
+      if(!person || !hours){hoursOut.textContent='Впиши @юзернейм и количество часов.';hoursOut.classList.add('error');return;}
       const button=hoursForm.querySelector('[type="submit"]');
       button.disabled=true;hoursOut.textContent='Выдаём…';hoursOut.classList.remove('error');
       try {

@@ -685,13 +685,99 @@ function deezerTrack(item,via) {
   return {id:'deezer:'+item.id,title:clean(item.title),artist:clean(item.artist.name),album:clean(item.album?.title),
     duration:Number(item.duration)||0,cover:https(item.album?.cover_xl||item.album?.cover_big||item.album?.cover_medium),
     preview:https(item.preview),popularity:Math.max(0,Number(item.rank)||0),bpm:Number(item.bpm)||0,
+    explicit:item.explicit_lyrics===true,
     platform:'deezer',deezer:'https://www.deezer.com/track/'+item.id,related:true,via};
+}
+// Плейлисты Deezer под настроение и темп — в них треки уже подобраны людьми под «грустное», «медленное» и т. п.
+const wavePlaylistQueries={
+  sad:{ru:['грустные песни','грустный рэп','песни про любовь грустные'],all:['sad songs','sad hits','heartbreak']},
+  chill:{ru:['спокойная музыка','чилл','вечерний вайб'],all:['chill vibes','chill hits','late night vibes']},
+  up:{ru:['хорошее настроение','танцевальные хиты','русские хиты'],all:['happy hits','feel good','good vibes']},
+  phonk:{ru:['фонк'],all:['phonk']},
+  slow:{ru:['медленные песни','спокойные песни'],all:['slow songs','acoustic chill']},
+  fast:{ru:['энергичная музыка','для тренировки'],all:['workout','energy booster']}
+};
+async function moodPlaylistTracks(query,offset) {
+  const found=((await deezer('/search/playlist',{q:query,limit:6},24*3600000)).data||[]).filter(item=>item.nb_tracks>=15);
+  const list=found[offset%Math.max(1,found.length)];
+  if(!list)return {data:[]};
+  const tracks=((await deezer('/playlist/'+list.id+'/tracks',{limit:100},12*3600000)).data||[]);
+  // Берём разные куски плейлиста на разных подборках, чтобы волна не повторялась.
+  const start=(offset*17)%Math.max(1,tracks.length);
+  return {data:[...tracks.slice(start),...tracks.slice(0,start)].slice(0,25)};
+}
+// Подробности трека (темп, громкость, мат) — без них «медленное» и «грустное» угадывались плохо.
+// У Deezer строгий лимит запросов (а все люди ходят к нему с общих адресов Cloudflare), поэтому:
+// каждый трек проверяем один раз и запоминаем в базе (seele_track_features), а за один подбор спрашиваем
+// у Deezer не больше 30 новых треков. Чем больше слушают — тем больше треков уже проверено.
+async function enrichWaveTracks(tracks,db,limit=40) {
+  const ids=[...new Set(tracks.map(item=>Number(item.id.slice(7))).filter(Number.isSafeInteger))];
+  const known=new Map();
+  if(db && ids.length) {
+    try {
+      // В одном запросе к базе Cloudflare — не больше 100 значений, поэтому читаем частями по 90.
+      for(let i=0;i<ids.length;i+=90) {
+        const part=ids.slice(i,i+90);
+        const rows=(await db.prepare('SELECT id,bpm,gain,explicit FROM seele_track_features WHERE id IN ('+part.map(()=>'?').join(',')+')')
+          .bind(...part).all()).results||[];
+        for(const row of rows)known.set(Number(row.id),row);
+      }
+    } catch {}
+  }
+  const apply=(item,row)=>{
+    item.bpm=Number(row.bpm)||item.bpm||0;
+    item.gain=row.gain===null||row.gain===undefined?null:Number(row.gain);
+    if(row.explicit!==null&&row.explicit!==undefined)item.explicit=!!row.explicit;
+  };
+  const missing=[];
+  for(const item of tracks) {
+    const row=known.get(Number(item.id.slice(7)));
+    if(row)apply(item,row);else missing.push(item);
+  }
+  // Новые треки — поровну из каждого источника; первыми — плейлисты под настроение и темп: они чаще попадают в волну.
+  const groups=new Map();
+  const first=item=>item.via==='mood'||item.via==='tempo'?0:1;
+  for(const item of [...missing].sort((x,y)=>first(x)-first(y))){if(!groups.has(item.via))groups.set(item.via,[]);groups.get(item.via).push(item);}
+  const queue=[];
+  for(let i=0;queue.length<limit && [...groups.values()].some(list=>i<list.length);i++)
+    for(const list of groups.values())if(list[i] && queue.length<limit)queue.push(list[i]);
+  const started=Date.now(), learned=[];
+  const lookup=async item=>{
+    for(let attempt=0;attempt<2;attempt++) {
+      try {return await deezer('/track/'+item.id.slice(7),{},24*3600000);}
+      catch(error) {
+        // Код 4 — «превышен лимит»: немного ждём и пробуем ещё раз, но не дольше 5 секунд на всё.
+        if(String(error?.message)!=='Deezer 4' || Date.now()-started>5000)return null;
+        await new Promise(resolve=>setTimeout(resolve,1200));
+      }
+    }
+    return null;
+  };
+  const work=async()=>{
+    for(let item;(item=queue.shift());) {
+      const data=await lookup(item);
+      if(!data)continue;
+      const row={id:Number(item.id.slice(7)),bpm:Number(data.bpm)||0,
+        gain:Number.isFinite(Number(data.gain))?Number(data.gain):null,
+        explicit:typeof data.explicit_lyrics==='boolean'?+data.explicit_lyrics:null};
+      apply(item,row);
+      learned.push(row);
+    }
+  };
+  await Promise.all(Array.from({length:3},work));
+  if(db && learned.length) {
+    try {
+      await db.batch(learned.map(row=>db.prepare(
+        'INSERT OR REPLACE INTO seele_track_features (id,bpm,gain,explicit,at) VALUES (?,?,?,?,?)'
+      ).bind(row.id,row.bpm,row.gain,row.explicit,Date.now())));
+    } catch {}
+  }
 }
 const waveColdStart={
   ru:['Макс Корж','Zivert','Скриптонит','Miyagi & Andy Panda','Баста','Три дня дождя','MACAN','Земфира'],
   all:['The Weeknd','Tame Impala','M83','Daft Punk','ODESZA','Arctic Monkeys','Lana Del Rey','Kendrick Lamar']
 };
-async function waveMix(url) {
+async function waveMix(url,env) {
   const get=name=>(url.searchParams.get(name)||'').slice(0,200);
   const mode=['personal','discovery','artists','track'].includes(get('mode'))?get('mode'):'personal';
   const taste=['fresh','liked','popular'].includes(get('taste'))?get('taste'):'fresh';
@@ -731,6 +817,14 @@ async function waveMix(url) {
   }
   if(taste==='popular' || cold)add(deezer('/chart/0/tracks',{limit:40}),'chart');
   if(mood==='phonk')add(deezer('/search',{q:'phonk',limit:30}),'mood');
+  // Подборки под настроение и темп (плейлисты, собранные людьми) — на случай, если у любимых артистов мало подходящего.
+  const playlistLang=lang==='ru'?'ru':'all';
+  for(const key of [mood,tempo]) {
+    const queries=wavePlaylistQueries[key]?.[playlistLang];
+    // «Чилл» и «Средне» — по умолчанию у всех: туда общие плейлисты не подмешиваем, волна остаётся своей.
+    if(!queries || (key===tempo && tempo==='medium') || (key===mood && mood==='chill' && tempo==='medium'))continue;
+    add(moodPlaylistTracks(queries[offset%queries.length],Math.floor(offset/queries.length)),key===mood?'mood':'tempo');
+  }
   const seen=new Set(), tracks=[];
   const skip=normalize(seedTitle)+'|'+normalize(seedArtist);
   for(const item of (await Promise.all(jobs)).flat()) {
@@ -739,16 +833,12 @@ async function waveMix(url) {
     seen.add(key);
     tracks.push(item);
   }
-  // Tempo is only known per track: look it up for a limited number of candidates.
-  if(['slow','fast'].includes(tempo) || ['up','chill','sad'].includes(mood)) {
-    const sample=tracks.slice(0,36);
-    await Promise.all(sample.map(async item=>{
-      try {item.bpm=Number((await deezer('/track/'+item.id.slice(7),{},24*3600000)).bpm)||0;} catch {}
-    }));
-  }
+  // Темп и громкость есть только в карточке трека — узнаём их для всех кандидатов (раньше только для первых 36,
+  // и остальные проходили в волну без проверки).
+  if(['slow','fast'].includes(tempo) || ['up','chill','sad'].includes(mood))await enrichWaveTracks(tracks,env?.DB);
   return {tracks,seeds:artists.map(item=>item.name),cold};
 }
-export async function api(request, url) {
+export async function api(request, url, env) {
   try {
     const provider = url.searchParams.get('platform');
     if (url.pathname === '/api/cover') return await coverProxy(url);
@@ -758,7 +848,7 @@ export async function api(request, url) {
       return Response.json(Array.isArray(found)?{streams:found}:found,{headers:{'Cache-Control':'no-store'}});
     }
     if (url.pathname === '/api/wave/mix') {
-      return Response.json(await waveMix(url),{headers:{'Cache-Control':'no-store'}});
+      return Response.json(await waveMix(url,env),{headers:{'Cache-Control':'no-store'}});
     }
     if (url.pathname === '/api/wave/related') {
       const artist=(url.searchParams.get('artist')||'').trim().slice(0,100);

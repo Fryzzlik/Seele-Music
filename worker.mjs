@@ -71,7 +71,7 @@ export default {
         if(path.startsWith('/api/people/'))return await personProfile(request,url,env.DB,account,env.VOLNA_OWNER_ID);
         if(!readMethods.has(request.method))return accessReply({error:'method_not_allowed'},405);
         if(path==='/api/lyrics/ai')return await aiLyrics(request,url,env);
-        const response=await api(request,url);
+        const response=await api(request,url,env);
         const headers=new Headers(response.headers);
         // Обложки через сервер браузер может хранить у себя неделю (только у этого человека — private).
         if(path!=='/api/cover' || !response.ok)headers.set('Cache-Control',accountHeaders['Cache-Control']);
@@ -87,7 +87,9 @@ export default {
         return account.admin?adminPage(language,Boolean(ownerAccount(request,env))):new Response(translate('Доступ разрешён только владельцу.'),{status:403,headers:accountHeaders});
       }
       return serveVolnaAsset(request,path==='/'?'/index.html':path,account);
-    } catch {
+    } catch(error) {
+      // Пишем причину в лог Cloudflare (wrangler tail), чтобы такие сбои можно было найти.
+      console.error('seele 503',request.method,path,String(error?.stack||error).slice(0,600));
       if(path.startsWith('/api/'))return accessReply({error:'storage_unavailable'},503);
       return new Response(translate('Сайт временно недоступен. Попробуй ещё раз.'),{status:503,headers:accountHeaders});
     }
