@@ -78,6 +78,13 @@
       "when": 1796100000000,
       "tag": "0010_member_last_seen",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796200000000,
+      "tag": "0012_status_checks",
+      "breakpoints": true
     }
   ]
 }

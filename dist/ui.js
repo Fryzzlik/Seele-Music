@@ -67,8 +67,8 @@ export const legends = {
   taste:{label:'Характер',icon:'compass',choices:{fresh:'Незнакомое',liked:'Любимое',popular:'Популярное'}},
   tempo:{label:'Темп',icon:'timer',choices:{slow:'Медленно',medium:'Средне',fast:'Быстро'}},
   language:{label:'Язык треков',icon:'music',choices:{auto:'По библиотеке',ru:'Русский',all:'Любой язык'}},
-  // Откуда волна берёт звук. «Авто» — как раньше: самый быстрый рабочий источник.
-  source:{label:'Источник звука',icon:'audio',choices:{auto:'Авто',youtube:'YouTube',soundcloud:'SoundCloud',spotify:'Spotify'}}
+  // Откуда волна берёт звук. «Авто» — самый быстрый рабочий источник. Spotify нет: без входа он даёт только 30 секунд.
+  source:{label:'Источник звука',icon:'audio',choices:{auto:'Авто',youtube:'YouTube',soundcloud:'SoundCloud'}}
 };
 export const themes = {
   aurora:{free:true,label:"Аврора",accent:"#a78bff",bright:"#d9ceff",rgb:"167,139,255",hue:"0deg",accent2:"#5fe3ff",bg:"#09080f",side:"#100e19",panel:"#13111d",surface:"#1b1828"},

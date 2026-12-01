@@ -35,6 +35,9 @@ export default {
     try {
       if(path==='/api/access/login')return accessReply({error:'codes_disabled'},410);
       if(path==='/api/auth/config')return authConfig(env);
+      // Состояние сервера для status.seele-music.cc: без входа, только «работает / нет» и время ответа.
+      if(path==='/api/health' && readMethods.has(request.method))
+        return Response.json(await healthReport(env),{headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':'*'}});
       if(path==='/api/auth/register')return await registerWithPassword(request,url,env);
       if(path==='/api/auth/login')return await loginWithPassword(request,url,env);
       if(path==='/api/auth/google')return await loginWithGoogle(request,url,env);

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#09080f">
+<title>Состояние Seele</title>
+<meta name="description" content="Работает ли сейчас Seele: сайт, вход, поиск музыки и «Моя волна». Проверка из твоей сети.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+:root{--bg:#09080f;--panel:#13111d;--line:#24203a;--text:#f6f4ff;--muted:#a19cb8;--accent:#a78bff;--ok:#39d887;--warn:#f3c969;--bad:#ff6b7a;--none:#2c2840}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:760px;margin:0 auto;padding:32px 18px 56px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:22px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:20px;color:var(--text);text-decoration:none}
+.brand img{width:32px;height:32px}
+.brand span{color:var(--muted);font-weight:400;font-size:15px}
+a{color:var(--accent)}
+.open{font-size:14px;padding:8px 14px;border:1px solid var(--line);border-radius:999px;text-decoration:none;color:var(--text)}
+.open:hover{border-color:var(--accent)}
+.banner{display:flex;gap:14px;align-items:center;padding:18px 20px;border-radius:16px;background:var(--panel);border:1px solid var(--line);margin-bottom:26px}
+.banner .dot{width:14px;height:14px;border-radius:50%;flex:none;background:var(--none)}
+.banner h1{margin:0;font-size:20px;font-weight:600}
+.banner p{margin:2px 0 0;color:var(--muted);font-size:14px}
+.banner.ok .dot{background:var(--ok);box-shadow:0 0 0 6px rgba(57,216,135,.15)}
+.banner.warn .dot{background:var(--warn);box-shadow:0 0 0 6px rgba(243,201,105,.15)}
+.banner.bad .dot{background:var(--bad);box-shadow:0 0 0 6px rgba(255,107,122,.15)}
+h2{font-size:15px;font-weight:600;color:var(--muted);margin:30px 0 10px;letter-spacing:.02em}
+.list{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.row{padding:14px 18px;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.name{font-weight:600}
+.desc{color:var(--muted);font-size:13px;margin-top:1px}
+.state{font-size:13px;white-space:nowrap;display:flex;align-items:center;gap:7px}
+.state i{width:9px;height:9px;border-radius:50%;background:var(--none);display:inline-block}
+.state.ok i{background:var(--ok)}.state.bad i{background:var(--bad)}.state.warn i{background:var(--warn)}
+.state small{color:var(--muted)}
+.bars{display:flex;gap:2px;margin-top:10px;height:22px}
+.bars b{flex:1;border-radius:2px;background:var(--none)}
+.bars b.ok{background:var(--ok)}.bars b.warn{background:var(--warn)}.bars b.bad{background:var(--bad)}
+.axis{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:4px}
+.net .row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.hint{margin-top:12px;padding:14px 16px;border-radius:12px;background:rgba(167,139,255,.08);border:1px solid rgba(167,139,255,.25);font-size:14px}
+.hint:empty{display:none}
+button{font:inherit;color:var(--text);background:transparent;border:1px solid var(--line);border-radius:999px;padding:7px 14px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+ol{margin:0;padding:16px 18px 16px 38px;background:var(--panel);border:1px solid var(--line);border-radius:16px}
+ol li{margin:6px 0}
+footer{margin-top:34px;color:var(--muted);font-size:13px;text-align:center}
+@media (max-width:520px){.head{flex-direction:column;align-items:flex-start;gap:4px}.brand span{display:none}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a class="brand" href="https://seele-music.cc"><img src="/favicon.svg" alt="">Seele <span>· состояние сервиса</span></a>
+    <a class="open" href="https://seele-music.cc">Открыть Seele</a>
+  </header>
+
+  <section class="banner" id="banner" aria-live="polite">
+    <span class="dot"></span>
+    <div><h1 id="summary">Проверяем…</h1><p id="checked">Собираем данные о сервере</p></div>
+  </section>
+
+  <h2>Сервер Seele</h2>
+  <div class="list" id="parts"></div>
+
+  <h2>Проверка из твоей сети</h2>
+  <div class="list net" id="net"></div>
+  <div class="hint" id="net-hint"></div>
+  <p style="margin:10px 0 0"><button id="net-again" type="button">Проверить ещё раз</button></p>
+
+  <h2>Если плеер не работает</h2>
+  <ol>
+    <li>Посмотри наверх: если там красное — проблема у нас, мы уже чиним. Ничего делать не нужно.</li>
+    <li>Если всё зелёное — обнови страницу с очисткой кэша: <b>Ctrl + F5</b> (на телефоне — закрой и снова открой приложение).</li>
+    <li>Если в блоке «Проверка из твоей сети» что-то красное — это ограничение твоего провайдера. В приложении Seele для Android можно включить DNS в настройках.</li>
+    <li>Не помогло — напиши нам в Telegram: <a href="https://t.me/Ongaku_Manager">@Ongaku_Manager</a>. Пришли скриншот этой страницы.</li>
+  </ol>
+
+  <footer>Страница обновляется сама каждую минуту · <a href="https://seele-music.cc">seele-music.cc</a></footer>
+</main>
+<script src="/status.js" defer></script>
+</body>
+</html>

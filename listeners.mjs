@@ -12,15 +12,38 @@ function pinnedTracks(json) {
 const visibleProfile='(p.account_id=? OR EXISTS (SELECT 1 FROM volna_members m WHERE m.id=p.account_id AND m.disabled_at IS NULL))';
 const listenerView=db=>db.withSession?db.withSession('first-primary'):db;
 
+// Список всех видимых людей запоминается в памяти Worker на минуту. Раньше каждый поиск («Везде» ищет и людей)
+// и каждое место в рейтинге читали всю таблицу — тысячи строк базы на один запрос.
+const peopleTtl=60000;
+let peopleCache=null;
+async function everyone(db,ownerId) {
+  const now=Date.now();
+  // Кэш только на настоящей базе Cloudflare (у неё есть withSession); локальная копия и тесты читают базу всегда.
+  const ttl=db.withSession?peopleTtl:0;
+  if(peopleCache && peopleCache.db===db && peopleCache.owner===(ownerId||'') && now-peopleCache.at<ttl)return peopleCache.pending;
+  const entry={db,owner:ownerId||'',at:now,refs:null};
+  entry.pending=Promise.resolve().then(()=>listenerView(db).prepare(
+    'SELECT a.id AS account_id,p.handle,coalesce(p.nickname,a.name,?) AS nickname,p.avatar_key,p.bio,p.style_json,'+
+    'coalesce(p.listening_ms,0) AS listening_ms FROM (SELECT id,name FROM volna_members WHERE disabled_at IS NULL '+
+    'UNION SELECT ?,NULL WHERE NOT EXISTS (SELECT 1 FROM volna_members WHERE id=?)) a '+
+    'LEFT JOIN volna_listener_profiles p ON p.account_id=a.id ORDER BY listening_ms DESC LIMIT 20000'
+  ).bind('Владелец',ownerId||'',ownerId||'').all()).then(result=>result.results||[]);
+  entry.pending.catch(()=>{if(peopleCache===entry)peopleCache=null;});
+  peopleCache=entry;
+  return entry.pending;
+}
 // Place in the listening ranking (same rules as the leaderboard); null until something was listened to.
-async function listenerRank(db,accountId,ownerId) {
-  const row=await listenerView(db).prepare(
-    'SELECT me.listening_ms AS ms,(SELECT count(*) FROM volna_listener_profiles p WHERE p.listening_ms>0 AND '+visibleProfile+
-    ' AND (p.listening_ms>me.listening_ms OR (p.listening_ms=me.listening_ms AND p.account_id<me.account_id))) AS ahead,'+
-    '(SELECT count(*) FROM volna_listener_profiles p WHERE p.listening_ms>0 AND '+visibleProfile+') AS total '+
-    'FROM volna_listener_profiles me WHERE me.account_id=?'
-  ).bind(ownerId||'',ownerId||'',accountId).first();
-  return row?.ms>0?{rank:row.ahead+1,ranked:row.total}:{rank:null,ranked:row?.total||0};
+// ms — свежее время прослушивания этого человека; остальных берём из списка (он отстаёт максимум на минуту).
+async function listenerRank(db,accountId,ownerId,ms) {
+  const people=await everyone(db,ownerId);
+  ms=ms||0;
+  let ahead=0,total=ms>0?1:0;
+  for(const person of people) {
+    if(person.account_id===accountId || !(person.listening_ms>0))continue;
+    total++;
+    if(person.listening_ms>ms || (person.listening_ms===ms && person.account_id<accountId))ahead++;
+  }
+  return ms>0?{rank:ahead+1,ranked:total}:{rank:null,ranked:total};
 }
 async function listenerSnapshot(db,account,ownerId) {
   const row=await listenerView(db).prepare(
@@ -37,7 +60,7 @@ async function listenerSnapshot(db,account,ownerId) {
     bio:row?.bio || '',
     banner:bannerLink(row?.banner_key),
     pinned:pinnedTracks(row?.pinned_json),
-    ...await listenerRank(db,account.id,ownerId).catch(()=>({rank:null,ranked:0})),
+    ...await listenerRank(db,account.id,ownerId,row?.listening_ms||0).catch(()=>({rank:null,ranked:0})),
     premium:premium.active,
     premiumUntil:premium.until,
     style:parseStyle(row?.style_json),
@@ -139,6 +162,7 @@ async function listenerProfile(request,url,db,account,ownerId) {
       throw error;
     }
   }
+  peopleCache=null; // новый ник или имя сразу находятся в поиске
   return listenerSnapshot(db,account,ownerId);
 }
 async function listenerAvatar(request,url,db,ownerId) {
@@ -242,8 +266,8 @@ async function searchPeople(request,url,db,ownerId) {
   if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
   const query=(url.searchParams.get('q')||'').trim().toLowerCase().replace(/^@/,'').slice(0,40);
   if(!query)return accessReply({people:[]});
-  // Few thousand people at most: filter in JS so Cyrillic names match without case problems.
-  const rows=await listenerView(db).prepare(everyoneSql+' ORDER BY listening_ms DESC LIMIT 5000').bind('Владелец',ownerId||'',ownerId||'').all();
+  // Фильтруем в JS (кириллица без проблем с регистром) по списку из памяти — база не читается на каждый поиск.
+  const rows={results:await everyone(db,ownerId)};
   const name=folded(query);
   const rank=row=>{
     const handle=row.handle||'', nick=folded(row.nickname);
@@ -264,14 +288,29 @@ async function personProfile(request,url,db,account,ownerId) {
   if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
   const key=decodeURIComponent(url.pathname.split('/').at(-1)||'').toLowerCase().replace(/^@/,'');
   let row=null;
+  let accountId=null;
   if(/^~[0-9a-f]{16}$/.test(key)) {
-    const rows=await listenerView(db).prepare(everyoneSql).bind('Владелец',ownerId||'',ownerId||'').all();
-    for(const candidate of rows.results||[]) if(await personRef(candidate.account_id)===key){row=candidate;break;}
+    // Ссылки ~xxxx считаем один раз на весь список, а не на каждый запрос.
+    const people=await everyone(db,ownerId), entry=peopleCache;
+    let refs=entry?.rows===people?entry.refs:null;
+    if(!refs) {
+      refs=new Map(await Promise.all(people.map(async person=>[await personRef(person.account_id),person.account_id])));
+      if(entry) {entry.rows=people;entry.refs=refs;}
+    }
+    accountId=refs.get(key)||null;
   } else if(handlePattern.test(key)) {
-    row=await listenerView(db).prepare('SELECT * FROM ('+everyoneSql+') WHERE handle=?').bind('Владелец',ownerId||'',ownerId||'',key).first();
+    // По @нику — сразу через индекс, без перебора всех людей.
+    accountId=(await listenerView(db).prepare('SELECT account_id FROM volna_listener_profiles WHERE handle=?').bind(key).first())?.account_id||null;
   }
+  // Полная строка одного человека (с теми же правилами видимости, что и раньше).
+  if(accountId)row=await listenerView(db).prepare(
+    'SELECT a.id AS account_id,p.handle,coalesce(p.nickname,a.name,?) AS nickname,p.avatar_key,p.bio,p.banner_key,p.pinned_json,p.style_json,'+
+    'coalesce(p.listening_ms,0) AS listening_ms FROM (SELECT id,name FROM volna_members WHERE id=? AND disabled_at IS NULL '+
+    'UNION SELECT ?,NULL WHERE ?=? AND NOT EXISTS (SELECT 1 FROM volna_members WHERE id=?)) a '+
+    'LEFT JOIN volna_listener_profiles p ON p.account_id=a.id'
+  ).bind('Владелец',accountId,accountId,accountId,ownerId||'',accountId).first();
   if(!row)return accessReply({error:'not_found'},404);
   return accessReply({...await personCard(row),banner:bannerLink(row.banner_key),pinned:pinnedTracks(row.pinned_json),
-    listeningMs:row.listening_ms||0,self:row.account_id===account.id,...await listenerRank(db,row.account_id,ownerId),
+    listeningMs:row.listening_ms||0,self:row.account_id===account.id,...await listenerRank(db,row.account_id,ownerId,row.listening_ms||0),
     ...await premiumLook(db,row.account_id,!!account?.admin)});
 }

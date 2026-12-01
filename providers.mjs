@@ -634,8 +634,9 @@ async function soundCloudStream(link,allowHls) {
   const page=https(link);
   if(!page.startsWith(origins.soundcloud+'/'))return [];
   const track=await soundCloudJson('/resolve',{url:page});
-  if(track?.kind!=='track' || track.policy==='BLOCK')return [];
-  if(track.policy==='SNIP' || (track.media?.transcodings||[]).every(item=>item.snipped))return {snipped:true,streams:[]};
+  if(track?.kind!=='track')return [];
+  // BLOCK (закрыт для региона) и SNIP (платный Go+) — полного звука нет, окно SoundCloud дало бы тишину или 30 секунд.
+  if(track.policy==='BLOCK' || track.policy==='SNIP' || (track.media?.transcodings||[]).every(item=>item.snipped))return {snipped:true,streams:[]};
   const options=(track.media?.transcodings||[]).filter(item=>!item.snipped && https(item.url)
     && !/opus|ogg/i.test(item.format?.mime_type||''));
   const progressive=options.filter(item=>item.format?.protocol==='progressive');
@@ -876,4 +877,34 @@ async function aiLyrics(request,url,env) {
   if(lines.length>=3)await env.DB.prepare('INSERT OR REPLACE INTO volna_ai_lyrics (lyrics_key,lines,duration,created_at) VALUES (?,?,?,?)')
     .bind(key,JSON.stringify(lines),audio.duration||null,Date.now()).run();
   return Response.json({lines,duration:audio.duration,source:'ai'});
+}
+
+// ---------- Состояние сервера для страницы status.seele-music.cc ----------
+// Проверяем то, без чего плеер не работает: базу, поиск на YouTube/SoundCloud/Spotify и подбор волны (Deezer).
+// Результат помним минуту, чтобы частые заходы на страницу статуса не нагружали сервисы.
+let healthCache=null;
+async function healthCheck(run) {
+  const started=Date.now();
+  try {
+    const ok=await Promise.race([run(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('timeout')),7000))]);
+    return {ok:ok!==false,ms:Date.now()-started};
+  } catch(error) {
+    return {ok:false,ms:Date.now()-started,error:String(error?.message||error).slice(0,80)};
+  }
+}
+async function healthReport(env) {
+  if(healthCache && Date.now()-healthCache.at<60000)return healthCache.pending;
+  const entry={at:Date.now()};
+  entry.pending=(async()=>{
+    const [database,youtube,soundcloud,spotify,wave]=await Promise.all([
+      healthCheck(async()=>(await env.DB.prepare('SELECT ? AS ok').bind(1).first())?.ok===1),
+      healthCheck(async()=>(await search('youtube','lofi music','tracks')).tracks.length>0),
+      healthCheck(async()=>{await soundCloudClient();return (await soundCloudSearch('lofi','tracks')).tracks.length>0;}),
+      healthCheck(async()=>(await searchSpotify('lofi','tracks')).tracks.length>0),
+      healthCheck(async()=>((await deezer('/chart/0/tracks',{limit:3},60000))?.data||[]).length>0)
+    ]);
+    return {checks:{database,youtube,soundcloud,spotify,wave},time:Date.now()};
+  })();
+  healthCache=entry;
+  return entry.pending;
 }

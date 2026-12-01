@@ -1,0 +1,117 @@
+// Клиент страницы состояния: рисует статус сервера, историю за сутки и проверяет сеть человека.
+(function () {
+  var parts = [
+    ['site', 'Сайт и вход', 'Открывается ли seele-music.cc, регистрация и вход'],
+    ['database', 'Аккаунты и библиотека', 'Лайки, плейлисты, профили, Premium'],
+    ['youtube', 'YouTube', 'Поиск треков и звук с YouTube'],
+    ['soundcloud', 'SoundCloud', 'Поиск треков и звук с SoundCloud'],
+    ['spotify', 'Spotify', 'Поиск треков и перенос лайков'],
+    ['wave', 'Моя волна', 'Подбор треков для волны']
+  ];
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var time = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
+
+  // 48 полосок по 30 минут за последние сутки.
+  function bars(history, key, now) {
+    var slots = [], size = 30 * 60000, start = now - 48 * size;
+    for (var i = 0; i < 48; i++) slots.push({ ok: 0, all: 0 });
+    history.forEach(function (row) {
+      var index = Math.floor((row.at - start) / size);
+      if (index < 0 || index >= 48) return;
+      slots[index].all++;
+      if (row[key]) slots[index].ok++;
+    });
+    var up = 0, total = 0;
+    var html = slots.map(function (slot, i) {
+      total += slot.all; up += slot.ok;
+      var from = new Date(start + i * size);
+      var cls = !slot.all ? '' : slot.ok === slot.all ? 'ok' : slot.ok ? 'warn' : 'bad';
+      var label = time.format(from) + ' — ' + (!slot.all ? 'нет данных' : slot.ok === slot.all ? 'работало' : slot.ok ? 'были сбои' : 'не работало');
+      return '<b class="' + cls + '" title="' + label + '"></b>';
+    }).join('');
+    return { html: html, uptime: total ? Math.round(up / total * 1000) / 10 : null };
+  }
+
+  function render(data) {
+    var now = data.server || Date.now();
+    var current = data.now && data.now.checks;
+    var broken = parts.filter(function (p) { return current && !current[p[0]].ok; });
+    var banner = $('banner');
+    if (!current) {
+      banner.className = 'banner warn';
+      $('summary').textContent = 'Не удалось проверить сервер';
+      $('checked').textContent = 'Попробуем ещё раз через минуту';
+    } else if (!current.site.ok) {
+      banner.className = 'banner bad';
+      $('summary').textContent = 'Seele сейчас недоступен';
+      $('checked').textContent = 'Мы уже знаем о проблеме · проверено в ' + time.format(new Date(data.now.at));
+    } else if (broken.length) {
+      banner.className = 'banner warn';
+      $('summary').textContent = 'Частичные проблемы: ' + broken.map(function (p) { return p[1]; }).join(', ');
+      $('checked').textContent = 'Остальное работает · проверено в ' + time.format(new Date(data.now.at));
+    } else {
+      banner.className = 'banner ok';
+      $('summary').textContent = 'Всё работает';
+      $('checked').textContent = 'Проверено в ' + time.format(new Date(data.now.at));
+    }
+    $('parts').innerHTML = parts.map(function (p) {
+      var item = current && current[p[0]];
+      var cls = !item ? '' : item.ok ? 'ok' : 'bad';
+      var text = !item ? 'нет данных' : item.ok ? 'работает' : 'не работает';
+      var ms = item && item.ok && item.ms != null ? ' <small>' + (item.ms < 1000 ? item.ms + ' мс' : (item.ms / 1000).toFixed(1) + ' с') + '</small>' : '';
+      var day = bars(data.history || [], p[0], now);
+      return '<div class="row"><div class="head"><div><div class="name">' + esc(p[1]) + '</div><div class="desc">' + esc(p[2]) + '</div></div>' +
+        '<div class="state ' + cls + '"><i></i>' + text + ms + '</div></div>' +
+        '<div class="bars" aria-hidden="true">' + day.html + '</div>' +
+        '<div class="axis"><span>24 часа назад</span><span>' + (day.uptime == null ? 'история копится' : 'работало ' + day.uptime + '% времени') + '</span><span>сейчас</span></div></div>';
+    }).join('');
+  }
+
+  function load() {
+    fetch('/api/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(render).catch(function () {
+      render({ now: null, history: [] });
+    });
+  }
+
+  // Проверка из браузера человека: дотягивается ли его сеть до Seele, YouTube и SoundCloud.
+  var targets = [
+    ['seele', 'Seele', 'https://seele-music.cc/assets/favicon.svg'],
+    ['youtube', 'YouTube', 'https://www.youtube.com/iframe_api'],
+    ['soundcloud', 'SoundCloud', 'https://w.soundcloud.com/player/api.js']
+  ];
+  function probe(url) {
+    var started = Date.now();
+    var controller = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { if (controller) controller.abort(); }, 8000);
+    return fetch(url + (url.indexOf('?') < 0 ? '?' : '&') + 't=' + started, { mode: 'no-cors', cache: 'no-store', signal: controller && controller.signal })
+      .then(function () { clearTimeout(timer); return { ok: true, ms: Date.now() - started }; })
+      .catch(function () { clearTimeout(timer); return { ok: false }; });
+  }
+  function network() {
+    $('net').innerHTML = targets.map(function (t) {
+      return '<div class="row"><span class="name">' + t[1] + '</span><span class="state" id="net-' + t[0] + '"><i></i>проверяем…</span></div>';
+    }).join('');
+    $('net-hint').textContent = '';
+    Promise.all(targets.map(function (t) {
+      return probe(t[2]).then(function (result) {
+        var node = $('net-' + t[0]);
+        node.className = 'state ' + (result.ok ? 'ok' : 'bad');
+        node.innerHTML = '<i></i>' + (result.ok ? 'доступен <small>' + result.ms + ' мс</small>' : 'недоступен');
+        return result.ok;
+      });
+    })).then(function (ok) {
+      var hint = '';
+      if (!ok[0]) hint = 'Твоя сеть не пускает к Seele. Скорее всего, это ограничение провайдера: попробуй другую сеть (мобильный интернет ↔ Wi-Fi) или включи DNS в приложении Seele для Android.';
+      else if (!ok[1] && !ok[2]) hint = 'Твоя сеть не пускает ни к YouTube, ни к SoundCloud — звуку неоткуда взяться. Попробуй другую сеть или включи DNS в приложении Seele для Android.';
+      else if (!ok[1]) hint = 'YouTube в твоей сети недоступен. Seele будет брать звук с SoundCloud — часть треков может не найтись.';
+      else if (!ok[2]) hint = 'SoundCloud в твоей сети недоступен. Seele будет брать звук с YouTube.';
+      $('net-hint').textContent = hint;
+    });
+  }
+
+  $('net-again').addEventListener('click', network);
+  load();
+  network();
+  setInterval(load, 60000);
+})();

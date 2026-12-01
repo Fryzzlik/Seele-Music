@@ -1,5 +1,5 @@
 import catalog from './catalog.js?v=2';
-import {createLikesSync} from './likes-sync.js?v=23';
+import {createLikesSync} from './likes-sync.js?v=24';
 import {tasteProfile,wavePlan,orderWave,waveModes,waveLanguage,trackLanguage,artistOf,matchesWave,waveMoodEvidence} from './taste.js?v=11';
 import {previewBpm} from './wave-tempo.js';
 import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets} from './design.js?v=23';
@@ -18,7 +18,7 @@ import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './tr
 import {createLyricsView} from './lyrics.js?v=3';
 import {createListenerSession} from './listener.js?v=8';
 import {createListenerViews} from './listener-ui.js?v=26';
-import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, themes, visualNames, checkedData, load, save, browserProfile} from './ui.js?v=35';
+import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, themes, visualNames, checkedData, load, save, browserProfile} from './ui.js?v=36';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -148,6 +148,9 @@ const appleMobile=/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.pla
 // Only phones stop an embedded YouTube player when the app goes to the background.
 const mobileWeb=appleMobile || /Android|Mobile/i.test(navigator.userAgent);
 const youtubeEverywhere=()=>!mobileWeb || androidAudio.keepsVideo();
+// Окна YouTube и SoundCloud не могут сами начать играть, когда Seele в фоне (свёрнут, в трее, экран телефона выключен).
+// Раньше плеер всё равно открывал их — и музыка молча вставала до перезапуска. Приложение Android 2.2+ держит их живыми.
+const embedsWork=()=>!document.hidden || androidAudio.keepsVideo();
 const audio = createAudio({audio:$('#audio'),standby:$('#audio-next'),frame:$('#provider-playback'),youtube:youtubeInline,android:androidAudio},
   {update:refreshPlayer,ended:onEnd,error:onPlaybackError,message:toast,androidTrack:adoptAndroidTrack});
 // Last known Premium state, so Premium looks don't flicker before the profile loads.
@@ -844,11 +847,11 @@ function refreshPlayer(state = audio.state) {
     setIcon(play.querySelector('span'),engaged ? 'pause' : 'play');
     play.setAttribute('aria-label',engaged ? 'Пауза' : 'Воспроизвести');
     play.setAttribute('aria-busy',String(transitioning));
-    play.disabled = playback.loading && !engaged;
+    play.disabled = false; // во время загрузки ▶ отменяет её (см. togglePlay)
     const wave = $('#wave-play');
     setIcon(wave.firstElementChild,playback.wave && state.isPlaying ? 'pause' : 'play');
     wave.lastElementChild.textContent = playback.wave ? playback.loading ? 'Подбираем треки…' : state.isPlaying ? 'Пауза' : 'Продолжить волну' : 'Запустить волну';
-    wave.disabled = playback.wave && playback.loading;
+    wave.disabled = false;
     const mark = likeIndex(track) >= 0;
     $('#player-like').classList.toggle('active',mark);
     $('#player-like').setAttribute('aria-pressed',mark);
@@ -1201,14 +1204,17 @@ async function replenish(automatic = false) {
     unavailableTrack(true);
   }
 }
+// Spotify во встроенном плеере без входа в Spotify играет только 30 секунд. Поэтому звук для треков
+// из Spotify ищем целиком на SoundCloud и YouTube (Spotify остаётся только источником названий и обложек).
+const fullSource=kind=>kind==='spotify'?'':kind;
 function providerFor(track) {
   // В волне человек сам выбирает источник звука; если там трека нет, findTrackSource возьмёт другой.
-  if (playback.wave && data.wave.source && data.wave.source !== 'auto') return data.wave.source;
-  if (['youtube','soundcloud','spotify'].includes(track.platform)) return track.platform;
-  if (playback.likedShuffle && ['youtube','soundcloud','spotify'].includes(track.playPlatform))return track.playPlatform;
+  if (playback.wave && data.wave.source && data.wave.source !== 'auto') return fullSource(data.wave.source);
+  if (['youtube','soundcloud'].includes(track.platform)) return track.platform;
+  if (playback.likedShuffle && ['youtube','soundcloud'].includes(track.playPlatform))return track.playPlatform;
   // Выбор платформы в строке поиска действует только на треки, запущенные из поиска.
   // Волна, лайки, медиатека и плейлисты ищут звук на всех платформах.
-  return playback.fromSearch && data.source !== 'all' ? data.source : '';
+  return playback.fromSearch && data.source !== 'all' ? fullSource(data.source) : '';
 }
 function isValidVideo(video) {return /^[\w-]{11}$/.test(video || '');}
 function preparedKey(track,provider) {
@@ -1312,7 +1318,7 @@ function prepareTrack(track) {
   prepared.pending=Promise.resolve(preferredEmbed(track,provider)||findTrackSource(track,provider,signal)).then(async result=>{
     if(result?.provider==='soundcloud' && !signal.aborted) {
       const scStreams=await soundCloudStream(result.item.url,sourceSignal(signal,9000),audio.canPlayHls()).catch(()=>[]);
-      if(scStreams.length)result={...result,scStreams};
+      if(scStreams.length || scStreams.snipped)result={...result,scStreams};
     }
     prepared.source=result;
     if(!signal.aborted)audio.warmProvider(result?.provider);
@@ -1412,6 +1418,9 @@ async function startTrack(track, {personal = false, source = '', preserve = fals
   playback.background=null;
   playback.scItem=null;
   playback.scRecovered=false;
+  playback.scSnipped=false;
+  playback.scWidgetPending=false;
+  playback.ytFailed=new Set();
   playback.youtubeHandoff=null;
   playback.randomNext=null;
   playback.tried.clear();
@@ -1454,8 +1463,31 @@ async function startTrack(track, {personal = false, source = '', preserve = fals
       return;
     }
     if(plan.provider==='soundcloud') {
-      if(await playSoundCloud(plan.item,signal,{streams:plan.scStreams}) || signal.aborted)return;
-      await playFallback(track,signal,specificTrack);
+      if(await playSoundCloud(plan.item,signal,{streams:plan.scStreams,widget:false}) || signal.aborted)return;
+      // Прямого полного звука на SoundCloud нет (отрывок Go+, закрыт для региона или защищённый формат лейбла).
+      // Окно SoundCloud в таких случаях часто играет 30 секунд, поэтому сначала берём полный трек с YouTube.
+      const video=await Promise.resolve(plan.background?.youtube).catch(()=>null);
+      if(signal.aborted)return;
+      if(video?.streams?.length && sameTrack(track,playback.current) &&
+        await audio.playMedia(video.streams,'direct',{signal,track:androidMetadata(playback.current)})) {
+        if(signal.aborted)return;
+        playback.current.video=video.item.video;
+        playback.loading=false;
+        watchPlaybackStart('direct');
+        refreshPlayer();
+        return;
+      }
+      if(signal.aborted || !sameTrack(track,playback.current))return;
+      if(await tryYoutubeFallback(playback.current,signal) || signal.aborted)return;
+      // Совсем крайний случай: окно SoundCloud (кроме треков, где точно известен только отрывок).
+      if(!playback.scSnipped && embedsWork()) {
+        playback.loading=false;
+        audio.embed('soundcloud',plan.item);
+        watchPlaybackStart('soundcloud');
+        refreshPlayer();
+        return;
+      }
+      unavailableTrack(specificTrack);
       return;
     }
     playback.tried.add(plan.provider);
@@ -1467,11 +1499,16 @@ async function startTrack(track, {personal = false, source = '', preserve = fals
   }
   unavailableTrack(specificTrack);
 }
-async function playSoundCloud(item,signal,{startAt=0,streams=null}={}) {
+// widget:false — если прямого звука нет, не открывать окно SoundCloud, а вернуть false (вызвавший попробует YouTube).
+async function playSoundCloud(item,signal,{startAt=0,streams=null,widget=true}={}) {
   playback.tried.add('soundcloud');
   playback.scItem=item;
-  if(!streams?.length)streams=await soundCloudStream(item.url,sourceSignal(signal,9000),audio.canPlayHls()).catch(()=>[]);
+  if(!streams?.length && !streams?.snipped)streams=await soundCloudStream(item.url,sourceSignal(signal,9000),audio.canPlayHls()).catch(()=>[]);
   if(signal?.aborted)return true;
+  playback.scSnipped=!!streams.snipped;
+  // Платный трек SoundCloud (Go+) или закрытый для региона: бесплатно доступен только 30-секундный отрывок.
+  // Окно SoundCloud его и сыграло бы — вместо этого сообщаем «не получилось», и плеер ищет полный трек на YouTube.
+  if(streams.snipped)return false;
   if(streams.length && await audio.playMedia(streams,'sc-direct',{signal,track:androidMetadata({...playback.current,soundcloud:item.url})})) {
     if(signal?.aborted)return true;
     if(startAt>0)audio.seek(startAt);
@@ -1481,6 +1518,7 @@ async function playSoundCloud(item,signal,{startAt=0,streams=null}={}) {
     return true;
   }
   if(signal?.aborted)return true;
+  if(!widget || !embedsWork()){playback.scWidgetPending=true;return false;}
   playback.loading=false;
   audio.embed('soundcloud',item,{startAt});
   watchPlaybackStart('soundcloud');
@@ -1520,9 +1558,16 @@ async function handoffYoutubeInBackground() {
     handoff.pending=false;
     return;
   }
+  // Сначала проверяем, что у SoundCloud есть полный трек, и только потом останавливаем YouTube.
+  const streams=await soundCloudStream(alternate.url,sourceSignal(handoff.signal,9000),audio.canPlayHls()).catch(()=>[]);
+  if(!streams.length || handoff.signal?.aborted || playback.youtubeHandoff!==handoff || handoff.epoch!==playback.epoch ||
+    audio.state.mode!=='youtube') {
+    handoff.pending=false;
+    return;
+  }
   handoff.transferred=true;
   audio.pause();
-  await playSoundCloud(alternate,handoff.signal,{startAt:time});
+  await playSoundCloud(alternate,handoff.signal,{startAt:time,streams});
 }
 function alternateAudioTrack(track) {
   if(!isValidVideo(track.video))return track;
@@ -1559,7 +1604,8 @@ function unavailableTrack(force=false) {
   playback.loading = false;
   audio.reset();
   refreshPlayer();
-  if ((playback.wave || playback.likedShuffle || playback.automatic) && playback.exhausted < 5) {
+  // В фоне часть треков недоступна (нет прямого звука) — там разрешаем пропустить больше подряд, чтобы волна не вставала.
+  if ((playback.wave || playback.likedShuffle || playback.automatic) && playback.exhausted < (document.hidden?15:5)) {
     if(tooManySkips()){stopSkipping();return;}
     playback.exhausted++;
     if(!document.hidden)toast('Аудио недоступно. Переходим к следующему треку.');
@@ -1633,6 +1679,12 @@ async function onPlaybackError(kind,position=audio.state.time) {
       await playSoundCloud(playback.scItem,signal,{startAt:position});
       return;
     }
+    if(!embedsWork()) {
+      // В фоне окно SoundCloud не заиграет — сразу к следующему треку.
+      playback.loading=false;
+      unavailableTrack();
+      return;
+    }
     playback.loading=false;
     audio.embed('soundcloud',playback.scItem,{startAt:position});
     watchPlaybackStart('soundcloud');
@@ -1645,6 +1697,29 @@ async function onPlaybackError(kind,position=audio.state.time) {
   }
   if(kind==='direct' && !document.hidden && isValidVideo(track.video) && providerFor(track)==='youtube' && !playback.tried.has('youtube')) {
     playYoutubeInline(track,!playback.automatic);
+    return;
+  }
+  // Официальные клипы лейблов часто запрещают встраивание на другие сайты. Пробуем другое видео
+  // с той же песней (лирик-видео, аудио) — до двух раз.
+  playback.ytFailed||=new Set();
+  if(kind==='youtube' && embedsWork() && isValidVideo(track.video) && playback.ytFailed.size<2) {
+    playback.ytFailed.add(track.video);
+    const results=await youtubeSearch(trackQuery(alternateAudioTrack(track)),sourceSignal(signal,4500)).catch(()=>[]);
+    const next=bestMatch(track,results.filter(item=>!playback.ytFailed.has(item.video)));
+    if(epoch!==playback.epoch || signal?.aborted)return;
+    if(next && isValidVideo(next.video)) {
+      playback.current.video=next.video;
+      playYoutubeInline({...track,video:next.video,url:'https://www.youtube.com/watch?v='+next.video},false);
+      return;
+    }
+  }
+  // На SoundCloud прямого звука не было, а окно мы откладывали ради YouTube — теперь это последний вариант.
+  if(['direct','youtube'].includes(kind) && embedsWork() && playback.scWidgetPending && playback.scItem && !signal?.aborted) {
+    playback.scWidgetPending=false;
+    playback.loading=false;
+    audio.embed('soundcloud',playback.scItem);
+    watchPlaybackStart('soundcloud');
+    refreshPlayer();
     return;
   }
   if (['direct','youtube','spotify'].includes(kind) && await trySoundCloud(track,signal)) return;
@@ -1723,7 +1798,7 @@ async function startWave(mode = playback.wave ? playback.waveMode : "personal", 
   if(!listener.authorized() && !await verifyPlaybackAccess())return;
   audio.unlock();
   if (playback.wave && playback.waveMode === mode && !seed) {
-    if (playback.loading) return;
+    if (playback.loading) {stopPlayback({keepControls:true});refreshPlayer();return;}
     if (audio.state.mode) {togglePlay();return;}
     replenish();
     return;
@@ -2527,8 +2602,11 @@ function setVolume(value) {
   save(data);audio.settings(data);refreshPlayer();
 }
 async function togglePlay() {
+  // Во время поиска источника ▶ всегда работает как «отмена»: раньше кнопка не реагировала,
+  // и если загрузка зависала, выйти можно было только перезапуском Seele. Повторное нажатие включит трек заново.
   if (playback.loading) {
-    if(playback.automatic || audio.state.buffering)stopPlayback();
+    stopPlayback({keepControls:true});
+    refreshPlayer();
     return;
   }
   if (!audio.state.isPlaying && !listener.authorized() && !await verifyPlaybackAccess())return;
@@ -2558,6 +2636,48 @@ function stopPlayback({keepControls=false}={}) {
   if(!keepControls && androidAudio.supportsControls())androidAudio.send('stop');
   audio.suspend();
 }
+// Сторож воспроизведения. Если плеер завис («ищем источник» дольше 45 с или звук «грузится» дольше 30 с),
+// он сам переходит дальше — раньше в таких случаях музыка вставала и помогал только перезапуск Seele.
+const stuckWatch={key:'',since:0,recoveries:0,stall:'',stallSince:0};
+function recoverStuckPlayback() {
+  if(++stuckWatch.recoveries>3) {
+    stuckWatch.recoveries=0;
+    stopPlayback({keepControls:true});
+    refreshPlayer();
+    toast('Не получается загрузить треки. Проверь интернет и нажми ▶ ещё раз.');
+    return;
+  }
+  const wave=playback.wave, hasNext=!!followingTrack();
+  stopPlayback({keepControls:true});
+  playback.wave=wave;
+  if(wave || hasNext) {
+    if(!document.hidden)toast('Трек долго не загружался — включаем следующий.');
+    advance(1,{automatic:true});
+  } else {
+    refreshPlayer();
+    toast('Трек не загрузился. Нажми ▶ ещё раз.');
+  }
+}
+setInterval(()=>{
+  const now=Date.now(), state=audio.state;
+  // 1. Завис поиск источника / подбор волны.
+  if(playback.loading) {
+    const key=playback.epoch+'|'+(playback.current?.id||'')+'|'+playback.waveBatchIndex;
+    if(stuckWatch.key!==key){stuckWatch.key=key;stuckWatch.since=now;}
+    else if(now-stuckWatch.since>45000){stuckWatch.since=now;recoverStuckPlayback();}
+  } else stuckWatch.key='';
+  // 2. Звук «грузится» и не идёт (сеть оборвалась, ссылка на поток устарела).
+  const stalled=!state.android && !playback.loading && state.mode && state.buffering && !state.isPlaying && !state.blocked && audio.awaitingPlayback();
+  if(stalled) {
+    const key=playback.epoch+'|'+state.epoch+'|'+Math.floor(state.time);
+    if(stuckWatch.stall!==key){stuckWatch.stall=key;stuckWatch.stallSince=now;}
+    else if(now-stuckWatch.stallSince>30000) {
+      stuckWatch.stallSince=now;
+      onPlaybackError(state.mode,state.time);
+    }
+  } else stuckWatch.stall='';
+  if(state.isPlaying && state.time>5)stuckWatch.recoveries=0;
+},5000);
 function lockPlayer(next) {
   document.body.inert=true;
   stopPlayback();
