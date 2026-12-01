@@ -1,5 +1,5 @@
 import catalog from './catalog.js?v=2';
-import {createLikesSync} from './likes-sync.js?v=24';
+import {createLikesSync} from './likes-sync.js?v=25';
 import {tasteProfile,wavePlan,orderWave,waveModes,waveLanguage,trackLanguage,artistOf,matchesWave,waveMoodEvidence} from './taste.js?v=11';
 import {previewBpm} from './wave-tempo.js';
 import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets} from './design.js?v=23';
@@ -18,7 +18,7 @@ import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './tr
 import {createLyricsView} from './lyrics.js?v=3';
 import {createListenerSession} from './listener.js?v=8';
 import {createListenerViews} from './listener-ui.js?v=26';
-import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, themes, visualNames, checkedData, load, save, browserProfile} from './ui.js?v=36';
+import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save, browserProfile} from './ui.js?v=37';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -285,9 +285,14 @@ function badge(platform) {
   return '<span class="source-badge ' + platform + '" title="' + esc(platforms[platform]) + '">' + providerBadges[platform] + '</span>';
 }
 function refreshControls() {
-  $('#wave-controls').innerHTML = Object.entries(legends).map(([key,entry]) =>
-    '<div class="filter-card"><h3>' + icon(entry.icon) + esc(entry.label) + '</h3><div class="chips">' +
-    Object.entries(entry.choices).map(([id,label]) => chip(esc(label),'wave-filter',data.wave[key] === id,'data-group="' + key + '" data-value="' + id + '"')).join('') + '</div></div>').join('');
+  // В «Настроении», «Характере» и «Темпе» можно отметить несколько вариантов — волна смешает их.
+  $('#wave-controls').innerHTML = Object.entries(legends).map(([key,entry]) => {
+    const multi = multiWave.includes(key);
+    const active = id => multi ? (data.wave.picks?.[key] || [data.wave[key]]).includes(id) : data.wave[key] === id;
+    return '<div class="filter-card"><h3>' + icon(entry.icon) + esc(entry.label) +
+      (multi ? '<small class="filter-multi">можно несколько</small>' : '') + '</h3><div class="chips"' + (multi ? ' role="group"' : '') + '>' +
+      Object.entries(entry.choices).map(([id,label]) => chip(esc(label),'wave-filter',active(id),'data-group="' + key + '" data-value="' + id + '"')).join('') + '</div></div>';
+  }).join('');
   renderTaste();
 }
 function renderTaste() {
@@ -1001,16 +1006,44 @@ function spreadArtists(list,cap) {
   }
   return out;
 }
+// Все сочетания выбранных вариантов (например, «Любимое» и «Незнакомое» × «Чилл»). За одну подборку берём
+// до 3 сочетаний, со следующей подборкой — следующие, чтобы при многих галочках звучали все.
+function waveCombos(offset=0) {
+  let combos=[{}];
+  for(const key of multiWave) {
+    const picks=data.wave.picks?.[key]?.length?data.wave.picks[key]:[data.wave[key]];
+    combos=combos.flatMap(combo=>picks.map(value=>({...combo,[key]:value})));
+  }
+  if(combos.length<=3)return combos;
+  const start=(offset*3)%combos.length;
+  return [...combos.slice(start),...combos.slice(0,start)].slice(0,3);
+}
+// Подборки разных сочетаний перемешиваем через одну, без повторов.
+function interleaveWave(lists) {
+  const out=[], seen=new Set();
+  for(let i=0;lists.some(list=>i<list.length);i++) {
+    for(const list of lists) {
+      const track=list[i];
+      if(!track)continue;
+      const key=trackKey(track);
+      if(seen.has(key))continue;
+      seen.add(key);out.push(track);
+    }
+  }
+  return out;
+}
 async function waveBatch(cycle=playback.batch,selection={mode:playback.waveMode,seed:playback.waveSeed,offset:playback.waveBatchIndex}) {
   if(!cycle)return [];
-  const list=await smartWaveBatch(cycle,selection).catch(error=>{
+  const combos=waveCombos(selection.offset||0);
+  const lists=await Promise.all(combos.map(combo=>smartWaveBatch(cycle,selection,combo).catch(error=>{
     if(!cycle.signal.aborted)console.warn('Smart wave failed, using legacy wave',error);
     return [];
-  });
+  })));
+  const list=interleaveWave(lists);
   if(list.length || cycle.signal.aborted)return list;
-  return legacyWaveBatch(cycle,selection);
+  return legacyWaveBatch(cycle,selection,combos[0]);
 }
-async function smartWaveBatch(cycle,selection) {
+async function smartWaveBatch(cycle,selection,combo={}) {
   const {signal}=cycle;
   if(!data.likes.length && accountState.status==='syncing')await Promise.race([initialLikes,new Promise(resolve=>setTimeout(resolve,4000))]);
   if(signal.aborted)return [];
@@ -1019,7 +1052,7 @@ async function smartWaveBatch(cycle,selection) {
   const playlistTracks=uniqueTracks(data.playlists.flatMap(playlist=>visibleTracks(playlist.tracks).slice(0,24))).filter(track=>!rejected.has(trackKey(track)));
   const library=uniqueTracks([...likes,...playlistTracks]);
   const profile=tasteProfile(library);
-  const preferences={...data.wave};
+  const preferences={...data.wave,...combo};
   const mode=selection.mode||'personal';
   const blockedArtists=new Map();
   data.rejected.slice(0,40).forEach((key,index)=>{
@@ -1065,7 +1098,7 @@ async function smartWaveBatch(cycle,selection) {
     .sort((a,b)=>b.points-a.points).map(item=>item.track);
   return spreadArtists(ranked,mode==='artists'||mode==='track'?4:2);
 }
-async function legacyWaveBatch(cycle=playback.batch,selection={mode:playback.waveMode,seed:playback.waveSeed,offset:playback.waveBatchIndex}) {
+async function legacyWaveBatch(cycle=playback.batch,selection={mode:playback.waveMode,seed:playback.waveSeed,offset:playback.waveBatchIndex},combo={}) {
   if (!cycle) return [];
   const {signal} = cycle;
   if(!data.likes.length && accountState.status==='syncing') {
@@ -1084,7 +1117,7 @@ async function legacyWaveBatch(cycle=playback.batch,selection={mode:playback.wav
   const playlistTracks=uniqueTracks(data.playlists.flatMap(playlist=>visibleTracks(playlist.tracks).slice(0,24)))
     .filter(track=>!rejected.has(trackKey(track))).slice(0,96);
   const profile = tasteProfile(likes.length?likes:playlistTracks);
-  const params = {preferences:{...data.wave},profile,likes,playlistTracks,
+  const params = {preferences:{...data.wave,...combo},profile,likes,playlistTracks,
     language:waveLanguage(likes,playlistTracks,data.wave.language,document.documentElement.lang),rejected:data.rejected,
     rejectedTracks:data.rejectedTracks,history:data.history,...selection};
   const plan = wavePlan(params);
@@ -2826,8 +2859,19 @@ document.addEventListener('click',async event => {
       save(data);refreshPreparedQueue();refreshPlayer();break;
     case 'mute':audio.unlock();setVolume(data.volume ? 0 : volumeBeforeMute);break;
     case 'wave-filter':
-      if (data.wave[group] === value) break;
-      data.wave[group] = value;save(data);refreshControls();
+      if (multiWave.includes(group)) {
+        data.wave.picks ||= {};
+        const picks = data.wave.picks[group] ||= [data.wave[group]];
+        if (picks.includes(value)) {
+          if (picks.length === 1) {toast('Оставь хотя бы один вариант');break;}
+          picks.splice(picks.indexOf(value),1);
+        } else picks.push(value);
+        data.wave[group] = picks[0]; // первый выбранный — для старых частей кода, которым нужен один вариант
+        save(data);refreshControls();
+      } else {
+        if (data.wave[group] === value) break;
+        data.wave[group] = value;save(data);refreshControls();
+      }
       if (playback.wave) {
         refreshWaveQueue();
         if (playback.loading) {playback.controller?.abort();replenish();}

@@ -70,6 +70,20 @@ export const legends = {
   // Откуда волна берёт звук. «Авто» — самый быстрый рабочий источник. Spotify нет: без входа он даёт только 30 секунд.
   source:{label:'Источник звука',icon:'audio',choices:{auto:'Авто',youtube:'YouTube',soundcloud:'SoundCloud'}}
 };
+// В этих блоках волны можно выбрать сразу несколько вариантов (например, «Любимое» + «Незнакомое»).
+export const multiWave = ['mood','taste','tempo'];
+const waveDefaults = {mood:'chill',taste:'fresh',tempo:'medium'};
+// picks[группа] — все выбранные варианты; старые сохранения (один вариант) превращаются в список из одного.
+function wavePicks(wave) {
+  const picks = {};
+  for (const key of multiWave) {
+    const saved = Array.isArray(wave?.picks?.[key]) ? wave.picks[key] : [];
+    const clean = [...new Set(saved.filter(id => Object.hasOwn(legends[key].choices,id)))];
+    const single = Object.hasOwn(legends[key].choices,wave?.[key]) ? wave[key] : waveDefaults[key];
+    picks[key] = clean.length ? clean : [single];
+  }
+  return picks;
+}
 export const themes = {
   aurora:{free:true,label:"Аврора",accent:"#a78bff",bright:"#d9ceff",rgb:"167,139,255",hue:"0deg",accent2:"#5fe3ff",bg:"#09080f",side:"#100e19",panel:"#13111d",surface:"#1b1828"},
   frost:{free:true,label:"Лунный лёд",accent:"#ddedf0",bright:"#ecf7f8",rgb:"221,237,240",hue:"0deg"},
@@ -131,7 +145,8 @@ export function checkedData(raw = {}) {
       tempo:Object.hasOwn(legends.tempo.choices,safe.wave?.tempo) ? safe.wave.tempo : 'medium',
       language:Object.hasOwn(legends.language.choices,safe.wave?.language) ? safe.wave.language : 'auto',
       source:Object.hasOwn(legends.source.choices,safe.wave?.source) ? safe.wave.source : 'auto',
-      affinity:within(safe.wave?.affinity,0,100,75)
+      affinity:within(safe.wave?.affinity,0,100,75),
+      picks:wavePicks(safe.wave)
     },
     style:refreshedStyle(safe),
     theme:autoAurora(safe) ? 'frost' :
