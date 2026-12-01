@@ -73,7 +73,8 @@ export default {
         if(path==='/api/lyrics/ai')return await aiLyrics(request,url,env);
         const response=await api(request,url);
         const headers=new Headers(response.headers);
-        headers.set('Cache-Control',accountHeaders['Cache-Control']);
+        // Обложки через сервер браузер может хранить у себя неделю (только у этого человека — private).
+        if(path!=='/api/cover' || !response.ok)headers.set('Cache-Control',accountHeaders['Cache-Control']);
         return new Response(response.body,{status:response.status,headers});
       }
       if(!readMethods.has(request.method))return new Response('Method not allowed',{status:405,headers:accountHeaders});

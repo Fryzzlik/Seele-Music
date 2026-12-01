@@ -15,7 +15,7 @@ import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
 import {languagePicker,languageReturnView} from './language.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
-import {createLyricsView} from './lyrics.js?v=3';
+import {createLyricsView} from './lyrics.js?v=4';
 import {createListenerSession} from './listener.js?v=8';
 import {createListenerViews} from './listener-ui.js?v=26';
 import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save, browserProfile} from './ui.js?v=37';
@@ -250,8 +250,46 @@ function toast(message,link) {
   toastTimer = setTimeout(() => el.hidden = true,link?10000:4100);
 }
 function range(el, percent = el.value) { el.style.setProperty('--range',Math.min(100,Math.max(0,Number(percent))) + '%'); }
+// Обложки. Если сайт с картинками (YouTube, Spotify, SoundCloud…) у человека заблокирован или очень медленный,
+// грузим их через сервер Seele (/api/cover). Каждый сайт проверяем один раз; результат помним сутки.
+const coverProxyKey='seele.cover-proxy';
+const proxiedHosts=(()=>{
+  try {
+    const saved=JSON.parse(localStorage.getItem(coverProxyKey)||'{}');
+    return new Map(Object.entries(saved).filter(([,until])=>until>Date.now()));
+  } catch {return new Map();}
+})();
+const probedHosts=new Set();
+function proxyCover(url) {return './api/cover?u='+encodeURIComponent(url);}
+function useCoverProxy(host) {
+  if(proxiedHosts.has(host))return;
+  proxiedHosts.set(host,Date.now()+86400000);
+  try {localStorage.setItem(coverProxyKey,JSON.stringify(Object.fromEntries(proxiedHosts)));} catch {}
+  // Уже показанные картинки с этого сайта тоже переключаем.
+  for(const img of document.querySelectorAll('img')) {
+    try {if(new URL(img.src).hostname===host){img.dataset.viaSeele='1';img.src=proxyCover(img.src);}} catch {}
+  }
+  try {updateCoverBackdrop();} catch {}
+}
+function probeCoverHost(link) {
+  const host=link.hostname;
+  if(probedHosts.has(host) || proxiedHosts.has(host))return;
+  probedHosts.add(host);
+  const probe=new Image();
+  let done=false;
+  const finish=ok=>{if(done)return;done=true;clearTimeout(timer);if(!ok)useCoverProxy(host);};
+  const timer=setTimeout(()=>finish(false),4000);
+  probe.onload=()=>finish(probe.naturalWidth>0);
+  probe.onerror=()=>finish(false);
+  probe.src=link.href;
+}
 function artUrl(cover) {
-  return /^\.\/assets\/cover-[0-4]\.jpg$/.test(cover || '') ? cover : urlValue(cover)?.href || '';
+  if(/^\.\/assets\/cover-[0-4]\.jpg$/.test(cover || ''))return cover;
+  const link=urlValue(cover);
+  if(!link)return '';
+  if(proxiedHosts.has(link.hostname))return proxyCover(link.href);
+  probeCoverHost(link);
+  return link.href;
 }
 function cover(track,play = false) {
   const url = artUrl(track?.cover);
@@ -260,7 +298,19 @@ function cover(track,play = false) {
     (play ? '<span class="cover-action">' + icon('play') + '</span>' : '') + '</span>';
 }
 document.addEventListener('error',event => {
-  if (event.target.matches?.('.cover img')) event.target.remove();
+  const img=event.target;
+  if (!img.matches?.('.cover img')) return;
+  // Картинка не загрузилась напрямую — пробуем через сервер Seele и только потом прячем.
+  let link=null;
+  try {link=new URL(img.src);} catch {}
+  if (!img.dataset.viaSeele && link?.protocol==='https:' && link.host!==location.host) {
+    img.dataset.viaSeele='1';
+    const original=img.src;
+    useCoverProxy(link.hostname); // переключит и эту картинку, и остальные с того же сайта
+    if (img.src===original) img.src=proxyCover(original);
+    return;
+  }
+  img.remove();
 },true);
 function storeTrack(track) {
   rendered.set(track.id,track);

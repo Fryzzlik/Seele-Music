@@ -751,6 +751,8 @@ async function waveMix(url) {
 export async function api(request, url) {
   try {
     const provider = url.searchParams.get('platform');
+    if (url.pathname === '/api/cover') return await coverProxy(url);
+    if (url.pathname === '/api/lrclib') return await lrclibProxy(url);
     if (url.pathname === '/api/soundcloud/stream') {
       const found=await soundCloudStream(url.searchParams.get('url')||'',url.searchParams.get('hls')==='1');
       return Response.json(Array.isArray(found)?{streams:found}:found,{headers:{'Cache-Control':'no-store'}});
@@ -907,4 +909,35 @@ async function healthReport(env) {
   })();
   healthCache=entry;
   return entry.pending;
+}
+
+// ---------- Обложки и тексты через сервер Seele ----------
+// У части людей провайдер блокирует или душит YouTube, Spotify, SoundCloud и lrclib.net — тогда обложки и тексты
+// песен не грузились, хотя сам Seele открывается. Клиент берёт их отсюда, если напрямую не получилось.
+const coverHosts=['ytimg.com','ggpht.com','googleusercontent.com','scdn.co','spotifycdn.com','sndcdn.com','dzcdn.net','deezer.com',
+  'mzstatic.com','audius.co','coverartarchive.org','archive.org','userapi.com','vk.com','vk.me','yandex.net'];
+async function coverProxy(url) {
+  let target;
+  try {target=new URL(url.searchParams.get('u')||'');} catch {return new Response(null,{status:400});}
+  const host=target.hostname.toLowerCase();
+  if(target.protocol!=='https:' || !coverHosts.some(item=>host===item || host.endsWith('.'+item)))return new Response(null,{status:403});
+  const response=await fetch(target.href,{headers:{Accept:'image/*'},signal:AbortSignal.timeout(8000),
+    cf:{cacheEverything:true,cacheTtl:7*86400}}).catch(()=>null);
+  const type=response?.headers.get('Content-Type')||'';
+  const size=Number(response?.headers.get('Content-Length')||0);
+  if(!response?.ok || !type.toLowerCase().startsWith('image/') || size>4000000)return new Response(null,{status:404,headers:{'Cache-Control':'no-store'}});
+  return new Response(response.body,{headers:{'Content-Type':type,'Cache-Control':'private, max-age=604800','X-Content-Type-Options':'nosniff'}});
+}
+async function lrclibProxy(url) {
+  const path=url.searchParams.get('path');
+  if(!['get','get-cached','search'].includes(path))return Response.json({error:'bad_path'},{status:400});
+  const target=new URL('https://lrclib.net/api/'+path);
+  for(const key of ['track_name','artist_name','album_name','duration','q']) {
+    const value=url.searchParams.get(key);
+    if(value)target.searchParams.set(key,value.slice(0,300));
+  }
+  const response=await fetch(target.href,{headers:{Accept:'application/json','User-Agent':'Seele (https://seele-music.cc)'},
+    signal:AbortSignal.timeout(9000),cf:{cacheEverything:true,cacheTtl:86400}}).catch(()=>null);
+  if(!response)return Response.json({error:'unavailable'},{status:502});
+  return new Response(response.body,{status:response.status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, max-age=3600'}});
 }

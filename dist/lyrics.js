@@ -1,4 +1,4 @@
-const endpoint = 'https://lrclib.net/api/';
+// Тексты песен — база lrclib.net (через сервер Seele: /api/lrclib).
 const catalog = new Map();
 const normalize = value => String(value || '').normalize('NFKC').toLowerCase()
   .replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -35,10 +35,10 @@ function chooseRecord(items,queries,track) {
   return ranked.sort((a,b)=>b.score-a.score)[0]?.item || null;
 }
 
+// Тексты берём через сервер Seele: у части людей провайдер блокирует lrclib.net, и тексты не грузились.
 async function fromLibrary(path,params,signal) {
-  const url=new URL(path,endpoint);
-  url.search=new URLSearchParams(params);
-  const response=await fetch(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(8000)])});
+  const query=new URLSearchParams({...params,path});
+  const response=await fetch('./api/lrclib?'+query,{credentials:'same-origin',signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])});
   if(response.status===404)return null;
   if(!response.ok)throw new Error('База текстов недоступна');
   return response.json();
