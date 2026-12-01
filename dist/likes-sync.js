@@ -1,5 +1,5 @@
-import {trackKey} from './music.js?v=11';
-import {browserProfile} from './ui.js?v=34';
+import {supportedTrack, trackKey} from './music.js?v=13';
+import {browserProfile} from './ui.js?v=35';
 
 const endpoint='./api/account/likes';
 const root='volna.fm.likes-sync.v1.'+(browserProfile?browserProfile+'.':'');
@@ -70,7 +70,8 @@ export function createLikesSync({getLikes,replaceLikes,onState}) {
   function observe() {
     const current=trackMap(getLikes());
     const removals=[...baseline.keys()].filter(key=>!current.has(key));
-    const additions=[...current].filter(([key])=>!baseline.has(key)).reverse();
+    const additions=[...current].filter(([key,track])=>!baseline.has(key) ||
+      baseline.get(key)!==track && !supportedTrack(baseline.get(key)) && supportedTrack(track)).reverse();
     baseline=current;
     if(!removals.length&&!additions.length)return;
     removals.forEach(key=>operation(key,null));

@@ -1,8 +1,8 @@
-const offlineCache='volna-offline-v3';
+const offlineCache='seele-connection-page-v1';
 const offlinePage='/offline.html';
 
 self.addEventListener('install',event=>{
-  event.waitUntil(caches.open(offlineCache).then(cache=>cache.add(offlinePage)));
+  event.waitUntil(caches.open(offlineCache).then(cache=>cache.add(offlinePage)).then(()=>self.skipWaiting()));
 });
 
 self.addEventListener('activate',event=>{

@@ -14,6 +14,11 @@ async function scan(directory, prefix='') {
   }
 }
 await scan(root);
+const hlsRoot = new URL('./node_modules/hls.js/',import.meta.url);
+for(const [target,source] of [['/hls-player.js','dist/hls.light.min.mjs'],['/hls-player-license.txt','LICENSE']]) {
+  const contents=await readFile(new URL(source,hlsRoot));
+  assets[target]=[types[extname(target)],contents.toString('base64')];
+}
 const translations=await readTranslations();
 const localized={en:{},de:{}};
 for(const language of Object.keys(localized)) {

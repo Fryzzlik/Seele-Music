@@ -24,16 +24,33 @@ function message(node,text='',error=false) {
   node.hidden=!text;
   node.classList.toggle('error',error);
 }
-async function api(path,body) {
-  const options={cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(12000)};
+// Таймаут без AbortSignal.timeout: его нет на iOS 15 и старых Android, из-за этого регистрация падала сразу.
+function deadline(ms) {
+  const controller=new AbortController();
+  setTimeout(()=>controller.abort(),ms);
+  return controller.signal;
+}
+async function send(path,body,ms) {
+  const options={cache:'no-store',credentials:'same-origin',signal:deadline(ms)};
   if(body)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const response=await fetch(path,options);
+  return fetch(path,options);
+}
+async function api(path,body) {
+  let response;
+  try {
+    response=await send(path,body,25000);
+  } catch(error) {
+    // Мобильная сеть оборвалась — пробуем ещё раз. Если почта уже успела зарегистрироваться,
+    // сервер ответит «почта уже зарегистрирована», и человек просто войдёт.
+    await new Promise(resolve=>setTimeout(resolve,1200));
+    response=await send(path,body,25000);
+  }
   const data=await response.json().catch(()=>null);
   if(!response.ok || !data)throw new Error(errors[data?.error]||'Сервис временно недоступен. Попробуй ещё раз.');
   return data;
 }
 function errorText(error) {
-  return error instanceof TypeError || error.name==='TimeoutError'?'Нет связи с сайтом. Попробуй ещё раз.':error.message;
+  return error instanceof TypeError || ['TimeoutError','AbortError'].includes(error?.name)?'Нет связи с сайтом. Попробуй ещё раз.':error.message;
 }
 const passwordForm=$('password-auth');
 if(passwordForm) {

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createAudio} from '../dist/audio.js';
+import {soundCloudStream} from '../dist/music.js';
+import {api} from '../providers.mjs';
 
 test('SoundCloud resumes progress when the next widget is ready', async () => {
   const handlers=new Map();
@@ -48,4 +50,30 @@ test('SoundCloud resumes progress when the next widget is ready', async () => {
   assert.equal(audio.state.time,1.4);
   assert.equal(audio.state.isPlaying,true);
   assert.equal(audio.state.buffering,false);
+});
+
+test('SoundCloud keeps its HLS format and offers progressive playback on fallback', async t => {
+  const cdn='https://cdn.example.com/';
+  const stream=(name,protocol,mime,snipped=false)=>({
+    url:'https://api-v2.soundcloud.com/media/'+name,format:{protocol,mime_type:mime},snipped
+  });
+  const transcodings=[
+    stream('progressive','progressive','audio/mpeg'),
+    stream('hls-mpeg','hls','audio/mpeg'),
+    stream('hls-aac','hls','audio/mp4; codecs="mp4a.40.2"'),
+    stream('preview','hls','audio/aac',true)
+  ];
+  const upstream=t.mock.method(globalThis,'fetch',async target=>{
+    const url=new URL(target,'https://seele.example');
+    if(url.hostname==='seele.example')return api(new Request(url),url);
+    if(url.pathname==='/search')return new Response('<script>window.__sc_hydration = [{"hydratable":"apiClient","data":{"id":"fixtureclientid12345678"}}];</script>');
+    if(url.pathname==='/resolve')return Response.json({kind:'track',policy:'ALLOW',media:{transcodings}});
+    return Response.json({url:cdn+url.pathname.split('/').pop()});
+  });
+  const link='https://soundcloud.com/artist/song';
+  const preferred=await soundCloudStream(link,undefined,true);
+  assert.deepEqual([...preferred],[{url:cdn+'hls-aac',hls:true},{url:cdn+'progressive',hls:false}]);
+  assert.ok(!upstream.mock.calls.some(call=>String(call.arguments[0]).includes('/media/preview')));
+  const withoutHls=await soundCloudStream(link);
+  assert.deepEqual([...withoutHls],[{url:cdn+'progressive',hls:false}]);
 });

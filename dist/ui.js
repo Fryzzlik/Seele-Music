@@ -66,7 +66,9 @@ export const legends = {
   mood:{label:'Настроение',icon:'smile',choices:{up:'Бодрое',chill:'Чилл / Ночь',sad:'Грустное / Вайб',phonk:'Агрессивное / Фонк'}},
   taste:{label:'Характер',icon:'compass',choices:{fresh:'Незнакомое',liked:'Любимое',popular:'Популярное'}},
   tempo:{label:'Темп',icon:'timer',choices:{slow:'Медленно',medium:'Средне',fast:'Быстро'}},
-  language:{label:'Язык треков',icon:'music',choices:{auto:'По библиотеке',ru:'Русский',all:'Любой язык'}}
+  language:{label:'Язык треков',icon:'music',choices:{auto:'По библиотеке',ru:'Русский',all:'Любой язык'}},
+  // Откуда волна берёт звук. «Авто» — как раньше: самый быстрый рабочий источник.
+  source:{label:'Источник звука',icon:'audio',choices:{auto:'Авто',youtube:'YouTube',soundcloud:'SoundCloud',spotify:'Spotify'}}
 };
 export const themes = {
   aurora:{free:true,label:"Аврора",accent:"#a78bff",bright:"#d9ceff",rgb:"167,139,255",hue:"0deg",accent2:"#5fe3ff",bg:"#09080f",side:"#100e19",panel:"#13111d",surface:"#1b1828"},
@@ -128,6 +130,7 @@ export function checkedData(raw = {}) {
       taste:Object.hasOwn(legends.taste.choices,safe.wave?.taste) ? safe.wave.taste : 'fresh',
       tempo:Object.hasOwn(legends.tempo.choices,safe.wave?.tempo) ? safe.wave.tempo : 'medium',
       language:Object.hasOwn(legends.language.choices,safe.wave?.language) ? safe.wave.language : 'auto',
+      source:Object.hasOwn(legends.source.choices,safe.wave?.source) ? safe.wave.source : 'auto',
       affinity:within(safe.wave?.affinity,0,100,75)
     },
     style:refreshedStyle(safe),

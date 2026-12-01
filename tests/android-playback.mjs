@@ -39,6 +39,11 @@ const player=createAudio({audio:element,android,frame:{replaceChildren(){}}},{
 });
 const source='https://ongaku.test/song.mp3';
 const track={id:'song',title:'Song',duration:120};
+assert.equal(await player.playMedia([source],'preview',{track}),false);
+assert.deepEqual(commands,[]);
+observe({track:{...track,kind:'preview'},event:'status',playing:true,position:400});
+assert.equal(commands.at(-1).type,'stop');
+assert.equal(player.state.android,false);
 
 let pending=player.playMedia([source],'direct',{track});
 const first=commands.findLast(c=>c.type==='play').item;
@@ -68,7 +73,7 @@ observe({track:second,event:'status',playing:true,position:500,duration:120000})
 assert.equal(player.state.android,false);
 
 const controller=new AbortController();
-pending=player.playMedia([source],'preview',{track,signal:controller.signal});
+pending=player.playMedia([source],'direct',{track,signal:controller.signal});
 controller.abort();
 assert.equal(await pending,false);
 assert.equal(commands.at(-1).type,'stop');

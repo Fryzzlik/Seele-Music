@@ -164,7 +164,6 @@ Spotify, SoundCloud или YouTube|Spotify, SoundCloud or YouTube|Spotify, Sound
 Ищем источник…|Finding a source…|Quelle wird gesucht …
 Загружаем трек…|Loading track…|Titel wird geladen …
 · Превью|· Preview|· Hörprobe
-Открыть в iTunes|Open in iTunes|In iTunes öffnen
 Пауза|Pause|Pause
 Подбираем треки…|Finding tracks…|Titel werden gesucht …
 Продолжить волну|Resume My Wave|Meine Welle fortsetzen
@@ -173,7 +172,6 @@ Spotify, SoundCloud или YouTube|Spotify, SoundCloud or YouTube|Spotify, Sound
 Лайк снят|Like removed|Aus Favoriten entfernt
 Добавлено в «Мои лайки»|Added to liked tracks|Zu Favoriten hinzugefügt
 Волна не нашла доступных треков. Измени настройки и попробуй ещё раз.|My Wave found no available tracks. Change the settings and try again.|Meine Welle hat keine verfügbaren Titel gefunden. Ändere die Einstellungen und versuche es erneut.
-Доступно превью iTunes.|An iTunes preview is available.|Eine iTunes-Hörprobe ist verfügbar.
 Аудио недоступно. Переходим к следующему треку.|Audio unavailable. Skipping to the next track.|Audio nicht verfügbar. Nächster Titel wird abgespielt.
 Открыть в Spotify|Open in Spotify|In Spotify öffnen
 Аудио недоступно в плеере.|Audio is unavailable in the player.|Audio ist im Player nicht verfügbar.
@@ -183,7 +181,6 @@ Spotify, SoundCloud или YouTube|Spotify, SoundCloud or YouTube|Spotify, Sound
 Трек исключён из волны|Track removed from My Wave|Titel aus Meine Welle entfernt
 Ищем музыку…|Searching for music…|Musik wird gesucht …
 Источник не вернул доступные треки.|The source returned no available tracks.|Die Quelle liefert keine verfügbaren Titel.
-Показаны совпадения из iTunes. Открой поиск в Spotify для его каталога.|Showing iTunes matches. Open Spotify search to browse its catalog.|Treffer aus iTunes werden angezeigt. Öffne die Spotify-Suche für deren Katalog.
 Поиск Spotify временно недоступен.|Spotify search is temporarily unavailable.|Die Spotify-Suche ist vorübergehend nicht verfügbar.
 Ещё проверяем другие источники…|Checking more sources…|Weitere Quellen werden geprüft …
 Источники сейчас не ответили.|The sources did not respond.|Die Quellen haben nicht geantwortet.
@@ -980,3 +977,5 @@ Liquid Glass включён|Liquid Glass is on|Liquid Glass ist an
 Новых за неделю|New this week|Neu in 7 Tagen
 Ты сам не считаешься. «Сейчас» — кто был активен в последние 5 минут.|You are not counted. “Now” means active in the last 5 minutes.|Du wirst nicht mitgezählt. „Jetzt“ heißt aktiv in den letzten 5 Minuten.
 Не удалось загрузить статистику.|Could not load statistics.|Statistik konnte nicht geladen werden.
+Источник звука|Audio source|Audioquelle
+Авто|Auto|Auto

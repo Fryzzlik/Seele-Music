@@ -1,5 +1,5 @@
 const accessAssets=new Set([
-  '/access.css','/access-ui.js','/assets/favicon.svg','/assets/icon-180.png','/assets/icon-192.png','/assets/icon-512.png',
+  '/access.css','/access-ui.js','/compat.js','/assets/favicon.svg','/assets/icon-180.png','/assets/icon-192.png','/assets/icon-512.png',
   '/manifest.webmanifest','/pwa.js','/service-worker.js','/offline.html','/language.js','/language.css'
 ]);
 const readMethods=new Set(['GET','HEAD']);

@@ -45,6 +45,7 @@
 .player-art .cover{border-radius:11px;box-shadow:0 6px 20px rgba(0,0,0,.45)}
 .now-title strong{letter-spacing:-.2px}
 .seek-wave i{background:rgba(255,255,255,.55);opacity:.28;transition:opacity .2s,background .2s}
+.seek-wave i.buffered:not(.played),.seek-wrap:hover .seek-wave i.buffered:not(.played){opacity:.62}
 .seek-wave i.played{background:linear-gradient(180deg,var(--bright),var(--accent));opacity:1}
 .seek-wrap:hover .seek-wave i{opacity:.45}
 .seek-wrap:hover .seek-wave i.played{opacity:1;filter:drop-shadow(0 0 4px var(--glow))}

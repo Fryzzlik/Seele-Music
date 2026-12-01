@@ -1,4 +1,4 @@
-import {normalize, trackKey} from './music.js?v=11';
+import {normalize, trackKey} from './music.js?v=13';
 
 const unique = values => [...new Set(values.filter(Boolean))];
 export function artistOf(track) {
@@ -239,7 +239,7 @@ export function wavePlan({preferences,profile,mode,seed,offset=0,likes=[],playli
     const terms=ruTempo[tempo]+' '+ruMood[mood][offset%2]+' музыка';
     const shortlist=artists.slice(0,5);
     const next=shortlist.find(item=>item.label!==artist)?.label;
-    const plan=unique([artist,next]).map(query=>({query,country:'RU'}));
+    const plan=unique([artist,next]).map(query=>({query,platform:'spotify'}));
     if(artist)plan.push({query:artist,platform:'soundcloud'});
     plan.push({query:terms,platform:'soundcloud'},{query:terms,platform:'youtube'});
     return plan;

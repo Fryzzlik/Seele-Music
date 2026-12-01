@@ -1,15 +1,15 @@
-import catalog from './catalog.js';
-import {createLikesSync} from './likes-sync.js?v=20';
-import {tasteProfile,wavePlan,orderWave,waveModes,waveLanguage,trackLanguage,artistOf,matchesWave,waveMoodEvidence} from './taste.js?v=9';
+import catalog from './catalog.js?v=2';
+import {createLikesSync} from './likes-sync.js?v=23';
+import {tasteProfile,wavePlan,orderWave,waveModes,waveLanguage,trackLanguage,artistOf,matchesWave,waveMoodEvidence} from './taste.js?v=11';
 import {previewBpm} from './wave-tempo.js';
 import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets} from './design.js?v=23';
 import {startVisualizer} from './visual.js?v=8';
 import {bindVisualRotation,phoneViewport} from './drag.js?v=4';
-import {searchTypes,groupedTracks,recentQuery,recentAlbums,albumSongs} from './phone.js?v=7';
-import {blankCatalog,entityLabels,combineSearch,searchCatalog,searchPlan,searchQuery} from './catalog-search.js?v=15';
-import {platforms, normalize, trackKey, sameTrack, trackQuery, rank, bestMatch, urlValue, readLink, json, appleSearch, providerSearch,
-  youtubeSearch, directAudio, soundCloudStream, metadata, collectionDetails} from './music.js?v=11';
-import {createAudio} from './audio.js?v=27';
+import {searchTypes,groupedTracks,recentQuery} from './phone.js?v=9';
+import {blankCatalog,entityLabels,combineSearch,searchCatalog,searchPlan,searchQuery} from './catalog-search.js?v=17';
+import {platforms, normalize, trackKey, sameTrack, trackQuery, rank, bestMatch, urlValue, readLink, json, supportedTrack, providerSearch,
+  youtubeSearch, directAudio, soundCloudStream, metadata, collectionDetails} from './music.js?v=13';
+import {createAudio} from './audio.js?v=32';
 import {createAndroidAudio} from './android-audio.js?v=4';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
@@ -18,12 +18,13 @@ import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './tr
 import {createLyricsView} from './lyrics.js?v=3';
 import {createListenerSession} from './listener.js?v=8';
 import {createListenerViews} from './listener-ui.js?v=26';
-import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, themes, visualNames, checkedData, load, save, browserProfile} from './ui.js?v=34';
+import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, themes, visualNames, checkedData, load, save, browserProfile} from './ui.js?v=35';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 $$('[data-i]').forEach(el => setIcon(el,el.dataset.i));
 const data = load();
+const visibleTracks = list => list.map(supportedTrack).filter(Boolean);
 let accountState={status:'syncing',account:null};
 let settleInitialLikes;
 const initialLikes=new Promise(resolve=>{settleInitialLikes=resolve;});
@@ -31,7 +32,7 @@ const view = {name:'wave',playlist:'',localQuery:'',localSource:'all',libraryTab
 const search = {tracks:[],results:blankCatalog(),status:'',query:'',controller:null,timer:null,linkOpen:'',collection:null,type:'all',shown:30,returnToResults:false};
 const playback = {current:null,queue:[],index:0,controller:null,epoch:0,loading:false,wave:false,waveMode:'personal',waveSeed:null,batch:null,played:[],waveBatchIndex:0,exhausted:0,tried:new Set(),likedShuffle:false,automatic:false,prepared:null,randomNext:null};
 const playedHistory=createPlayedHistory(trackKey);
-for(const track of [...data.history].reverse())playedHistory.remember(track);
+for(const track of visibleTracks(data.history).reverse())playedHistory.remember(track);
 const waveSeen = new Set();
 let librarySelection = [];
 let bulkResult = null;
@@ -39,7 +40,7 @@ let mobileActive = false;
 const visibleSearchEntities = new Map();
 const phoneFeed={key:'',albums:[],similar:[],pending:null};
 let toastTimer, volumeBeforeMute = data.volume || 72;
-let artKey, timeFrame, lastFlags, vibeTimer, playbackStartTimer;
+let artKey, timeFrame, bufferFrame, lastFlags, vibeTimer, playbackStartTimer, youtubeSeek;
 const rendered = new Map();
 const pretty = new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit'});
 const page = $('#page-view');
@@ -108,9 +109,10 @@ function refreshNow(state=audio.state) {
     $('#now-next-title').textContent=next.title;
   }
   const seek=$('#now-seek');
-  if(document.activeElement!==seek)seek.value=total?Math.min(1000,state.time/total*1000):0;
+  if(document.activeElement!==seek && youtubeSeek?.input!==seek)seek.value=total?Math.min(1000,state.time/total*1000):0;
   seek.disabled=!state.total || !state.mode;
   range(seek,seek.value/10);
+  seek.style.setProperty('--buffered',Math.max(Number(seek.value)/10,state.buffered*100)+'%');
   nowLyrics.update(track,state);
 }
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -141,14 +143,11 @@ new MutationObserver(placeYoutube).observe(youtubeInline.panel,{attributes:true,
 addEventListener('resize',placeYoutube);
 setInterval(placeYoutube,1500);
 const androidAudio=createAndroidAudio();
-// Offline music was removed: free the space a short-lived version used in this browser.
-try {indexedDB?.deleteDatabase('ongaku-offline');} catch {}
 let androidInBackground=false;
 const appleMobile=/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
 // Only phones stop an embedded YouTube player when the app goes to the background.
 const mobileWeb=appleMobile || /Android|Mobile/i.test(navigator.userAgent);
 const youtubeEverywhere=()=>!mobileWeb || androidAudio.keepsVideo();
-const canPlayHls=()=>androidAudio.available() || !!document.createElement('audio').canPlayType('application/vnd.apple.mpegurl');
 const audio = createAudio({audio:$('#audio'),standby:$('#audio-next'),frame:$('#provider-playback'),youtube:youtubeInline,android:androidAudio},
   {update:refreshPlayer,ended:onEnd,error:onPlaybackError,message:toast,androidTrack:adoptAndroidTrack});
 // Last known Premium state, so Premium looks don't flicker before the profile loads.
@@ -192,7 +191,7 @@ async function effectsToCurrent(fx) {
     fxSwitching=true;
     const track=playback.current, at=audio.state.time||0;
     try {
-      const streams=await soundCloudStream(item.url,sourceSignal(null,9000),canPlayHls()).catch(()=>[]);
+      const streams=await soundCloudStream(item.url,sourceSignal(null,9000),audio.canPlayHls()).catch(()=>[]);
       if(playback.current!==track || audio.state.mode!=='soundcloud')return;
       if(streams.length && await audio.playMedia(streams,'sc-direct',{})) {
         if(at>1)audio.seek(at);
@@ -220,7 +219,7 @@ soundFx.mount($('#fx-panel'));
 audio.effects(soundFx.get());
 $('#sound-button')?.classList.toggle('fx-on',!!soundFx.active());
 
-const providerBadges = {youtube:'YT',soundcloud:'SC',spotify:'Spotify',apple:'iTunes'};
+const providerBadges = {youtube:'YT',soundcloud:'SC',spotify:'Spotify'};
 const playScopes = {wave:[],page:[]};
 // Ключ трека (нормализованные название и артист) считаем один раз на объект: likeIndex вызывается
 // несколько раз в секунду, и раньше при тысячах лайков каждый вызов заново нормализовал все строки.
@@ -229,7 +228,7 @@ const cachedKey = item => { let key = trackKeys.get(item); if (key === undefined
 const likeIndex = track => {
   if (!track) return -1;
   const id = track.id, key = trackKey(track);
-  return data.likes.findIndex(item => item.id === id || cachedKey(item) === key);
+  return data.likes.findIndex(item => (item.id === id || cachedKey(item) === key) && supportedTrack(item));
 };
 const isRejected = track => data.rejected.includes(trackKey(track));
 function toast(message,link) {
@@ -265,7 +264,7 @@ function storeTrack(track) {
   return esc(track.id);
 }
 function getTrack(id) {
-  return rendered.get(id) || data.likes.find(t => t.id === id) || data.history.find(t => t.id === id) || playback.queue.find(t => t.id === id);
+  return supportedTrack(rendered.get(id) || data.likes.find(t => t.id === id) || data.history.find(t => t.id === id) || playback.queue.find(t => t.id === id));
 }
 function classActive(flag) { return flag ? ' active' : ''; }
 function chip(text,action,selected,attrs = '') {
@@ -289,18 +288,20 @@ function refreshControls() {
   renderTaste();
 }
 function renderTaste() {
-  const profile = tasteProfile(data.likes);
+  const likes = visibleTracks(data.likes);
+  const profile = tasteProfile(likes);
   const top = profile.artists.slice(0,3).map(artist=>artist.label).join(', ');
-  const desc = data.likes.length ?
-    '<b>'+data.likes.length+' в лайках</b>'+(top ? ' · '+esc(top) : '') : 'Лайкни треки, чтобы волна учла твой вкус.';
+  const desc = likes.length ?
+    '<b>'+likes.length+' в лайках</b>'+(top ? ' · '+esc(top) : '') : 'Лайкни треки, чтобы волна учла твой вкус.';
   $('#taste-panel').innerHTML = '<div class="taste-line"><div><p>'+desc+'</p><p id="taste-affinity-note">Доля треков, похожих на твои лайки и плейлисты. Модель учитывает и дизлайки.</p></div><label class="studio-slider" for="taste-affinity"><span>Влияние лайков</span><output>'+data.wave.affinity+'%</output>' +
     '<input id="taste-affinity" type="range" class="range" min="0" max="100" value="'+data.wave.affinity+'" aria-describedby="taste-affinity-note" style="--range:'+data.wave.affinity+'%"></label></div>';
   $('#wave-intro').textContent = top && data.wave.affinity ? 'Любимые артисты и новые треки рядом с ними.' : 'Отмечай любимое, чтобы волна звучала ближе к тебе.';
   $('#phone-wave-intro').textContent = top && data.wave.affinity ? 'Знакомый звук и новые открытия.' : 'Что послушаем сегодня?';
 }
 function renderMixes() {
-  const profile = tasteProfile(data.likes);
-  const featured = uniqueTracks([...data.likes.slice(0,18),...data.history.slice(0,5),...catalog]).filter(track=>artUrl(track.cover));
+  const likes = visibleTracks(data.likes);
+  const profile = tasteProfile(likes);
+  const featured = uniqueTracks([...likes.slice(0,18),...visibleTracks(data.history).slice(0,5),...catalog]).filter(track=>artUrl(track.cover));
   const labels = [profile.artists.slice(0,2).map(item=>item.label).join(' · '),'Похожий звук, новые песни',profile.artists[0]?.label || 'Глубже в знакомую музыку',playback.current?.title || 'Подборка от выбранной песни'];
   const colors = ['#507886','#9c7858','#765669','#52626f'];
   $('#mixes').innerHTML = Object.entries(waveModes).map(([mode,entry],i) => {
@@ -314,7 +315,7 @@ function renderMixes() {
   }).join('');
 }
 function recents() {
-  const recent = data.history.slice(0,5);
+  const recent = visibleTracks(data.history).slice(0,5);
   const list = recent.length ? [...recent,...catalog.filter(item=>!recent.some(t=>sameTrack(item,t)))].slice(0,5) : catalog;
   playScopes.wave = list;
   $('#selection-title').textContent = recent.length ? 'Недавнее' : 'С чего начать';
@@ -343,27 +344,31 @@ function drawPhoneFeed() {
 }
 function loadPhoneFeed() {
   if(!phoneViewport.matches || view.name !== 'wave')return;
-  const profile=tasteProfile(data.likes);
+  const profile=tasteProfile(visibleTracks(data.likes));
   const first=profile.artists[0]?.label || catalog[0].artist;
   const second=profile.artists[1]?.label || catalog[1].artist;
   const key=first+'|'+second;
   if(key===phoneFeed.key)return;
   phoneFeed.key=key;
-  const requests=[recentAlbums(first),recentAlbums(second),appleSearch(first)];
+  const artistAlbums=async artist=>{
+    const {albums}=await searchCatalog('spotify','albums',artist,AbortSignal.timeout(8000));
+    return albums.filter(album=>normalize(album.artist)===normalize(artist) && readLink(album.url)?.type==='album');
+  };
+  const requests=[artistAlbums(first),artistAlbums(second),providerSearch('soundcloud',first,AbortSignal.timeout(8000))];
   phoneFeed.pending=Promise.allSettled(requests).then(results=>{
     if(key!==phoneFeed.key)return;
     const value=i=>results[i].status==='fulfilled' ? results[i].value : [];
-    const albums=[...new Map([...value(0),...value(1)].map(a=>[a.collectionId,a])).values()];
-    phoneFeed.albums=albums.sort((a,b)=>Date.parse(b.date||0)-Date.parse(a.date||0)).slice(0,10);
-    phoneFeed.similar=uniqueTracks([...value(2),...catalog]).filter(track=>likeIndex(track)<0 && !isRejected(track)).slice(0,10);
+    phoneFeed.albums=[...new Map([...value(0),...value(1)].map(album=>[album.id,album])).values()].slice(0,10);
+    phoneFeed.similar=uniqueTracks([...visibleTracks(value(2)),...catalog]).filter(track=>likeIndex(track)<0 && !isRejected(track)).slice(0,10);
     drawPhoneFeed();
   });
 }
 
 function refreshNav() {
   const count = $('#likes-count');
-  count.textContent = data.likes.length;
-  count.hidden = !data.likes.length;
+  const liked = visibleTracks(data.likes).length;
+  count.textContent = liked;
+  count.hidden = !liked;
   $('#side-playlists').innerHTML = data.playlists.map(p => '<button class="nav-button' + classActive(view.name === 'playlist' && view.playlist === p.id) +
     '" data-view="playlist" data-id="' + esc(p.id) + '" title="' + esc(p.name) + '" aria-label="' + esc(p.name) + '">' + icon('folder') +
     '<span class="ellipsis">' + esc(p.name) + '</span></button>').join('');
@@ -398,7 +403,7 @@ function rows(list, scope='page', playlist='') {
   // Лайки проверяем через готовые наборы, а не перебором всех лайков для каждой строки:
   // при тысячах лайков старый способ давал миллионы сравнений на каждую перерисовку — отсюда лаги и вылеты.
   const likedIds = new Set(), likedKeys = new Set();
-  for (const item of data.likes) { likedIds.add(item.id); likedKeys.add(cachedKey(item)); }
+  for (const item of visibleTracks(data.likes)) { likedIds.add(item.id); likedKeys.add(cachedKey(item)); }
   return '<div class="tracks">' + list.map(track => {
     const id = storeTrack(track);
     const liked = likedIds.has(track.id) || likedKeys.has(trackKey(track));
@@ -421,7 +426,7 @@ function head(title,copy='',actions='') {
 function libraryTracks() {
   const list = view.name === 'history' ? data.history : view.name === 'group' ? librarySelection : view.name === 'playlist' ? data.playlists.find(p => p.id === view.playlist)?.tracks || [] : data.likes;
   const query = normalize(view.localQuery);
-  return list.filter(t => (!query || normalize([t.title,t.artist,t.album].join(' ')).includes(query)) &&
+  return visibleTracks(list).filter(t => (!query || normalize([t.title,t.artist,t.album].join(' ')).includes(query)) &&
     (view.localSource === 'all' || t.platform === view.localSource || t.playPlatform === view.localSource));
 }
 // Длинные списки показываем порциями: тысячи строк сразу подвешивают телефон.
@@ -439,7 +444,7 @@ function libraryResults() {
     '<div class="more-results">' + btn('Показать ещё (' + (list.length - libraryLimit) + ')','library-more','plus') + '</div>' : '');
 }
 const libraryTabs = {all:'Все',playlists:'Плейлисты',albums:'Альбомы',artists:'Исполнители'};
-function libraryGroups(key) {return groupedTracks(data.likes,key);}
+function libraryGroups(key) {return groupedTracks(visibleTracks(data.likes),key);}
 
 function libraryCard(title,copy,glyph,image,attrs) {
   return '<button class="library-card" '+attrs+'>'+(image?.cover ? cover(image) : '<span class="cover">'+icon(glyph)+'</span>')+
@@ -454,8 +459,11 @@ function renderLibraryCards() {
   const matches=value=>!filter || normalize(value).includes(filter);
   const sorted=list=>view.librarySort ? [...list].sort((a,b)=>(a.name || a.title).localeCompare(b.name || b.title,'ru')) : list;
   const playlists=key==='all'||key==='playlists' ? [
-    ...(matches('Мои лайки Любимые') ? [libraryCard('Мои лайки',data.likes.length+' треков','heart',null,'data-view="likes"')] : []),
-    ...sorted(data.playlists.filter(p=>matches(p.name))).map(p=>libraryCard(p.name,p.tracks.length+' треков','folder',p.tracks.find(t=>artUrl(t.cover)),'data-view="playlist" data-id="'+esc(p.id)+'"')),
+    ...(matches('Мои лайки Любимые') ? [libraryCard('Мои лайки',visibleTracks(data.likes).length+' треков','heart',null,'data-view="likes"')] : []),
+    ...sorted(data.playlists.filter(p=>matches(p.name))).map(p=>{
+      const tracks=visibleTracks(p.tracks);
+      return libraryCard(p.name,tracks.length+' треков','folder',tracks.find(t=>artUrl(t.cover)),'data-view="playlist" data-id="'+esc(p.id)+'"');
+    }),
     ...(filter ? [] : [libraryCard('Плейлист по ссылке','Найти и лайкнуть треки','plus',null,'data-action="bulk"')])
   ] : [];
   const groups=key==='all' ? ['albums','artists'] : key==='playlists' ? [] : [key];
@@ -512,9 +520,10 @@ function catalogCards(list) {
 function matchingPlaylists() {
   if(data.source==='spotify')return [];
   const match=normalize(search.query);
-  return data.playlists.filter(p=>normalize(p.name).includes(match)).map(p=>({
-    id:'local:'+p.id,localId:p.id,title:p.name,count:p.tracks.length,cover:p.tracks.find(t=>artUrl(t.cover))?.cover,platform:'local',type:'playlist'
-  }));
+  return data.playlists.filter(p=>normalize(p.name).includes(match)).map(p=>{
+    const tracks=visibleTracks(p.tracks);
+    return {id:'local:'+p.id,localId:p.id,title:p.name,count:tracks.length,cover:tracks.find(t=>artUrl(t.cover))?.cover,platform:'local',type:'playlist'};
+  });
 }
 function catalogSection(key,list,body) {
   if(!list.length)return '';
@@ -612,7 +621,7 @@ function renderPage() {
   const title = view.name === 'group' ? view.playlist : view.name === 'playlist' ? playlist?.name || 'Плейлист' : view.name === 'likes' ? 'Мои лайки' : 'История';
   const actions = view.name === 'likes' ? btn('Случайные из лайков','shuffle-likes','shuffle',true)+btn('Перемешать список','reorder-likes','shuffle')+btn('Аккаунт','account','person')+btn('Лайкнуть по ссылке','bulk','heart')+btn('Импорт','import','download')+btn('Новый плейлист','new-playlist','plus') :
     view.name === 'playlist' && playlist ? btn('Слушать плейлист','play-local-collection','play')+
-      btn('Лайкнуть все','like-local-collection','heart',true,playlist.tracks.length ? '' : 'disabled') + btn('Скопировать список','copy-playlist','list-music') :
+      btn('Лайкнуть все','like-local-collection','heart',true,playlist.tracks.some(supportedTrack) ? '' : 'disabled') + btn('Скопировать список','copy-playlist','list-music') :
     view.name === 'group' ? btn('Назад','back-library','folder') : '';
   const selector = Object.entries(platforms).map(([key,label]) => chip(esc(label),'library-filter',view.localSource === key,'data-value="' + key + '"')).join('');
   const short = data.playlists.map(p => '<button class="chip' + classActive(p.id === view.playlist) + '" data-view="playlist" data-id="' + esc(p.id) + '">' + esc(p.name) + '</button>').join('');
@@ -792,7 +801,7 @@ function refreshPlayer(state = audio.state) {
   syncAndroidControls(track,state);
   if(state.mode || playback.loading || state.isPlaying) mobileActive=true;
   if (document.documentElement.dataset.hasPlayback !== (mobileActive?'yes':'no')) document.documentElement.dataset.hasPlayback=mobileActive?'yes':'no';
-  const source = state.mode === 'direct' ? 'youtube' : state.mode === 'sc-direct' ? 'soundcloud' : state.mode === 'preview' ? 'apple' : state.mode || track?.playPlatform || track?.platform;
+  const source = state.mode === 'direct' ? 'youtube' : state.mode === 'sc-direct' ? 'soundcloud' : state.mode || track?.playPlatform || track?.platform;
   if (artKey !== track?.id + '|' + track?.cover) {
     const hadArtwork = artKey !== undefined;
     artKey = track?.id + '|' + track?.cover;
@@ -827,11 +836,10 @@ function refreshPlayer(state = audio.state) {
     lastFlags = String(flags);
     if(mediaSession)try {mediaSession.playbackState=engaged?'playing':state.mode?'paused':'none';} catch {}
     $('#player-artist').textContent = searching ? 'Ищем источник…' : transitioning ? 'Загружаем трек…' :
-      (track?.artist || track?.album || 'Моя волна') + (state.mode === 'preview' ? ' · Превью' : '');
+      (track?.artist || track?.album || 'Моя волна');
     const sourceEl = $('#player-source');
     sourceEl.hidden = !source || source === 'soundcloud';
-    sourceEl.innerHTML = state.mode === 'preview' && urlValue(track?.apple) ?
-      '<a href="' + esc(track.apple) + '" class="source-badge apple" target="_blank" rel="noopener noreferrer" title="Открыть в iTunes">iTunes</a>' : badge(source);
+    sourceEl.innerHTML = badge(source);
     const play = $('#play-main');
     setIcon(play.querySelector('span'),engaged ? 'pause' : 'play');
     play.setAttribute('aria-label',engaged ? 'Пауза' : 'Воспроизвести');
@@ -858,6 +866,7 @@ function refreshPlayer(state = audio.state) {
   }
   $('#played-time').textContent = timeText(state.time);
   lyricsView.update(track,state);
+  if(youtubeSeek && (youtubeSeek.epoch!==state.epoch || youtubeSeek.generation!==state.generation))youtubeSeek=null;
   refreshNow(state);
   $('#duration-time').textContent = timeText(state.total || (playback.loading ? 0 : track?.duration));
   const progress = state.total ? Math.min(1,state.time/state.total) : 0;
@@ -866,10 +875,13 @@ function refreshPlayer(state = audio.state) {
     mediaPosition=positionKey;
     try {mediaSession.setPositionState(positionKey?{duration:state.total,playbackRate:1,position:Math.min(state.total,state.time)}:{});} catch {}
   }
-  const position = Math.floor(progress*seekBars.length);
-  $('#seek').value = progress*1000;
-  $('#seek').disabled = !state.total || !state.mode;
+  const seek=$('#seek');
+  if(youtubeSeek?.input!==seek)seek.value=progress*1000;
+  seek.disabled = !state.total || !state.mode;
+  const position = Math.floor(Number(seek.value)/1000*seekBars.length);
+  const buffered = Math.floor(state.buffered*seekBars.length);
   if (timeFrame !== position) { timeFrame = position; seekBars.forEach((bar,i) => bar.classList.toggle('played',i < position)); }
+  if (bufferFrame !== buffered) { bufferFrame = buffered; seekBars.forEach((bar,i) => bar.classList.toggle('buffered',i < buffered)); }
   const active=state.isPlaying && !playback.loading;
   if(active && track) {
     playedHistory.remember(track);
@@ -915,6 +927,7 @@ function syncAndroidControls(track,state) {
   if(sent)androidMirrorKey=key;
 }
 function liked(track, announce = true) {
+  track=supportedTrack(track);
   if (!track) return;
   const index = likeIndex(track);
   if (index >= 0) {
@@ -922,13 +935,19 @@ function liked(track, announce = true) {
     if (announce) toast('Лайк снят');
   } else {
     const fromPlayer = sameTrack(track,playback.current);
-    const source = fromPlayer ? ({direct:'youtube','sc-direct':'soundcloud',preview:'apple'}[audio.state.mode] || audio.state.mode) : '';
-    data.likes.unshift(source ? {...track,playPlatform:source} : track);
+    const source = fromPlayer ? ({direct:'youtube','sc-direct':'soundcloud'}[audio.state.mode] || audio.state.mode) : '';
+    addLike(source ? {...track,playPlatform:source} : track);
     data.rejected = data.rejected.filter(key => key !== trackKey(track));
     if (announce) toast('Добавлено в «Мои лайки»');
   }
   if (playback.wave) refreshWaveQueue();
   saveLikes();refreshNav();renderTaste();renderCurrentPage();refreshPlayer();
+}
+function addLike(track) {
+  const key=trackKey(track);
+  const old=data.likes.findIndex(item=>cachedKey(item)===key && !supportedTrack(item));
+  if(old>=0)data.likes.splice(old,1);
+  data.likes.unshift(track);
 }
 
 
@@ -993,8 +1012,8 @@ async function smartWaveBatch(cycle,selection) {
   if(!data.likes.length && accountState.status==='syncing')await Promise.race([initialLikes,new Promise(resolve=>setTimeout(resolve,4000))]);
   if(signal.aborted)return [];
   const rejected=new Set(data.rejected);
-  const likes=data.likes.filter(track=>!rejected.has(trackKey(track)));
-  const playlistTracks=uniqueTracks(data.playlists.flatMap(playlist=>playlist.tracks.slice(0,24))).filter(track=>!rejected.has(trackKey(track)));
+  const likes=visibleTracks(data.likes).filter(track=>!rejected.has(trackKey(track)));
+  const playlistTracks=uniqueTracks(data.playlists.flatMap(playlist=>visibleTracks(playlist.tracks).slice(0,24))).filter(track=>!rejected.has(trackKey(track)));
   const library=uniqueTracks([...likes,...playlistTracks]);
   const profile=tasteProfile(library);
   const preferences={...data.wave};
@@ -1022,7 +1041,7 @@ async function smartWaveBatch(cycle,selection) {
   const recent=new Set(data.history.slice(0,80).map(trackKey));
   const fresh=mode==='discovery' || preferences.taste==='fresh';
   const currentKey=trackKey(playback.current||{});
-  let candidates=(result.tracks||[]).filter(track=>{
+  let candidates=visibleTracks(result.tracks||[]).filter(track=>{
     const key=trackKey(track), artist=normalize(artistOf(track)), mark=blockedArtists.get(artist);
     if(!track.title || rejected.has(key) || waveSeen.has(key) || key===currentKey || recent.has(key))return false;
     if(mark && (mark.recent || mark.count>=2))return false;
@@ -1058,8 +1077,8 @@ async function legacyWaveBatch(cycle=playback.batch,selection={mode:playback.wav
     if(signal.aborted)return [];
   }
   const rejected = new Set(data.rejected);
-  const likes = data.likes.filter(track=>!rejected.has(trackKey(track)));
-  const playlistTracks=uniqueTracks(data.playlists.flatMap(playlist=>playlist.tracks.slice(0,24)))
+  const likes = visibleTracks(data.likes).filter(track=>!rejected.has(trackKey(track)));
+  const playlistTracks=uniqueTracks(data.playlists.flatMap(playlist=>visibleTracks(playlist.tracks).slice(0,24)))
     .filter(track=>!rejected.has(trackKey(track))).slice(0,96);
   const profile = tasteProfile(likes.length?likes:playlistTracks);
   const params = {preferences:{...data.wave},profile,likes,playlistTracks,
@@ -1073,8 +1092,8 @@ async function legacyWaveBatch(cycle=playback.batch,selection={mode:playback.wav
   const graph=graphSeed && (params.preferences.affinity>0 || params.preferences.taste==='popular')
     ? json('./api/wave/related?'+new URLSearchParams({artist:graphSeed,taste:params.preferences.taste}),signal,6200).then(result=>result.tracks||[])
     : Promise.resolve([]);
-  const results = await Promise.allSettled([graph,...plan.map(({query,platform,country}) => platform === 'youtube' ? youtubeSearch(query,lookupSignal) :
-    platform ? providerSearch(platform,query,lookupSignal) : appleSearch(query,lookupSignal,country))]);
+  const results = await Promise.allSettled([graph,...plan.map(({query,platform}) => platform === 'youtube' ? youtubeSearch(query,lookupSignal) :
+    providerSearch(platform||'spotify',query,lookupSignal))]);
   if (signal.aborted) return [];
   const includeLikes=params.preferences.taste==='liked' && params.mode!=='discovery';
   const library=uniqueTracks([...likes,...playlistTracks]);
@@ -1082,7 +1101,7 @@ async function legacyWaveBatch(cycle=playback.batch,selection={mode:playback.wav
   const rotated = [...library.slice(start),...library.slice(0,start)].slice(0,96);
   const familiar = includeLikes?rotated:[];
   const foundByKey=new Map();
-  for(const track of results.flatMap(item=>item.status==='fulfilled'?item.value:[])) {
+  for(const track of visibleTracks(results.flatMap(item=>item.status==='fulfilled'?item.value:[]))) {
     const key=trackKey(track), previous=foundByKey.get(key);
     foundByKey.set(key,previous?{...previous,...track,
       tags:[previous.tags,track.tags].filter(Boolean).join(' '),genre:previous.genre||track.genre,
@@ -1121,18 +1140,15 @@ async function measureWaveTempo(tracks,context,signal) {
   const saved=new Set([...context.likes,...context.playlistTracks].map(trackKey));
   const candidates=uniqueTracks(tracks).filter(track=>{
     const key=trackKey(track);
-    return !track.bpm && !rejected.includes(key) && !seen.has(key) && !sameTrack(track,current) &&
+    return track.preview && !track.bpm && !rejected.includes(key) && !seen.has(key) && !sameTrack(track,current) &&
       (preferences.taste==='liked' || !saved.has(key)) && (language!=='ru' || trackLanguage(track)==='ru') &&
       (track.related || artists.has(normalize(artistOf(track))) || matchesWave(track,preferences,'mood')) &&
       waveMoodEvidence(track,preferences.mood)>0 && matchesWave(track,preferences,true);
   }).sort((a,b)=>waveMoodEvidence(b,preferences.mood)-waveMoodEvidence(a,preferences.mood) ||
-    Number(!!b.preview)-Number(!!a.preview) || (b.popularity||0)-(a.popularity||0)).slice(0,6);
+    (b.popularity||0)-(a.popularity||0)).slice(0,6);
   const results=await Promise.allSettled(candidates.map(async track=>{
-    const match=track.preview?track:(await appleSearch(trackQuery(track),scope,language==='ru'?'RU':''))
-      .find(item=>sameTrack(item,track) && item.preview);
-    const bpm=await previewBpm(match?.preview,scope);
-    return bpm?{...track,bpm,preview:track.preview||match.preview,apple:track.apple||match.apple,
-      cover:track.cover||match.cover}:null;
+    const bpm=await previewBpm(track.preview,scope);
+    return bpm?{...track,bpm}:null;
   }));
   return results.flatMap(item=>item.status==='fulfilled' && item.value?[item.value]:[]);
 }
@@ -1186,6 +1202,8 @@ async function replenish(automatic = false) {
   }
 }
 function providerFor(track) {
+  // В волне человек сам выбирает источник звука; если там трека нет, findTrackSource возьмёт другой.
+  if (playback.wave && data.wave.source && data.wave.source !== 'auto') return data.wave.source;
   if (['youtube','soundcloud','spotify'].includes(track.platform)) return track.platform;
   if (playback.likedShuffle && ['youtube','soundcloud','spotify'].includes(track.playPlatform))return track.playPlatform;
   // Выбор платформы в строке поиска действует только на треки, запущенные из поиска.
@@ -1193,13 +1211,18 @@ function providerFor(track) {
   return playback.fromSearch && data.source !== 'all' ? data.source : '';
 }
 function isValidVideo(video) {return /^[\w-]{11}$/.test(video || '');}
+function preparedKey(track,provider) {
+  return JSON.stringify([track.id,provider]);
+}
 function setQueue(track,list) {
-  clearPreparedTrack();
+  track=supportedTrack(track);
+  if(!track)return;
   playback.fromSearch=false;
   playback.likedShuffle=false;
+  if(playback.prepared?.key!==preparedKey(track,providerFor(track)))clearPreparedTrack();
   playback.exhausted=0;
   playback.randomNext=null;
-  playback.queue = uniqueTracks(list.length ? list : [track]);
+  playback.queue = uniqueTracks(list.length ? visibleTracks(list) : [track]);
   const at=playback.queue.findIndex(item=>sameTrack(item,track));
   if(at<0)playback.queue.unshift(track);
   playback.index=Math.max(0,at);
@@ -1221,9 +1244,8 @@ async function findVideoSource(track,signal) {
 }
 async function findTrackSource(track,kind,signal,preserve=false) {
   const soundcloud=findSoundCloud(track,sourceSignal(signal,3200));
-  const preview=findPreview(track,sourceSignal(signal,3600));
   const youtube=findVideoSource(track,signal).catch(()=>null);
-  const background={soundcloud,preview,youtube};
+  const background={soundcloud,youtube};
   let plan;
   if(kind==='youtube')plan=await youtube;
   if(kind==='soundcloud') {
@@ -1245,10 +1267,6 @@ async function findTrackSource(track,kind,signal,preserve=false) {
       if(!source)throw new Error('No full source');
       return source;
     })).catch(()=>null);
-  }
-  if(!plan && !signal.aborted) {
-    const item=await preview;
-    if(item?.preview)plan={provider:'apple',item};
   }
   if(!plan && !signal.aborted)plan=await youtube;
   return plan && !signal.aborted?{...plan,background}:null;
@@ -1284,7 +1302,7 @@ function prepareUpcomingWave() {
 }
 function prepareTrack(track) {
   const provider=providerFor(track);
-  const key=trackKey(track)+'|'+provider;
+  const key=preparedKey(track,provider);
   if(playback.prepared?.key===key && Date.now()-playback.prepared.at<90000)return;
   clearPreparedTrack();
   const controller=new AbortController();
@@ -1292,8 +1310,8 @@ function prepareTrack(track) {
   playback.prepared=prepared;
   const {signal}=controller;
   prepared.pending=Promise.resolve(preferredEmbed(track,provider)||findTrackSource(track,provider,signal)).then(async result=>{
-    if(result?.provider==='soundcloud' && !signal.aborted && !audio.state.android) {
-      const scStreams=await soundCloudStream(result.item.url,sourceSignal(signal,9000),canPlayHls()).catch(()=>[]);
+    if(result?.provider==='soundcloud' && !signal.aborted) {
+      const scStreams=await soundCloudStream(result.item.url,sourceSignal(signal,9000),audio.canPlayHls()).catch(()=>[]);
       if(scStreams.length)result={...result,scStreams};
     }
     prepared.source=result;
@@ -1301,29 +1319,28 @@ function prepareTrack(track) {
     if(audio.state.android && !signal.aborted) {
       prepareAndroidQueue(track,result,signal);
     } else {
-      audio.prepareMedia(result?.streams?.[0] ?? result?.scStreams?.[0] ?? (result?.provider==='apple'?result.item.preview:null),signal);
+      audio.prepareMedia(result?.streams?.[0] ?? result?.scStreams?.[0],signal);
     }
     return result;
-  });
+  }).catch(()=>null);
   // Start resolving alternate providers while the current track still has the audio session.
   prepared.background=prepared.pending.then(plan=>{
     if(signal.aborted)return {};
     if(plan?.background)return plan.background;
     const item=plan?.provider==='youtube'?plan.item:track;
     return {
-      soundcloud:plan?.provider==='youtube'||plan?.provider==='spotify'?findSoundCloud(item,sourceSignal(signal,3200)):null,
-      preview:plan?.provider==='apple'?Promise.resolve(plan.item):findPreview(item,sourceSignal(signal,3600))
+      soundcloud:plan?.provider==='youtube'||plan?.provider==='spotify'?findSoundCloud(item,sourceSignal(signal,3200)):null
     };
   });
 }
 function androidMetadata(track) {
-  const {id,title,artist,album,genre,tags,bpm,cover,duration,platform,url,apple,video,soundcloud,spotify,preview}=track;
-  return {id,title,artist,album,genre,tags,bpm,cover,duration,platform,url,apple,video,soundcloud,spotify,preview,
+  const {id,title,artist,album,genre,tags,bpm,cover,duration,platform,url,video,soundcloud,spotify,preview}=track;
+  return {id,title,artist,album,genre,tags,bpm,cover,duration,platform,url,video,soundcloud,spotify,preview,
     liked:likeIndex(track)>=0,wave:playback.wave};
 }
 function androidQueueItem(track,plan) {
+  if(plan?.scStreams?.length)return {...androidMetadata({...track,soundcloud:plan.item.url}),kind:'sc-direct',urls:plan.scStreams.map(stream=>stream.url)};
   if(plan?.streams?.length)return {...androidMetadata({...track,video:plan.item.video}),kind:'direct',urls:plan.streams};
-  if(plan?.provider==='apple' && plan.item.preview)return {...androidMetadata(plan.item),kind:'preview',urls:[plan.item.preview]};
   return null;
 }
 async function prepareAndroidQueue(track,plan,signal) {
@@ -1351,8 +1368,14 @@ function adoptAndroidTrack({urls,kind,liked,wave,playRequest,...track}) {
   clearPreparedTrack();
   clearWarmWave();
   clearTimeout(playbackStartTimer);
+  playback.controller?.abort();
+  playback.controller=new AbortController();
   playback.epoch++;
   playback.current=track;
+  playback.background=null;
+  playback.scItem=kind==='sc-direct' && track.soundcloud?{...track,url:track.soundcloud}:null;
+  playback.scRecovered=false;
+  playback.tried.clear();
   playback.loading=false;
   playback.automatic=true;
   const index=playback.queue.findIndex(item=>sameTrack(item,track));
@@ -1361,6 +1384,7 @@ function adoptAndroidTrack({urls,kind,liked,wave,playRequest,...track}) {
   if(playback.wave)waveSeen.add(trackKey(track));
 }
 async function startTrack(track, {personal = false, source = '', preserve = false, automatic = false} = {}) {
+  track=supportedTrack(track);
   if(!track || (!(automatic&&listener.canContinuePlayback()) && !listener.authorized() && !await verifyPlaybackAccess()))return;
   const continuedVideo=audio.state.mode==='youtube';
   audio.unlock();
@@ -1381,36 +1405,32 @@ async function startTrack(track, {personal = false, source = '', preserve = fals
   const searchLimit=setTimeout(()=>{
     if(playback.controller!==controller || !playback.loading)return;
     controller.abort();
-    unavailableTrack(track.platform==='apple'||personal||!!track.preview);
+    unavailableTrack(personal);
   },25000);
   signal.addEventListener('abort',()=>clearTimeout(searchLimit),{once:true});
   soundFx.trackChanged();
   playback.background=null;
+  playback.scItem=null;
+  playback.scRecovered=false;
   playback.youtubeHandoff=null;
   playback.randomNext=null;
   playback.tried.clear();
   if(playback.wave)waveSeen.add(trackKey(track));
   const kind=source||providerFor(track);
   const warm=playback.prepared;
-  if(warm?.key===trackKey(track)+'|'+kind && Date.now()-warm.at<90000) {
+  const prepared=warm?.key===preparedKey(track,kind) && Date.now()-warm.at<90000?warm:null;
+  if(prepared) {
     playback.prepared=null;
     signal.addEventListener('abort',()=>warm.controller.abort(),{once:true});
   } else clearPreparedTrack();
   audio.hold(automatic,true);
   renderCurrentPage();
-  const prepared=warm && !warm.controller.signal.aborted?warm:null;
   if(prepared)playback.background=prepared.background;
-  let plan=preferredEmbed(track,kind)||prepared?.source;
-  if(!plan)plan=await (prepared?.pending||findTrackSource(track,kind,signal,preserve));
+  let plan=prepared?.source || await prepared?.pending;
+  if(!plan && !signal.aborted)plan=preferredEmbed(track,kind)||await findTrackSource(track,kind,signal,preserve);
   if(signal.aborted)return;
   if(!playback.background && plan?.background)playback.background=plan.background;
-  const previewFallback=track.platform==='apple'||personal||!!track.preview;
-  if(plan?.provider==='apple') {
-    playback.current.preview=plan.item.preview;
-    playback.current.apple=plan.item.apple;
-    await playFallback(plan.item,signal,previewFallback);
-    return;
-  }
+  const specificTrack=personal;
   if(plan) {
     if(plan.provider==='youtube')playback.current.video=plan.item.video;
     if(plan.provider==='spotify')playback.current.spotify=plan.item.url;
@@ -1430,13 +1450,12 @@ async function startTrack(track, {personal = false, source = '', preserve = fals
         return;
       }
       if(await trySoundCloud(track,signal))return;
-      await playFallback(track,signal,previewFallback);
+      await playFallback(track,signal,specificTrack);
       return;
     }
     if(plan.provider==='soundcloud') {
       if(await playSoundCloud(plan.item,signal,{streams:plan.scStreams}) || signal.aborted)return;
-      if(await tryYoutubeFallback(playback.current,signal))return;
-      await playFallback(track,signal,previewFallback);
+      await playFallback(track,signal,specificTrack);
       return;
     }
     playback.tried.add(plan.provider);
@@ -1446,12 +1465,12 @@ async function startTrack(track, {personal = false, source = '', preserve = fals
     refreshPlayer();
     return;
   }
-  unavailableTrack(previewFallback);
+  unavailableTrack(specificTrack);
 }
 async function playSoundCloud(item,signal,{startAt=0,streams=null}={}) {
   playback.tried.add('soundcloud');
   playback.scItem=item;
-  if(!streams?.length)streams=await soundCloudStream(item.url,sourceSignal(signal,9000),canPlayHls()).catch(()=>[]);
+  if(!streams?.length)streams=await soundCloudStream(item.url,sourceSignal(signal,9000),audio.canPlayHls()).catch(()=>[]);
   if(signal?.aborted)return true;
   if(streams.length && await audio.playMedia(streams,'sc-direct',{signal,track:androidMetadata({...playback.current,soundcloud:item.url})})) {
     if(signal?.aborted)return true;
@@ -1511,32 +1530,8 @@ function alternateAudioTrack(track) {
   const parts=title.match(/^(.+?)\s+[-–—]\s+(.+)$/);
   return parts?{...track,artist:parts[1],title:parts[2]}:{...track,title};
 }
-async function findPreview(track,signal) {
-  if(track.preview)return track;
-  if(signal?.aborted)return null;
-  const lookup=alternateAudioTrack(track);
-  const candidates=await appleSearch(trackQuery(lookup),signal).catch(()=>[]);
-  if(signal?.aborted)return null;
-  const found=bestMatch(lookup,candidates);
-  return found?.preview?{...track,preview:found.preview,apple:found.apple,cover:artUrl(track.cover)?track.cover:found.cover}:null;
-}
 async function playFallback(track,signal,force = false) {
   if(signal?.aborted || !sameTrack(track,playback.current))return;
-  const current=playback.current;
-  const warm=await playback.background;
-  if(signal?.aborted || !sameTrack(track,playback.current))return;
-  const item=current.preview?current:warm?.preview?await warm.preview:await findPreview(current,sourceSignal(signal,3600));
-  if(signal?.aborted || !sameTrack(track,playback.current))return;
-  if(item)playback.current=item;
-  if (item?.preview && await audio.playMedia([item.preview],'preview',{signal,track:androidMetadata(item)})) {
-    if (signal?.aborted) return;
-    playback.loading = false;
-    watchPlaybackStart('preview');
-    refreshPlayer();
-    toast('Доступно превью iTunes.');
-    return;
-  }
-  if (signal?.aborted || !sameTrack(track,playback.current)) return;
   if(await tryYoutubeFallback(playback.current,signal))return;
   if(!signal?.aborted && sameTrack(track,playback.current))unavailableTrack(force);
 }
@@ -1617,32 +1612,35 @@ function watchPlaybackStart(kind) {
   if(!waiting())return;
   playbackStartTimer=setTimeout(()=>{
     if(!waiting())return;
-    audio.retryStart();
-    playbackStartTimer=setTimeout(()=>{if(waiting())onPlaybackError(kind);},6000);
+    if(!audio.state.providerBuffering)audio.retryStart();
+    playbackStartTimer=setTimeout(()=>{
+      if(waiting() && !audio.state.providerBuffering)onPlaybackError(kind);
+    },6000);
   },5000);
 }
-async function onPlaybackError(kind) {
+async function onPlaybackError(kind,position=audio.state.time) {
   const epoch=playback.epoch;
   if(!listener.canContinuePlayback() && !listener.authorized() && !await verifyPlaybackAccess())return;
   const track = playback.current;
   const signal = playback.controller?.signal;
-  if (epoch!==playback.epoch || !track || signal?.aborted || playback.loading) return;
+  if (epoch!==playback.epoch || !track || signal?.aborted || playback.loading || !audio.awaitingPlayback()) return;
   clearTimeout(playbackStartTimer);
   playback.loading = true;
   audio.reset();
   if(kind==='sc-direct' && playback.scItem && !signal?.aborted) {
+    if(position>2 && !playback.scRecovered) {
+      playback.scRecovered=true;
+      await playSoundCloud(playback.scItem,signal,{startAt:position});
+      return;
+    }
     playback.loading=false;
-    audio.embed('soundcloud',playback.scItem);
+    audio.embed('soundcloud',playback.scItem,{startAt:position});
     watchPlaybackStart('soundcloud');
     refreshPlayer();
     return;
   }
   if(kind==='soundcloud' && playback.youtubeHandoff?.transferred) {
     unavailableTrack();
-    return;
-  }
-  if(kind==='preview') {
-    if(!await tryYoutubeFallback(track,signal) && !signal?.aborted)unavailableTrack();
     return;
   }
   if(kind==='direct' && !document.hidden && isValidVideo(track.video) && providerFor(track)==='youtube' && !playback.tried.has('youtube')) {
@@ -1667,7 +1665,7 @@ function followingTrack() {
   if(playback.likedShuffle) {
     const next=queue.findIndex((track,i)=>i>index && likeIndex(track)>=0);
     if(next>=0)return {track:queue[next],index:next};
-    const cycle=shuffleCycle(uniqueTracks(data.likes),current,sameTrack);
+    const cycle=shuffleCycle(uniqueTracks(visibleTracks(data.likes)),current,sameTrack);
     if(!cycle.length)return null;
     playback.queue=[current,...cycle];
     playback.index=0;
@@ -1827,12 +1825,6 @@ function onAndroidControl(command) {
   }
 }
 
-function enrichProvider(track, apple) {
-  const match = bestMatch(track,apple);
-  if (!match) return track;
-  return {...track,artist:match.artist || track.artist,album:match.album,genre:track.genre || match.genre,
-    cover:match.cover || track.cover,duration:track.duration || match.duration,preview:match.preview,apple:match.apple};
-}
 let searchBusy=false;
 let searchFailed=false;
 function resetSearch(query) {
@@ -1861,14 +1853,11 @@ async function showSearchEntity(entity,back=false) {
   go('search');
   const {signal}=controller;
   const link=readLink(entity.url) || {platform:entity.platform,url:entity.url,type:entity.type};
-  let result;
-  if(entity.platform==='apple')result={tracks:await albumSongs(entity.catalogId,signal).catch(()=>[])};
-  else result=await resolveCollection(link,signal);
+  let result=await resolveCollection(link,signal);
   if(signal.aborted)return;
   const title=entity.title || result.name;
   if(!result.tracks.length && entity.type==='artist' && title) {
-    const source=entity.platform==='apple'?'apple':entity.platform;
-    const found=await searchCatalog(source,'tracks',title,signal).catch(blankCatalog);
+    const found=await searchCatalog(entity.platform,'tracks',title,signal).catch(blankCatalog);
     if(signal.aborted)return;
     const key=normalize(title);
     result={...result,tracks:found.tracks.filter(track=>normalize(track.artist)===key || normalize(track.title).startsWith(key+' '))};
@@ -1908,16 +1897,11 @@ async function runSearch(query) {
   const source=data.source,type=search.type;
   if(source==='spotify') {
     try {
-      let results=await searchCatalog('spotify',type,q,signal);
-      let fallback=false;
-      if(!signal.aborted && ['all','tracks'].includes(type) && !Object.values(results).some(list=>list.length)) {
-        results=await searchCatalog('apple','tracks',q,signal).catch(blankCatalog);
-        fallback=!!results.tracks.length;
-      }
+      const results=await searchCatalog('spotify',type,q,signal);
       if(signal.aborted)return;
       search.results=results;
       search.tracks=results.tracks;
-      search.status=fallback?'Показаны совпадения из iTunes. Открой поиск в Spotify для его каталога.':'';
+      search.status='';
     } catch {
       if(signal.aborted)return;
       searchFailed=true;
@@ -1935,7 +1919,7 @@ async function runSearch(query) {
   }
   if(['tracks','all'].includes(type)) {
     const terms=normalize(q).split(' ').filter(Boolean);
-    const local=uniqueTracks([...data.likes,...data.history]).filter(track=>{
+    const local=uniqueTracks(visibleTracks([...data.likes,...data.history])).filter(track=>{
       const metadata=normalize(trackQuery(track));
       return (source==='all'||track.platform===source||track.playPlatform===source) && terms.length>0 && terms.every(word=>metadata.includes(word));
     });
@@ -2126,11 +2110,11 @@ function cleanRemoteTrack(value) {
   const out={};
   for(const key of ['id','title','artist','album','genre','platform','playPlatform','video','type'])
     if(typeof value[key]==='string')out[key]=value[key].slice(0,500);
-  for(const key of ['url','preview','apple','spotify','soundcloud','cover'])
+  for(const key of ['url','preview','spotify','soundcloud','cover'])
     if(typeof value[key]==='string' && (urlValue(value[key]) || /^\.\/assets\/cover-[0-4]\.jpg$/.test(value[key])))out[key]=value[key];
   if(Number.isFinite(value.duration))out.duration=Math.max(0,Math.min(18000,value.duration));
   if(Array.isArray(value.tags))out.tags=value.tags.filter(tag=>typeof tag==='string').slice(0,12).map(tag=>tag.slice(0,40));
-  return out;
+  return supportedTrack(out);
 }
 async function remoteCommand(command,from) {
   switch(command.action) {
@@ -2179,7 +2163,7 @@ function trackMenu(track,playlist) {
   if (!track) return;
   const id=storeTrack(track);
   const original=track.url||track.spotify||track.soundcloud||
-    (isValidVideo(track.video)?'https://www.youtube.com/watch?v='+track.video:track.apple);
+    (isValidVideo(track.video)?'https://www.youtube.com/watch?v='+track.video:'');
   const source=readLink(original||'')?.platform;
   const openLabel=source==='spotify'?'Слушать в Spotify':source==='soundcloud'?'Слушать в SoundCloud':source==='youtube'?'Смотреть на YouTube':'Открыть на платформе';
   const isLiked=likeIndex(track)>=0;
@@ -2225,7 +2209,7 @@ function sleepSheet() {
     (sleep.until?btn('Выключить таймер','sleep-set','x',false,'data-value="0"'):'')+'</div>');
 }
 async function shareTrack(track) {
-  const link=track.url||track.spotify||track.soundcloud||(isValidVideo(track.video)?'https://www.youtube.com/watch?v='+track.video:track.apple)||'';
+  const link=track.url||track.spotify||track.soundcloud||(isValidVideo(track.video)?'https://www.youtube.com/watch?v='+track.video:'');
   const text=[track.artist,track.title].filter(Boolean).join(' — ');
   try {
     if(navigator.share){await navigator.share({title:text,text,url:urlValue(link)?link:undefined});return;}
@@ -2279,11 +2263,6 @@ function importLines(text) {
   if (ids.length && structured) return ids.slice(0,5000).map(id => 'https://open.spotify.com/track/' + id);
   return String(text).split(/\r?\n|\s+(?=https?:\/\/|spotify:)/).map(line => line.trim()).filter(Boolean).slice(0,5000);
 }
-async function enrichImport(track,signal) {
-  if (track.platform === 'apple' || (track.cover && track.artist)) return track;
-  const apple = await appleSearch(trackQuery(track),signal).catch(() => []);
-  return enrichProvider(track,apple);
-}
 async function importMusic(event) {
   event.preventDefault();
   const form = event.currentTarget;
@@ -2301,8 +2280,10 @@ async function importMusic(event) {
   dialog.addEventListener('close',cancel,{once:true});
   const update = () => {status.textContent = 'Обработано ' + complete + ' из ' + lines.length + ' · добавлено ' + inserted;};
   const add = track => {
+    track=supportedTrack(track);
+    if(!track){missing++;return;}
     if (likeIndex(track) >= 0) { duplicates++;return; }
-    data.likes.unshift(track);
+    addLike(track);
     data.rejected = data.rejected.filter(key => key !== trackKey(track));
     inserted++;
   };
@@ -2325,16 +2306,13 @@ async function importMusic(event) {
         const sourceCollection = !['track','short'].includes(link.type);
         const items = sourceCollection ? (await resolveCollection(link,signal)).tracks : [await metadata(link,signal)];
         if (!items.length) missing++;
-        const enriched = [];
-        for (let i = 0; i < items.length && !signal.aborted; i += 4) {
-          const batch = await Promise.all(items.slice(i,i+4).map(t => enrichImport(t,signal)));
-          enriched.push(...batch);
-        }
-        if (!signal.aborted) enriched.forEach(add);
+        if (!signal.aborted) items.forEach(add);
       } else if (!/^https?:\/\//i.test(line)) {
         const query = line.replace(/^\d+\.\s*/, '');
         const parts = query.split(/\s+[-–—]\s+/);
-        const list = await appleSearch(parts.join(' '),signal).catch(() => []);
+        const term=parts.join(' ');
+        const results=await Promise.all(searchPlan('all','tracks').map(source=>searchCatalog(source,'tracks',term,signal).catch(blankCatalog)));
+        const list=combineSearch(results,term).tracks;
         const item = parts.length > 1 ? bestMatch({artist:parts[0],title:parts.slice(1).join(' - ')},list) : rank(query,list)[0];
         if (item && !signal.aborted) add(item); else missing++;
       } else missing++;
@@ -2362,13 +2340,14 @@ async function resolveCollection(link,signal) {
   const fetched = Array.isArray(response.tracks) ? response.tracks : [];
   const isSoundCloudSet = link.platform === 'soundcloud' && ['playlist','short'].includes(link.type);
   const embedded = isSoundCloudSet && !signal.aborted && (!fetched.length || response.partial) ? await soundCloudCollection(link,signal).catch(()=>[]) : [];
-  const tracks = uniqueTracks([...fetched,...embedded]);
+  const tracks = uniqueTracks(visibleTracks([...fetched,...embedded]));
   return {tracks,name:response.name || '',partial:!!response.partial};
 }
 function addLikes(list) {
-  const existing = new Set(data.likes.map(trackKey));
-  const ids = new Set(data.likes.map(t=>t.id));
-  const newTracks = uniqueTracks(list).filter(track=>{
+  const likes=visibleTracks(data.likes);
+  const existing = new Set(likes.map(trackKey));
+  const ids = new Set(likes.map(t=>t.id));
+  const newTracks = uniqueTracks(visibleTracks(list)).filter(track=>{
     const key=trackKey(track);
     if (!track.title || existing.has(key) || ids.has(track.id)) return false;
     existing.add(key);
@@ -2377,7 +2356,7 @@ function addLikes(list) {
   });
   if (newTracks.length) {
     const added = new Set(newTracks.map(trackKey));
-    data.likes = [...newTracks,...data.likes];
+    data.likes = [...newTracks,...data.likes.filter(track=>!added.has(cachedKey(track)))];
     data.rejected = data.rejected.filter(key=>!added.has(key));
     refreshWaveQueue();
     saveLikes();refreshNav();renderTaste();renderCurrentPage();refreshPlayer();
@@ -2386,11 +2365,12 @@ function addLikes(list) {
   return newTracks.length;
 }
 function playCollection(list,fromSearch=false) {
+  list=visibleTracks(list);
   if (!list.length) {toast('В плейлисте пока нет треков');return;}
   cancelWave();setQueue(list[0],list);playback.fromSearch=fromSearch;startTrack(list[0]);
 }
 function playShuffledLikes() {
-  const cycle=shuffleCycle(uniqueTracks(data.likes),audio.state.isPlaying?playback.current:null,sameTrack);
+  const cycle=shuffleCycle(uniqueTracks(visibleTracks(data.likes)),audio.state.isPlaying?playback.current:null,sameTrack);
   if(!cycle.length){toast('В «Моих лайках» пока нет треков.');return;}
   cancelWave();
   setQueue(cycle[0],cycle);
@@ -2431,8 +2411,9 @@ function openBulk() {
       return;
     }
     bulkResult=result;
-    const keys = new Set(data.likes.map(trackKey));
-    const ids = new Set(data.likes.map(track=>track.id));
+    const likes=visibleTracks(data.likes);
+    const keys = new Set(likes.map(trackKey));
+    const ids = new Set(likes.map(track=>track.id));
     const already = result.tracks.filter(track=>ids.has(track.id)||keys.has(trackKey(track))).length;
     message.innerHTML='<div class="bulk-summary">'+icon('folder')+'<span><b>'+esc(result.name || platforms[link.platform])+'</b><br>'+
       result.tracks.length+' доступных треков · '+already+' уже в лайках</span></div>'+
@@ -2798,7 +2779,7 @@ document.addEventListener('click',async event => {
       const label=album.title;
       view.groupBack='wave';librarySelection=[];go('group',label);
       $('#library-results').innerHTML='<p class="page-status" role="status">Загружаем треки…</p>';
-      const items=await albumSongs(album.collectionId).catch(()=>[]);
+      const {tracks:items}=await resolveCollection(readLink(album.url),AbortSignal.timeout(10000));
       if(view.name!=='group' || view.playlist!==label || view.groupBack!=='wave')break;
       librarySelection=items;libraryResults();
       if(!items.length)toast('Треки релиза сейчас недоступны');
@@ -2832,7 +2813,7 @@ document.addEventListener('click',async event => {
       save(data);dialog.close();renderCurrentPage();toast('Трек убран из плейлиста');break;
     }
     case 'copy-playlist': {
-      const list = data.playlists.find(p => p.id === view.playlist)?.tracks || [];
+      const list = visibleTracks(data.playlists.find(p => p.id === view.playlist)?.tracks || []);
       try {await navigator.clipboard.writeText(list.map(trackQuery).join('\n'));toast('Список скопирован');}
       catch {modal('Список треков','<textarea class="field" readonly>' + esc(list.map(trackQuery).join('\n')) + '</textarea>');}
       break;
@@ -2988,8 +2969,12 @@ document.addEventListener('input',event => {
   }
   if (el.type !== 'range') return;
   const value = Number(el.value);
-  if (el.id === 'seek' || el.id === 'now-seek') audio.seek(value/1000*audio.state.total);
-  else if (el.id === 'volume') setVolume(value);
+  if (el.id === 'seek' || el.id === 'now-seek') {
+    if(audio.state.mode==='youtube') {
+      youtubeSeek={input:el,epoch:audio.state.epoch,generation:audio.state.generation};
+      refreshPlayer();
+    } else audio.seek(value/1000*audio.state.total);
+  } else if (el.id === 'volume') setVolume(value);
   else if (el.id === 'taste-affinity') {
     range(el);
     el.previousElementSibling.textContent=value+'%';
@@ -3014,6 +2999,12 @@ document.addEventListener('input',event => {
 });
 document.addEventListener('change',event=>{
   const input=event.target;
+  if(youtubeSeek?.input===input) {
+    const seek=youtubeSeek;
+    youtubeSeek=null;
+    if(audio.state.epoch===seek.epoch && audio.state.generation===seek.generation)audio.seek(Number(input.value)/1000*audio.state.total);
+    return;
+  }
   if(input.id!=='taste-affinity' || data.wave.affinity===Number(input.value))return;
   data.wave.affinity=Number(input.value);
   save(data);
@@ -3023,6 +3014,11 @@ document.addEventListener('change',event=>{
     playback.controller?.abort();
     replenish(playback.automatic);
   } else prepareUpcomingWave();
+});
+document.addEventListener('pointercancel',event=>{
+  if(youtubeSeek?.input!==event.target)return;
+  youtubeSeek=null;
+  refreshPlayer();
 });
 document.addEventListener('keydown',event => {
   if (event.code === 'KeyK' && (event.ctrlKey || event.metaKey) && !dialog.open) {

@@ -1,7 +1,5 @@
-import catalog from './catalog.js';
-
 export const platforms = {
-  all: 'Везде', youtube: 'YouTube Music', soundcloud: 'SoundCloud', spotify: 'Spotify', apple: 'iTunes'
+  all: 'Везде', youtube: 'YouTube Music', soundcloud: 'SoundCloud', spotify: 'Spotify'
 };
 const instances = [
   {kind:'piped',url:'https://pipedapi.kavin.rocks'},
@@ -12,7 +10,6 @@ const instances = [
   {kind:'invidious',url:'https://yewtu.be'}
 ];
 const cooldowns = new Map();
-const cache = new Map();
 const clip = value => String(value ?? '').trim().slice(0,220);
 const videoId = /^[\w-]{11}$/;
 export const normalize = value => clip(value).toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -60,6 +57,28 @@ export function readLink(value,{playlist=false}={}) {
   }
   return null;
 }
+function retiredMusicUrl(value) {
+  const host = typeof value === 'string' && value.includes('.') ? urlValue(value)?.hostname : '';
+  return /(?:^|\.)(?:apple\.com|mzstatic\.com)$/.test(host || '');
+}
+export function supportedTrack(track) {
+  if (!track) return null;
+  const retiredSource = track.platform === 'apple' || track.id?.startsWith('apple:') || retiredMusicUrl(track.url);
+  const retiredCover = retiredMusicUrl(track.cover);
+  const retiredPreview = retiredMusicUrl(track.preview);
+  if (!retiredSource && !retiredCover && !retiredPreview && !track.apple && track.playPlatform !== 'apple') return track;
+  const clean = {...track};
+  delete clean.apple;
+  if (retiredCover) delete clean.cover;
+  if (retiredPreview) delete clean.preview;
+  if (clean.playPlatform === 'apple') delete clean.playPlatform;
+  if (!retiredSource) return clean;
+  const backupVideo = videoId.test(track.video || '') ? 'https://www.youtube.com/watch?v=' + track.video : '';
+  const link = [track.url,track.soundcloud,track.spotify,backupVideo].map(value=>readLink(value))
+    .find(item=>item?.type==='track' || item?.type==='short');
+  if (!link) return null;
+  return {...clean,...link};
+}
 function words(text) { return normalize(text).split(' ').filter(x => x.length > 1); }
 function coverage(query, candidate) {
   const expected = new Set(words(query));
@@ -86,38 +105,6 @@ export async function json(url, signal, timeout = 7000) {
   const response = await fetch(url,{signal:signal ? AbortSignal.any([signal,limited]) : limited});
   if (!response.ok) throw new Error('HTTP ' + response.status);
   return response.json();
-}
-function appleTrack(t) {
-  return {
-    id:'apple:' + t.trackId, title:t.trackName, artist:t.artistName, album:t.collectionName, genre:t.primaryGenreName,
-    duration:t.trackTimeMillis / 1000, cover:t.artworkUrl100?.replace('100x100','600x600'),
-    platform:'apple', preview:t.previewUrl, apple:t.trackViewUrl
-  };
-}
-export async function appleSearch(query, signal, country='') {
-  const key = country+'|'+normalize(query);
-  if (cache.has(key)) return cache.get(key);
-  const params = new URLSearchParams({term:query,media:'music',entity:'song',limit:'42'});
-  if(country)params.set('country',country);
-  const endpoint='https://itunes.apple.com/search?';
-  let payload=await json(endpoint+params,signal).catch(error=>{
-    if(!country || signal?.aborted)throw error;
-    return {results:[]};
-  });
-  if(!payload.results?.length && (country || /[а-яё]/i.test(query)) && !signal?.aborted) {
-    if(country)params.delete('country');else params.set('country','RU');
-    payload=await json(endpoint+params,signal).catch(()=>payload);
-  }
-  const tracks = [...new Map((payload.results || []).filter(t => t.trackId && t.trackName).map(t => {
-    const item = appleTrack(t);
-    const seed = catalog.find(c => sameTrack(c,item));
-    const enriched = seed ? {...item,...seed} : item;
-    return [trackKey(enriched),enriched];
-  })).values()];
-  const sorted = rank(query,tracks);
-  if (cache.size >= 70) cache.delete(cache.keys().next().value);
-  cache.set(key,sorted);
-  return sorted;
 }
 export async function providerSearch(platform, query, signal) {
   const args = new URLSearchParams({platform,q:query});
@@ -177,7 +164,9 @@ export async function soundCloudStream(link,signal,hls=false) {
   const args=new URLSearchParams({url:link});
   if(hls)args.set('hls','1');
   const result=await json('./api/soundcloud/stream?'+args,signal,9000).catch(()=>({}));
-  return Object.assign((result.streams||[]).map(item=>item.url).filter(url=>urlValue(url)),{snipped:!!result.snipped});
+  const streams=(result.streams||[]).filter(item=>urlValue(item?.url))
+    .map(item=>({url:item.url,hls:item.hls===true}));
+  return Object.assign(streams,{snipped:!!result.snipped});
 }
 export async function directAudio(id,signal,preferred) {
   if (!videoId.test(id || '')) return [];
