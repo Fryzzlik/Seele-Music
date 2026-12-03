@@ -40,6 +40,7 @@ export function createLikesSync({getLikes,replaceLikes,onState}) {
   let profile=null;
   let baseline=trackMap(getLikes());
   let inFlight=false, again=false, timer, retryIn=2000, lastOrder=Date.now();
+  let lastSync=-Infinity;
   const memory=new Map();
 
   function pending(account=owner) {
@@ -106,10 +107,12 @@ export function createLikesSync({getLikes,replaceLikes,onState}) {
     if(inFlight){again=true;return;}
     inFlight=true;
     try {
-      if(!profile||pending().length)onState({status:'syncing',account:profile});
-      let snapshot=await cloud();
-      const account=snapshot.account;
-      if(!account?.id || !Array.isArray(snapshot.likes))throw new Error('Invalid account');
+      const hasPending=pending().length>0;
+      if(!profile||hasPending)onState({status:'syncing',account:profile});
+      // The write checks the signed-in account on the server. Established clients can skip the initial read.
+      let snapshot=!profile || !hasPending || !read(importMarker(owner))?await cloud():null;
+      const account=snapshot?snapshot.account:profile;
+      if(!account?.id || snapshot && !Array.isArray(snapshot.likes))throw new Error('Invalid account');
       if((browserProfile && account.id!==browserProfile) || (!browserProfile && !account.admin)) {
         location.reload();
         return;
@@ -143,18 +146,21 @@ export function createLikesSync({getLikes,replaceLikes,onState}) {
         await cloud({accountId:owner,changes:batch.map(([,change])=>change)});
         batch.forEach(([key])=>acknowledge(key));
       }
-      if(needsImport||queue.length)snapshot=await cloud();
-      if(snapshot.account?.id!==owner){again=true;return;}
+      if(!snapshot||needsImport||queue.length)snapshot=await cloud();
+      if(snapshot.account?.id!==owner){profile=null;again=true;return;}
+      if(!Array.isArray(snapshot.likes))throw new Error('Invalid account');
       apply(snapshot.likes);
       const remaining=pending().length;
       onState({status:remaining?'syncing':'saved',account:profile});
       retryIn=2000;
+      lastSync=Date.now();
       if(remaining)again=true;
     } catch(error) {
       if(error.status===401) {
         profile=null;
         onState({status:'signedOut',account:null});
       } else if(error.status===409) {
+        profile=null;
         again=true;
       } else {
         onState({status:'offline',account:profile});
@@ -170,15 +176,14 @@ export function createLikesSync({getLikes,replaceLikes,onState}) {
   }
   function start() {
     schedule();
+    const refreshVisible=()=>{if(!document.hidden && navigator.onLine && Date.now()-lastSync>=60000)schedule();};
     window.addEventListener('online',()=>schedule());
-    window.addEventListener('focus',()=>schedule());
+    window.addEventListener('focus',refreshVisible);
     window.addEventListener('storage',event=>{
       if(event.newValue&&event.key?.startsWith(queuePrefix(owner)))schedule(200);
     });
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule();});
-    // Свои лайки уходят на сервер сразу, а чужие изменения (с другого устройства) подтягиваются
-    // при возврате на вкладку и раз в 5 минут. Раньше опрос шёл каждые 25 с — ~144 запроса в час на вкладку.
-    setInterval(()=>{if(!document.hidden&&navigator.onLine)schedule();},300000);
+    document.addEventListener('visibilitychange',refreshVisible);
+    setInterval(refreshVisible,600000);
   }
   // Save a new order of the whole list: re-sending every like, last one first, gives the first track the newest time.
   function reorder() {

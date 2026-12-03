@@ -15,7 +15,7 @@ function accessPage(title,content,language,csp="default-src 'self'; base-uri 'no
     '<meta name="apple-mobile-web-app-capable" content="yes"><script type="module" src="/pwa.js"></script>' +
     '<link rel="icon" type="image/png" href="/assets/icon-192.png?v=3"><link rel="stylesheet" href="/access.css?v=7">' +
     '<link rel="stylesheet" href="/language.css"><script type="module" src="/language.js"></script>'+
-    '<script src="/compat.js?v=3"></script><script type="module" src="/access-ui.js?v=14"></script></head><body>'+content+'</body></html>';
+    '<script src="/compat.js?v=3"></script><script type="module" src="/access-ui.js?v=15"></script></head><body>'+content+'</body></html>';
   return new Response(language==='ru'?html:localizeMarkup(html,translations[language],language),{
       headers:{...accountHeaders,'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'same-origin',
         'Content-Language':language,'Vary':'Cookie',
@@ -56,26 +56,6 @@ function loginPage(language,signedIn=false) {
         <p class="legal-links"><a href="/privacy">Конфиденциальность</a> · <a href="/terms">Условия</a></p>
       </section>
     </main>`,language,googleCsp);
-}
-function musicSignInPage(language,required=false) {
-  return accessPage('Музыкальные аккаунты',`
-    <main class="login-page">
-      <div class="access-brand"><img src="/assets/icon-192.png?v=3" alt="">Seele</div>
-      ${accessLanguage(language)}
-      <section class="access-card">
-        <h1>Войди в Spotify и SoundCloud</h1>
-        <p>Seele играет музыку через плееры Spotify и SoundCloud. <b>Если ты не войдёшь в них в этом браузере, нормальная музыка играть не будет</b> — только 30-секундные отрывки и случайные версии песен.</p>
-        <ol class="music-steps">
-          <li><a class="access-button" href="https://accounts.spotify.com/login" target="_blank" rel="noopener noreferrer">Войти в Spotify</a><span>Откроется новая вкладка. Войди и вернись сюда.</span></li>
-          <li><a class="access-button" href="https://soundcloud.com/signin" target="_blank" rel="noopener noreferrer">Войти в SoundCloud</a><span>Тоже в новой вкладке.</span></li>
-        </ol>
-        <label class="music-confirm"><input type="checkbox" id="music-confirm"> Я вошёл в Spotify и SoundCloud</label>
-        <div class="music-sign-in">
-          <button type="button" id="music-done" class="access-primary" disabled>${required?'Продолжить':'Открыть плеер'}</button>
-        </div>
-        <p id="music-status" class="access-message" role="alert" hidden></p>
-      </section>
-    </main>`,language);
 }
 function adminPage(language,verifiedOwner) {
   return accessPage('Управление аккаунтами',`

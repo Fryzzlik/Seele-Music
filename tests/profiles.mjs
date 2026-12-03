@@ -42,6 +42,12 @@ assert.equal(me.rank,null);
 env.DB.prepare('UPDATE volna_listener_profiles SET listening_ms=? WHERE account_id=?').bind(3000,'owner-test').run();
 me=await (await call('/api/profile')).json();
 assert.deepEqual([me.rank,me.ranked],[2,2]);
+const summary=await call('/api/profile?summary=1');
+assert.equal(summary.headers.get('Cache-Control'),'private, no-store');
+const {rank,ranked,serverTime,...fullProfile}=me;
+const {serverTime:summaryTime,...shortProfile}=await summary.json();
+assert.deepEqual(shortProfile,fullProfile);
+assert.ok(summaryTime>=serverTime);
 assert.equal((await (await call('/api/people/lexa_beats')).json()).rank,1);
 console.log('ranking ok');
 // Name search finds people without an @nickname; their profile opens by an opaque key

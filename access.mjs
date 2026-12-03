@@ -56,7 +56,7 @@ function ownerAccount(request,env) {
   if(env?.VOLNA_TRUST_OAI_HEADERS!=='1')return null;
   const id=request.headers.get('oai-authenticated-user-id');
   if(!env?.VOLNA_OWNER_ID || id!==env.VOLNA_OWNER_ID)return null;
-  return {id,email:request.headers.get('oai-authenticated-user-email')||'',admin:true,onboarded:true};
+  return {id,email:request.headers.get('oai-authenticated-user-email')||'',admin:true};
 }
 async function accessAccount(request,env) {
   const owner=ownerAccount(request,env);
@@ -65,7 +65,7 @@ async function accessAccount(request,env) {
   if(!token||!env?.DB)return null;
   const db=env.DB.withSession?env.DB.withSession('first-primary'):env.DB;
   const row=await db.prepare(
-    'SELECT m.id,m.name,m.music_onboarded_at AS onboarded,m.last_seen_at AS seen FROM volna_sessions s JOIN volna_members m ON m.id=s.account_id '+
+    'SELECT m.id,m.name,m.last_seen_at AS seen FROM volna_sessions s JOIN volna_members m ON m.id=s.account_id '+
     "WHERE s.token_digest=? AND s.expires_at>? AND m.disabled_at IS NULL AND (m.id=? OR m.id GLOB 'member:*')"
   ).bind(await accessDigest(token),Date.now(),env.VOLNA_OWNER_ID||'').first();
   if(!row)return null;
@@ -74,8 +74,8 @@ async function accessAccount(request,env) {
   if(!row.seen || row.seen<now-120000) {
     try {await env.DB.prepare('UPDATE volna_members SET last_seen_at=? WHERE id=?').bind(now,row.id).run();} catch {}
   }
-  if(row.id===env.VOLNA_OWNER_ID)return {id:row.id,admin:true,onboarded:!!row.onboarded};
-  return {id:row.id,name:row.name,admin:false,onboarded:!!row.onboarded};
+  if(row.id===env.VOLNA_OWNER_ID)return {id:row.id,admin:true};
+  return {id:row.id,name:row.name,admin:false};
 }
 
 // Владелец: сколько людей зарегистрировано и сколько сейчас пользуются Seele (сам владелец не считается).

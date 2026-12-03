@@ -23,14 +23,16 @@ const get=(path,cookie)=>handler.fetch(new Request(origin+path,{headers:cookie?{
 const cookieOf=r=>r.headers.get('Set-Cookie').split(';')[0];
 
 test('codes are gone', async()=>{assert.equal((await post('/api/access/login',{code:'1234'})).status,410);});
-test('email registration, onboarding gate, login', async()=>{
+test('email registration and login open Seele directly without music accounts', async()=>{
   const reg=await post('/api/auth/register',{email:'A@B.de',password:'secret123',name:'Ann'});
   assert.equal(reg.status,200);
-  assert.equal((await reg.json()).next,'/connect');
+  assert.equal((await reg.json()).next,'/');
   const cookie=cookieOf(reg);
   const home=await get('/',cookie);
-  assert.equal(home.status,303); assert.equal(home.headers.get('Location'),'/connect');
-  assert.equal((await get('/connect',cookie)).status,200);
+  assert.equal(home.status,200);
+  const legacy=await get('/connect',cookie);
+  assert.equal(legacy.status,303); assert.equal(legacy.headers.get('Location'),'/');
+  assert.equal((await get('/')).headers.get('Location'),'/login');
   const done=await handler.fetch(new Request(origin+'/api/auth/music-onboarded',{method:'POST',
     headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookie},body:'{}'}),env);
   assert.equal(done.status,200);
@@ -68,6 +70,7 @@ test('Android app pairing: browser confirms, app redeems once', async()=>{
   assert.equal(claim.status,200);
   const redeemed=await post('/api/auth/pair/redeem',{pair});
   assert.equal(redeemed.status,200);
+  assert.equal((await redeemed.json()).next,'/');
   assert.ok(redeemed.headers.get('Set-Cookie').includes('__Host-volna_session='));
   assert.equal((await post('/api/auth/pair/redeem',{pair})).status,202);
 });

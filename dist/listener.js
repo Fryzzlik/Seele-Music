@@ -3,6 +3,7 @@
 const heartbeat=180000;
 const refreshEvery=300000;
 const maximumCredit=185000;
+const pauseDelay=12000;
 
 export function playbackProgress(before,state,now) {
   if(!state.isPlaying || !state.mode || state.detached || !state.volume || !Number.isFinite(state.time)) {
@@ -22,12 +23,13 @@ export function playbackProgress(before,state,now) {
 
 export function createListenerSession({browserProfile,onProfile,onExpired}) {
   let profile=null, checkedAt=-Infinity, clock=0, sample=null;
-  let refreshing=null, sending=null, expired=false, started=false;
+  let refreshing=null, fullRefresh=null, sending=null, pauseTimer, expired=false, started=false;
   let accumulated=0, endedAt=0;
 
   function expire() {
     if(expired)return;
     expired=true;
+    clearTimeout(pauseTimer);
     sample=null;
     accumulated=0;
     onExpired();
@@ -60,15 +62,21 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
       sample=null;
     }
     const previous=profile;
-    profile=result;
-    if(!previous || previous.nickname!==result.nickname || previous.avatar!==result.avatar)onProfile(result);
+    profile={...profile,...result};
+    if(!previous || ['nickname','avatar','handle','premium'].some(field=>previous[field]!==profile[field]))onProfile(profile);
     return true;
   }
-  function refresh() {
+  function refresh(full=false) {
     if(expired)return Promise.resolve(false);
+    if(fullRefresh)return fullRefresh;
+    if(full) {
+      const start=performance.now();
+      fullRefresh=request('/api/profile').then(result=>update(result,start),()=>false).finally(()=>{fullRefresh=null;});
+      return fullRefresh;
+    }
     if(refreshing)return refreshing;
     const start=performance.now();
-    refreshing=request('/api/profile').then(result=>update(result,start),()=>false).finally(()=>{refreshing=null;});
+    refreshing=request('/api/profile?summary=1').then(result=>update(result,start),()=>false).finally(()=>{refreshing=null;});
     return refreshing;
   }
   const authorized=()=>!expired&&performance.now()-checkedAt<refreshEvery+5000;
@@ -81,11 +89,18 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
       accumulated=Math.min(maximumCredit,accumulated+next.milliseconds);
       endedAt=Math.round(now+clock);
     }
-    // Paused or stopped: send what was listened to right away.
-    if(!state.isPlaying && accumulated>=1000)flush();
+    // Let ordinary track transitions finish before sending accumulated time.
+    if(state.isPlaying) {
+      clearTimeout(pauseTimer);
+      pauseTimer=undefined;
+    } else if(accumulated>=1000 && pauseTimer===undefined) {
+      pauseTimer=setTimeout(()=>{pauseTimer=undefined;flush();},pauseDelay);
+    }
   }
   function flush(last=false) {
     if(sending&&!last)return sending;
+    clearTimeout(pauseTimer);
+    pauseTimer=undefined;
     if(!profile || expired || accumulated<100)return Promise.resolve();
     if(performance.now()+clock-endedAt>38000) {
       accumulated=0;
@@ -106,20 +121,21 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
     if(started)return;
     started=true;
     refresh();
-    setInterval(()=>{if(!document.hidden)refresh();},refreshEvery);
+    setInterval(()=>{if(!document.hidden && !authorized())refresh();},60000);
     setInterval(()=>flush(),heartbeat);
-    window.addEventListener('focus',()=>{if(performance.now()-checkedAt>60000)refresh();});
-    window.addEventListener('online',refresh);
-    window.addEventListener('pageshow',event=>{if(event.persisted)refresh();});
+    const refreshVisible=()=>{if(!document.hidden && !authorized())refresh();};
+    window.addEventListener('focus',refreshVisible);
+    window.addEventListener('online',()=>refresh());
+    window.addEventListener('pageshow',event=>{if(event.persisted)refreshVisible();});
     window.addEventListener('pagehide',()=>{flush(true);sample=null;});
     document.addEventListener('visibilitychange',()=>{
-      if(!document.hidden){if(performance.now()-checkedAt>60000)refresh();}
+      if(!document.hidden)refreshVisible();
       else flush();
     });
   }
   async function getProfile() {
     await flush();
-    if(!await refresh())throw new Error('unavailable');
+    if(!await refresh(true))throw new Error('unavailable');
     return profile;
   }
   return {

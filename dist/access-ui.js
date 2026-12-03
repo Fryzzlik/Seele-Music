@@ -163,22 +163,6 @@ if(passwordForm) {
     document.head.append(script);
   }).catch(()=>{});
 }
-const musicDone=$('music-done');
-if(musicDone) {
-  const confirmBox=$('music-confirm');
-  confirmBox.addEventListener('change',()=>{musicDone.disabled=!confirmBox.checked;});
-  musicDone.addEventListener('click',async()=>{
-    musicDone.disabled=true;
-    try {
-      await api('/api/auth/music-onboarded',{done:true});
-      location.replace('/');
-    } catch(error) {
-      message($('music-status'),errorText(error),true);
-      musicDone.disabled=false;
-    }
-  });
-}
-
 if($('owner-code')) {
   const endpoint='/api/admin/owner-code';
   const issue=$('issue-owner-code'), revoke=$('revoke-owner-code');

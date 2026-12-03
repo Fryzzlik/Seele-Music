@@ -50,7 +50,7 @@ export default {
       if(readMethods.has(request.method) && accessAssets.has(path))return serveVolnaAsset(request,path);
       const account=await accessAccount(request,env);
       if(path==='/api/auth/pair/claim')return await claimAppPair(request,url,env,account);
-      if(path==='/api/auth/music-onboarded')return await finishMusicOnboarding(request,url,env,account);
+      if(path==='/api/auth/music-onboarded')return await finishMusicOnboarding(request,url,account);
       if(path==='/api/account/likes')return await accountLikes(request,url,env?.DB,account);
       if(path.startsWith('/api/')) {
         if(!account)return accessReply({error:'sign_in_required'},401);
@@ -73,16 +73,19 @@ export default {
         if(path==='/api/lyrics/ai')return await aiLyrics(request,url,env);
         const response=await api(request,url,env);
         const headers=new Headers(response.headers);
-        // Обложки через сервер браузер может хранить у себя неделю (только у этого человека — private).
-        if(path!=='/api/cover' || !response.ok)headers.set('Cache-Control',accountHeaders['Cache-Control']);
+        const clientCache=/^\/api\/(?:search|lrclib|cover)$/.test(path) && response.ok;
+        const maxAge=/\bmax-age=(\d+)\b/.exec(headers.get('Cache-Control')||'')?.[1];
+        if(clientCache && maxAge) {
+          headers.set('Cache-Control','private, max-age='+maxAge);
+          headers.append('Vary','Cookie');
+        } else headers.set('Cache-Control',accountHeaders['Cache-Control']);
         return new Response(response.body,{status:response.status,headers});
       }
       if(!readMethods.has(request.method))return new Response('Method not allowed',{status:405,headers:accountHeaders});
       if(path==='/login')return account && !url.searchParams.has('app_pair')?accessRedirect('/'):loginPage(language,!!account);
       if(!account)return accessRedirect('/login');
-      if(path==='/connect')return musicSignInPage(language,!account.onboarded);
-      if(!account.onboarded && (path==='/' || path==='/index.html'))return accessRedirect('/connect');
-      if(path==='/admin/music')return account.admin?accessRedirect('/connect'):new Response(translate('Доступ разрешён только владельцу.'),{status:403,headers:accountHeaders});
+      if(path==='/connect')return accessRedirect('/');
+      if(path==='/admin/music')return account.admin?accessRedirect('/'):new Response(translate('Доступ разрешён только владельцу.'),{status:403,headers:accountHeaders});
       if(path==='/admin') {
         return account.admin?adminPage(language,Boolean(ownerAccount(request,env))):new Response(translate('Доступ разрешён только владельцу.'),{status:403,headers:accountHeaders});
       }

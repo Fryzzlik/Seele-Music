@@ -8,5 +8,7 @@ contextBridge.exposeInMainWorld('seeleDesktop', {
   setProfile: (account, language) => ipcRenderer.send('seele-profile', { account, language }),
   // Для экранов «Заставка» и «Нет связи»
   screen: action => ipcRenderer.send('seele-screen', String(action)),
-  info: () => ipcRenderer.invoke('seele-info')
+  info: () => ipcRenderer.invoke('seele-info'),
+  prepareAudio: track => ipcRenderer.invoke('seele-prepare-audio',track),
+  warmAudio: track => ipcRenderer.send('seele-warm-audio',track)
 });

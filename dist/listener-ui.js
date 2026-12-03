@@ -1,4 +1,4 @@
-import {prepareAvatar,prepareBanner} from './listener.js?v=8';
+import {prepareAvatar,prepareBanner} from './listener.js?v=9';
 import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui.js?v=18';
 
 function durationText(milliseconds) {
@@ -85,7 +85,6 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       '<button class="outline-button" type="button" data-action="sheet-devices">Устройства</button>'+
       '<button class="outline-button" type="button" id="profile-likes">Лайки и синхронизация</button>'+
       '<a class="outline-button" href="/admin"'+(profile.admin?'':' hidden')+'>Админ-панель</a>'+
-      '<a class="outline-button" href="/connect">Музыкальные аккаунты</a>'+
       '<button class="outline-button" type="button" id="profile-exit">Выйти</button></div></section>';
     fillShell(profile,true);
     page.querySelector('#profile-exit').addEventListener('click',event=>signOut(event.currentTarget));

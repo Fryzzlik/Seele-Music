@@ -20,8 +20,8 @@ async function everyone(db,ownerId) {
   const now=Date.now();
   // Кэш только на настоящей базе Cloudflare (у неё есть withSession); локальная копия и тесты читают базу всегда.
   const ttl=db.withSession?peopleTtl:0;
-  if(peopleCache && peopleCache.db===db && peopleCache.owner===(ownerId||'') && now-peopleCache.at<ttl)return peopleCache.pending;
-  const entry={db,owner:ownerId||'',at:now,refs:null};
+  if(peopleCache && peopleCache.owner===(ownerId||'') && now-peopleCache.at<ttl)return peopleCache.pending;
+  const entry={owner:ownerId||'',at:now,refs:null};
   entry.pending=Promise.resolve().then(()=>listenerView(db).prepare(
     'SELECT a.id AS account_id,p.handle,coalesce(p.nickname,a.name,?) AS nickname,p.avatar_key,p.bio,p.style_json,'+
     'coalesce(p.listening_ms,0) AS listening_ms FROM (SELECT id,name FROM volna_members WHERE disabled_at IS NULL '+
@@ -45,11 +45,14 @@ async function listenerRank(db,accountId,ownerId,ms) {
   }
   return ms>0?{rank:ahead+1,ranked:total}:{rank:null,ranked:total};
 }
-async function listenerSnapshot(db,account,ownerId) {
+async function listenerSnapshot(db,account,ownerId,includeRank=true) {
   const row=await listenerView(db).prepare(
     'SELECT nickname,avatar_key,listening_ms,handle,bio,banner_key,pinned_json,style_json FROM volna_listener_profiles WHERE account_id=?'
   ).bind(account.id).first();
-  const premium=await premiumState(db,account.id);
+  const [premium,ranking]=await Promise.all([
+    premiumState(db,account.id),
+    includeRank?listenerRank(db,account.id,ownerId,row?.listening_ms||0).catch(()=>({rank:null,ranked:0})):null
+  ]);
   return accessReply({
     accountId:account.id,
     admin:account.admin,
@@ -60,7 +63,7 @@ async function listenerSnapshot(db,account,ownerId) {
     bio:row?.bio || '',
     banner:bannerLink(row?.banner_key),
     pinned:pinnedTracks(row?.pinned_json),
-    ...await listenerRank(db,account.id,ownerId,row?.listening_ms||0).catch(()=>({rank:null,ranked:0})),
+    ...ranking,
     premium:premium.active,
     premiumUntil:premium.until,
     style:parseStyle(row?.style_json),
@@ -102,7 +105,7 @@ function validJpeg(encoded,limit) {
   } catch {return false;}
 }
 async function listenerProfile(request,url,db,account,ownerId) {
-  if(request.method==='GET')return listenerSnapshot(db,account,ownerId);
+  if(request.method==='GET')return listenerSnapshot(db,account,ownerId,url.searchParams.get('summary')!=='1');
   if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
   const input=await accessInput(request,url,avatarLimit+bannerLimit+40000);
   if(!input)return accessReply({error:'invalid_request'},400);

@@ -4,6 +4,7 @@ import catalog from '../dist/catalog.js';
 import {blankCatalog, combineSearch, searchCatalog, searchPlan} from '../dist/catalog-search.js';
 import {readLink, supportedTrack} from '../dist/music.js';
 import {api} from '../providers.mjs';
+import worker from '../dist/server/index.js';
 
 const retired = {
   id:'apple:123',title:'Saved song',platform:'apple',playPlatform:'apple',
@@ -61,4 +62,17 @@ test('a Spotify catalog miss never triggers an iTunes lookup on the server', asy
   assert.deepEqual(await response.json(),blankCatalog());
   assert.ok(requestedHosts.includes('spotify.xwolf.space') && requestedHosts.length>1);
   assert.ok(requestedHosts.every(host=>!/(?:^|\.)apple\.com$/.test(host)));
+});
+
+test('public music metadata can be cached in a signed-in browser', async t => {
+  t.mock.method(globalThis,'fetch',async()=>Response.json([]));
+  const url='https://seele.example/api/lrclib?path=search&track_name=Example';
+  const env={VOLNA_TRUST_OAI_HEADERS:'1',VOLNA_OWNER_ID:'owner-test'};
+  const response=await worker.fetch(new Request(url,{headers:{'oai-authenticated-user-id':'owner-test'}}),env);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('Cache-Control'),'private, max-age=3600');
+  assert.equal(response.headers.get('Vary'),'Cookie');
+  const unauthenticated=await worker.fetch(new Request(url),env);
+  assert.equal(unauthenticated.status,401);
+  assert.equal(unauthenticated.headers.get('Cache-Control'),'private, no-store');
 });

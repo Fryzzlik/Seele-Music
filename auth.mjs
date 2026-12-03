@@ -54,7 +54,7 @@ async function openSession(db,accountId) {
   return {'Set-Cookie':rememberSession(token,sessionLifetime/1000)};
 }
 async function memberState(db,id) {
-  return db.prepare('SELECT id,disabled_at AS disabledAt,music_onboarded_at AS onboarded FROM volna_members WHERE id=?').bind(id).first();
+  return db.prepare('SELECT id,disabled_at AS disabledAt FROM volna_members WHERE id=?').bind(id).first();
 }
 async function createMember(db,{name,email}) {
   const id='member:'+crypto.randomUUID();
@@ -66,7 +66,7 @@ async function signedIn(db,accountId) {
   const member=await memberState(db,accountId);
   if(!member)return accessReply({error:'account_missing'},404);
   if(member.disabledAt!==null)return accessReply({error:'member_disabled'},403);
-  return accessReply({ok:true,next:member.onboarded?'/':'/connect'},200,await openSession(db,accountId));
+  return accessReply({ok:true,next:'/'},200,await openSession(db,accountId));
 }
 
 async function registerWithPassword(request,url,env) {
@@ -145,11 +145,11 @@ async function loginWithGoogle(request,url,env) {
   }
   return signedIn(db,id);
 }
-async function finishMusicOnboarding(request,url,env,account) {
+// Old clients can still submit the former confirmation screen.
+async function finishMusicOnboarding(request,url,account) {
   if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
   if(!account)return accessReply({error:'sign_in_required'},401);
   if(!await accessInput(request,url))return accessReply({error:'invalid_request'},403);
-  await env.DB.prepare('UPDATE volna_members SET music_onboarded_at=? WHERE id=?').bind(Date.now(),account.id).run();
   return accessReply({ok:true});
 }
 function authConfig(env) {
