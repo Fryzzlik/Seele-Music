@@ -9,7 +9,7 @@ import {searchTypes,groupedTracks,recentQuery} from './phone.js?v=9';
 import {blankCatalog,entityLabels,combineSearch,searchCatalog,searchPlan,searchQuery} from './catalog-search.js?v=17';
 import {platforms, normalize, trackKey, sameTrack, trackQuery, rank, bestMatch, urlValue, readLink, json, supportedTrack, providerSearch,
   youtubeSearch, directAudio, soundCloudStream, metadata, collectionDetails} from './music.js?v=13';
-import {createAudio} from './audio.js?v=32';
+import {createAudio} from './audio.js?v=33';
 import {createAndroidAudio} from './android-audio.js?v=4';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
@@ -18,6 +18,7 @@ import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './tr
 import {createLyricsView} from './lyrics.js?v=4';
 import {createListenerSession} from './listener.js?v=8';
 import {createListenerViews} from './listener-ui.js?v=29';
+import {addFiles, listFiles, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=1';
 import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save, browserProfile} from './ui.js?v=37';
 
 const $ = selector => document.querySelector(selector);
@@ -285,6 +286,7 @@ function probeCoverHost(link) {
 }
 function artUrl(cover) {
   if(/^\.\/assets\/cover-[0-4]\.jpg$/.test(cover || ''))return cover;
+  if(/^blob:/.test(cover || ''))return cover; // обложка своего файла («Мои файлы»)
   const link=urlValue(cover);
   if(!link)return '';
   if(proxiedHosts.has(link.hostname))return proxyCover(link.href);
@@ -518,6 +520,7 @@ function renderLibraryCards() {
   const sorted=list=>view.librarySort ? [...list].sort((a,b)=>(a.name || a.title).localeCompare(b.name || b.title,'ru')) : list;
   const playlists=key==='all'||key==='playlists' ? [
     ...(matches('Мои лайки Любимые') ? [libraryCard('Мои лайки',visibleTracks(data.likes).length+' треков','heart',null,'data-view="likes"')] : []),
+    ...(matches('Мои файлы Своя музыка') ? [libraryCard('Мои файлы','Своя музыка с устройства','folder',null,'data-view="files"')] : []),
     ...sorted(data.playlists.filter(p=>matches(p.name))).map(p=>{
       const tracks=visibleTracks(p.tracks);
       return libraryCard(p.name,tracks.length+' треков','folder',tracks.find(t=>artUrl(t.cover)),'data-view="playlist" data-id="'+esc(p.id)+'"');
@@ -533,6 +536,30 @@ function renderLibraryCards() {
   })];
   $('#library-cards').innerHTML=cards.length ? '<div class="library-grid">'+cards.join('')+'</div>' :
     blank(filter?'Ничего не найдено':'Пока пусто',filter?'Попробуй изменить запрос.':'Отметь треки, чтобы они появились в медиатеке.','folder');
+}
+let localFiles=[];
+async function renderFiles() {
+  localFiles=await listFiles();
+  if(view.name!=='files')return;
+  const usage=await storageUsage();
+  const size=usage?'<p class="page-status">'+'Занято на устройстве:'+' '+(usage.usage/1048576).toFixed(0)+' '+'МБ'+'</p>':'';
+  const actions=btn('Добавить музыку','add-files','plus',true)+(localFiles.length?btn('Слушать','play-files','play')+btn('Перемешать','shuffle-files','shuffle'):'');
+  page.innerHTML=head('Мои файлы','Своя музыка с этого устройства — играет без интернета. Файлы никуда не отправляются.',actions)+size+
+    '<input id="files-input" type="file" multiple hidden accept="audio/*,.mp3,.m4a,.aac,.flac,.ogg,.oga,.opus,.wav,.webm">'+
+    (localFiles.length?rows(localFiles):blank('Пока пусто','Нажми «Добавить музыку» и выбери mp3 или другие аудиофайлы с устройства.','folder'));
+  $('#files-input').addEventListener('change',async event=>{
+    const picked=[...event.target.files];
+    event.target.value='';
+    if(!picked.length)return;
+    try {
+      toast('Добавляем файлы…');
+      const added=await addFiles(picked);
+      toast(added.length?'Добавлено:'+' '+added.length:'Это не аудиофайлы');
+    } catch {
+      toast('Не удалось сохранить файлы: на устройстве мало места или браузер запретил хранение');
+    }
+    if(view.name==='files')renderFiles();
+  });
 }
 function renderLibrary() {
   librarySelection=[];
@@ -654,6 +681,7 @@ function renderPage() {
   if(view.name==='user'){listenerViews.userPage(view.playlist);return;}
   if(view.name==='premium'){listenerViews.premiumPage({returned:view.playlist==='returned'});return;}
   if (view.name === 'library') {renderLibrary();return;}
+  if (view.name === 'files') {renderFiles();return;}
   if(view.name==='search') {
     if(search.collection) {
       const list=search.tracks,collection=search.collection;
@@ -852,8 +880,14 @@ const seekBars = Array.from({length:81},(_,i) => {
   return bar;
 });
 $('#seek-wave').append(...seekBars);
+let desktopKey='';
 function refreshPlayer(state = audio.state) {
   try {reportDeviceState(state);} catch {}
+  // Приложение Seele для Windows: что играет — в подсказке и меню значка в трее.
+  if(window.seeleDesktop) {
+    const now=playback.current, key=[now?.title,now?.artist,state.isPlaying].join('|');
+    if(key!==desktopKey){desktopKey=key;try {window.seeleDesktop.setState({title:now?.title||'',artist:now?.artist||'',playing:!!state.isPlaying});} catch {}}
+  }
   listener.observe(state);
   const track = playback.current;
   syncAndroidControls(track,state);
@@ -994,7 +1028,8 @@ function liked(track, announce = true) {
   } else {
     const fromPlayer = sameTrack(track,playback.current);
     const source = fromPlayer ? ({direct:'youtube','sc-direct':'soundcloud'}[audio.state.mode] || audio.state.mode) : '';
-    addLike(source ? {...track,playPlatform:source} : track);
+    const likedTrack=track.platform==='file' ? {...track,cover:''} : track;
+    addLike(source && source!=='local' ? {...likedTrack,playPlatform:source} : likedTrack);
     data.rejected = data.rejected.filter(key => key !== trackKey(track));
     if (announce) toast('Добавлено в «Мои лайки»');
   }
@@ -1446,6 +1481,7 @@ function prepareUpcomingWave() {
   });
 }
 function prepareTrack(track) {
+  if(track?.platform==='file')return; // свой файл играет сразу с устройства
   const provider=providerFor(track);
   const key=preparedKey(track,provider);
   if(playback.prepared?.key===key && Date.now()-playback.prepared.at<90000)return;
@@ -1497,6 +1533,7 @@ async function prepareAndroidQueue(track,plan,signal) {
   const following=playback.queue.slice(index+1,index+4);
   const ready=await Promise.allSettled(following.map(async item=>{
     if(playback.wave && isRejected(item))return null;
+    if(item.platform==='file')return null;
     const source=providerFor(item);
     const resolved=preferredEmbed(item,source)||await findTrackSource(item,source,signal);
     return androidQueueItem(item,resolved);
@@ -1564,6 +1601,21 @@ async function startTrack(track, {personal = false, source = '', preserve = fals
   playback.randomNext=null;
   playback.tried.clear();
   if(playback.wave)waveSeen.add(trackKey(track));
+  // «Мои файлы»: играем прямо с устройства, без интернета. Если файла на этом устройстве нет
+  // (лайк или история с другого устройства) — ищем песню онлайн, как обычный трек.
+  if(track.platform==='file') {
+    const local=await fileAudioUrl(track.id);
+    if(signal.aborted)return;
+    if(local) {
+      if(await audio.playMedia([local],'local',{signal,track:androidMetadata(playback.current)})) {
+        if(signal.aborted)return;
+        playback.loading=false;
+        watchPlaybackStart('local');
+        refreshPlayer();
+      } else if(!signal.aborted) unavailableTrack(personal);
+      return;
+    }
+  }
   const kind=source||providerFor(track);
   const warm=playback.prepared;
   const prepared=warm?.key===preparedKey(track,kind) && Date.now()-warm.at<90000?warm:null;
@@ -1809,6 +1861,7 @@ async function onPlaybackError(kind,position=audio.state.time) {
   const track = playback.current;
   const signal = playback.controller?.signal;
   if (epoch!==playback.epoch || !track || signal?.aborted || playback.loading || !audio.awaitingPlayback()) return;
+  if(kind==='local'){clearTimeout(playbackStartTimer);playback.loading=false;unavailableTrack();return;}
   clearTimeout(playbackStartTimer);
   playback.loading = true;
   audio.reset();
@@ -2398,7 +2451,8 @@ function trackMenu(track,playlist) {
       sheetRow('sliders','Эффекты звука','Slowed, speed up, басы, эхо','sheet-sound','',true)+
       sheetRow('timer','Таймер сна',sleepLabel(),'sheet-sleep','',true)+
       sheetRow('activity','Устройства','Выбрать, где играет музыка','sheet-devices','',true)+
-      sheetRow('person','Закрепить в профиле','Виден всем в профиле','sheet-pin','data-id="'+id+'"')+
+      (track.platform==='file'?sheetRow('x','Удалить с устройства',track.fileName||'','remove-file','data-id="'+id+'"'):
+        sheetRow('person','Закрепить в профиле','Виден всем в профиле','sheet-pin','data-id="'+id+'"'))+
       sheetRow('thumb-down','Не интересно','Не попадётся в подборках','sheet-reject','data-id="'+id+'"')+
       (playlist?sheetRow('x','Убрать из плейлиста','','playlist-remove','data-id="'+id+'" data-playlist="'+esc(playlist)+'"'):'')+
       (urlValue(original)?'<a class="sheet-row" href="'+esc(original)+'" target="_blank" rel="noopener noreferrer"><span class="sheet-icon">'+icon('link')+'</span><span class="sheet-text"><b>'+openLabel+'</b></span></a>':'')+
@@ -2757,7 +2811,10 @@ async function togglePlay() {
   else if (playback.wave || !playback.current) startWave();
   else startTrack(playback.current);
 }
+// Приложение открыло плеер без интернета: сервера нет, играют только свои файлы — вход не проверяем.
+const offlineMode=!!document.querySelector('meta[name="seele-offline"]');
 async function verifyPlaybackAccess() {
+  if(offlineMode)return true;
   if(await listener.ensure())return true;
   if(!document.body.inert)toast('Не удалось проверить вход. Попробуй ещё раз.');
   return false;
@@ -2948,6 +3005,21 @@ document.addEventListener('click',async event => {
       playback.randomNext=null;
       save(data);refreshPreparedQueue();refreshPlayer();break;
     case 'shuffle-likes':playShuffledLikes();break;
+    case 'add-files':$('#files-input')?.click();break;
+    case 'play-files':
+    case 'shuffle-files': {
+      const list=action==='shuffle-files'?[...localFiles].sort(()=>Math.random()-.5):localFiles;
+      if(!list.length)break;
+      cancelWave();setQueue(list[0],list);startTrack(list[0]);
+      break;
+    }
+    case 'remove-file': {
+      if(!track)break;
+      if(!confirm('Удалить файл с этого устройства?'))break;
+      if(dialog.open)dialog.close();
+      removeFile(track.id).then(()=>{toast('Файл удалён с устройства');if(view.name==='files')renderFiles();});
+      break;
+    }
     case 'reorder-likes': {
       if(data.likes.length<2)break;
       const list=[...data.likes];
@@ -3418,4 +3490,24 @@ if(mediaSession) {
     try {mediaSession.setActionHandler(action,handler);} catch {}
   }
 }
-
+// Приложение Seele для Windows: кнопки в трее управляют плеером; приложение запоминает профиль и язык,
+// чтобы без интернета открыть встроенную копию плеера с настройками человека.
+if(window.seeleDesktop) {
+  try {
+    window.seeleDesktop.setProfile(browserProfile||'',document.documentElement.lang||'ru');
+    window.seeleDesktop.onCommand(name=>{
+      if(name==='toggle')togglePlay();
+      else if(name==='next')advance(1,{automatic:true,mediaControl:true});
+      else if(name==='previous')advance(-1,{automatic:true,mediaControl:true});
+    });
+  } catch {}
+}
+// Приложение Android 4.0+: запоминает профиль и язык для режима без интернета.
+if(typeof window.SeeleNative?.setProfile==='function' && !document.querySelector('meta[name="seele-offline"]')) {
+  try {window.SeeleNative.setProfile(browserProfile||'',document.documentElement.lang||'ru');} catch {}
+}
+// Без интернета приложение открывает встроенную копию плеера — сразу показываем «Мои файлы».
+if(document.querySelector('meta[name="seele-offline"]')) {
+  go('files');
+  toast('Нет интернета — играют «Мои файлы»');
+}

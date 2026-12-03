@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Seele</title>
+<style>
+  html,body{margin:0;height:100%;background:#09080f;color:#f6f4ff;font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+  main{height:100%;display:grid;place-items:center;text-align:center}
+  .logo{font-size:34px;font-weight:700;letter-spacing:.5px}
+  .wave{width:64px;height:28px;margin:18px auto 10px}
+  .wave path{fill:none;stroke:#a78bff;stroke-width:3;stroke-linecap:round;stroke-dasharray:90;animation:go 1.4s ease-in-out infinite}
+  @keyframes go{0%{stroke-dashoffset:90}50%{stroke-dashoffset:0}100%{stroke-dashoffset:-90}}
+  p{color:#a19cb8;margin:0}
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <div class="logo">Seele</div>
+    <svg class="wave" viewBox="0 0 64 28" aria-hidden="true"><path d="M4 14c8-14 16-14 24 0s16 14 24 0 8-8 8-8"/></svg>
+    <p>Открываем плеер…</p>
+  </div>
+</main>
+</body>
+</html>

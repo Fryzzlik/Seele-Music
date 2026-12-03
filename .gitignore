@@ -16,3 +16,6 @@
 *.apk
 
 /status-site/.wrangler/
+/dist/app-pages/
+/desktop/node_modules/
+/desktop/release/

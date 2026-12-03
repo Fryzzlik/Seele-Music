@@ -983,3 +983,17 @@ Liquid Glass включён|Liquid Glass is on|Liquid Glass ist an
 Оставь хотя бы один вариант|Keep at least one option|Lass mindestens eine Option ausgewählt
 Юзернейм|Username|Benutzername
 в Telegram.|on Telegram.|auf Telegram.
+Мои файлы|My files|Meine Dateien
+Своя музыка с устройства|Your own music from this device|Eigene Musik vom Gerät
+Добавить музыку|Add music|Musik hinzufügen
+Своя музыка с этого устройства — играет без интернета. Файлы никуда не отправляются.|Your own music from this device — plays without internet. Files are never uploaded anywhere.|Eigene Musik von diesem Gerät — spielt ohne Internet. Dateien werden nirgendwohin hochgeladen.
+Занято на устройстве:|Used on this device:|Belegt auf diesem Gerät:
+МБ|MB|MB
+Нажми «Добавить музыку» и выбери mp3 или другие аудиофайлы с устройства.|Tap “Add music” and choose mp3 or other audio files from your device.|Tippe auf „Musik hinzufügen“ und wähle MP3- oder andere Audiodateien vom Gerät.
+Добавляем файлы…|Adding files…|Dateien werden hinzugefügt…
+Это не аудиофайлы|These are not audio files|Das sind keine Audiodateien
+Не удалось сохранить файлы: на устройстве мало места или браузер запретил хранение|Couldn’t save the files: not enough space on the device or storage is blocked by the browser|Dateien konnten nicht gespeichert werden: zu wenig Speicher oder der Browser blockiert die Speicherung
+Удалить файл с этого устройства?|Delete this file from this device?|Diese Datei von diesem Gerät löschen?
+Файл удалён с устройства|File deleted from this device|Datei vom Gerät gelöscht
+Удалить с устройства|Delete from device|Vom Gerät löschen
+Нет интернета — играют «Мои файлы»|No internet — playing “My files”|Kein Internet — „Meine Dateien“ werden abgespielt

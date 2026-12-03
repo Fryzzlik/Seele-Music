@@ -1,0 +1,66 @@
+{
+  "name": "seele-desktop",
+  "version": "5.0.0",
+  "description": "Seele — музыкальный плеер для Windows",
+  "author": "Seele",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "build": "node ../build.mjs && electron-builder --win nsis --x64"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "electron": "45.6.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "cc.seele.music",
+    "productName": "Seele",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "screens/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../dist/public/_",
+        "to": "seele-ui"
+      },
+      {
+        "from": "../dist/app-pages",
+        "to": "seele-pages"
+      },
+      {
+        "from": "../dist/assets/icon-192-round.png",
+        "to": "icon.png"
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Fryzzlik",
+        "repo": "Seele-Music",
+        "releaseType": "release"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "signExecutable": false,
+      "icon": "../dist/assets/icon-512-round.png",
+      "artifactName": "Seele-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "Seele"
+    }
+  }
+}

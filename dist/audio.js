@@ -56,7 +56,8 @@ export function createAudio(elements, callbacks) {
   const preferNative=/iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
   if(preferNative)standby=null;
-  const nativeModes=new Set(['direct','sc-direct']);
+  // local — свои файлы с устройства («Мои файлы»), играют из blob: без интернета.
+  const nativeModes=new Set(['direct','sc-direct','local']);
   const nativeMode=()=>!androidId && nativeModes.has(state.mode);
   // On iPhone the media element must stay outside Web Audio: iOS suspends the AudioContext
   // when the screen locks, which silences (and then pauses) anything routed through it.
@@ -394,7 +395,8 @@ export function createAudio(elements, callbacks) {
   }
   async function playMedia(urls, kind, {backupOnBlock=false,signal,track}={}) {
     if (!nativeModes.has(kind) || !urls.length || signal?.aborted) return false;
-    if(track?.id && android?.available() && await playOnAndroid(urls.map(mediaUrl),kind,track,signal))return !signal?.aborted;
+    // Свои файлы играет сам WebView: нативный плеер Android не видит адреса blob: этой страницы.
+    if(kind!=='local' && track?.id && android?.available() && await playOnAndroid(urls.map(mediaUrl),kind,track,signal))return !signal?.aborted;
     if(signal?.aborted)return false;
     const deadline=performance.now()+(urls[0]?.hls?7000:4800);
     if(standby && await switchToPrepared(urls[0],kind,signal))return true;
@@ -403,7 +405,7 @@ export function createAudio(elements, callbacks) {
     reset(true);
     const epoch = state.epoch;
     for (const source of urls.slice(0,2)) {
-      if (!urlValue(mediaUrl(source)) || epoch !== state.epoch || signal?.aborted) continue;
+      if (!(urlValue(mediaUrl(source)) || (kind==='local' && /^blob:/.test(mediaUrl(source)||''))) || epoch !== state.epoch || signal?.aborted) continue;
       const remaining=deadline-performance.now();
       if(remaining<=0)break;
       let timeout;

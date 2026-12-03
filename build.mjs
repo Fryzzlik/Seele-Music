@@ -46,6 +46,14 @@ for(const [path,[,contents]] of Object.entries(assets)) {
     await writeStatic('/_/'+language+path,localized[language]?.[path]?.[1]??contents);
   }
 }
+// Копия страницы плеера для приложения Windows: без интернета оно открывает плеер отсюда (на сайт не выкладывается).
+const appPages=new URL('./dist/app-pages/',import.meta.url);
+await rm(appPages,{recursive:true,force:true});
+for(const language of ['ru','en','de']) {
+  const [,contents]=localized[language]?.['/index.html'] ?? assets['/index.html'];
+  await mkdir(new URL(language+'/',appPages),{recursive:true});
+  await writeFile(new URL(language+'/index.html',appPages),Buffer.from(contents,'base64'));
+}
 const index = new URL('./dist/server/index.js',import.meta.url);
 await mkdir(new URL('./dist/server/',import.meta.url),{recursive:true});
 const provider = await readFile(new URL('./providers.mjs',import.meta.url),'utf8');

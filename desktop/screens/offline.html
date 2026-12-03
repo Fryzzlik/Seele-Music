@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Seele — нет связи</title>
+<style>
+  html,body{margin:0;height:100%;background:#09080f;color:#f6f4ff;font:15px/1.55 "Segoe UI",system-ui,sans-serif}
+  main{min-height:100%;display:grid;place-items:center;padding:24px;box-sizing:border-box}
+  .card{max-width:460px;background:#13111d;border:1px solid #24203a;border-radius:18px;padding:28px}
+  h1{margin:0 0 8px;font-size:22px}
+  p{color:#a19cb8;margin:0 0 18px}
+  .buttons{display:grid;gap:10px}
+  button{font:inherit;padding:11px 16px;border-radius:999px;border:1px solid #2e2947;background:transparent;color:#f6f4ff;cursor:pointer;text-align:left}
+  button:hover{border-color:#a78bff}
+  button.main{background:#f6f4ff;color:#09080f;border-color:#f6f4ff;font-weight:600;text-align:center}
+  small{display:block;color:#a19cb8;margin-top:2px;font-size:12.5px}
+  .foot{margin-top:18px;font-size:13px;color:#7d7896}
+  a{color:#a78bff}
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <h1>Нет связи с Seele</h1>
+    <p id="why">Сайт не открылся. Проверь интернет — или выбери, что сделать.</p>
+    <div class="buttons">
+      <button class="main" data-action="retry">Повторить</button>
+      <button data-action="dns" id="dns">Включить DNS для России<small>Помогает, если провайдер мешает открыть сайт</small></button>
+      <button data-action="offline">Открыть без интернета<small>Играют «Мои файлы» — своя музыка с этого компьютера</small></button>
+    </div>
+    <div class="foot">Состояние серверов: <a href="https://status.seele-music.cc" target="_blank" rel="noopener">status.seele-music.cc</a> · Помощь: <a href="https://t.me/seele_manager" target="_blank" rel="noopener">@seele_manager</a></div>
+  </div>
+</main>
+<script>
+  const desktop = window.seeleDesktop;
+  const reason = new URLSearchParams(location.search).get('reason');
+  if (reason === 'timeout') document.getElementById('why').textContent = 'Сайт слишком долго не отвечает. Проверь интернет — или выбери, что сделать.';
+  if (reason === 'crash') document.getElementById('why').textContent = 'Плеер неожиданно закрылся. Нажми «Повторить».';
+  let dnsOn = false;
+  desktop?.info().then(info => {
+    dnsOn = info.dns;
+    document.getElementById('dns').firstChild.textContent = dnsOn ? 'Выключить DNS для России' : 'Включить DNS для России';
+  });
+  document.addEventListener('click', event => {
+    const button = event.target.closest('button[data-action]');
+    if (!button || !desktop) return;
+    const action = button.dataset.action;
+    desktop.screen(action === 'dns' ? (dnsOn ? 'dns-off' : 'dns-on') : action);
+  });
+  // Пока экран открыт, тихо пробуем снова каждые 30 секунд.
+  setTimeout(() => desktop?.screen('retry'), 30000);
+</script>
+</body>
+</html>
