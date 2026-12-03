@@ -636,12 +636,15 @@ async function soundCloudStream(link,allowHls) {
   const track=await soundCloudJson('/resolve',{url:page});
   if(track?.kind!=='track')return [];
   // BLOCK (закрыт для региона) и SNIP (платный Go+) — полного звука нет, окно SoundCloud дало бы тишину или 30 секунд.
-  if(track.policy==='BLOCK' || track.policy==='SNIP' || (track.media?.transcodings||[]).every(item=>item.snipped))return {snipped:true,streams:[]};
+  if(track.policy==='BLOCK' || track.policy==='SNIP' || track.streamable===false ||
+    (track.duration && track.full_duration && track.duration<track.full_duration-5000) ||
+    (track.media?.transcodings||[]).every(item=>item.snipped))return {snipped:true,streams:[]};
   const options=(track.media?.transcodings||[]).filter(item=>!item.snipped && https(item.url)
     && !/opus|ogg/i.test(item.format?.mime_type||''));
   const progressive=options.filter(item=>item.format?.protocol==='progressive');
   const hls=allowHls?options.filter(item=>item.format?.protocol==='hls'):[];
-  hls.sort((a,b)=>Number(/mp4a|aac/i.test(b.format?.mime_type||''))-Number(/mp4a|aac/i.test(a.format?.mime_type||'')));
+  const hlsRank=item=>/aac_160k/i.test(item.preset||'')?2:/mp4|aac/i.test(item.format?.mime_type||'')?1:0;
+  hls.sort((a,b)=>hlsRank(b)-hlsRank(a));
   const ordered=[hls[0],progressive[0],...hls.slice(1),...progressive.slice(1)].filter(Boolean);
   const id=await soundCloudClient();
   const streams=await Promise.all(ordered.slice(0,3).map(async item=>{
@@ -847,6 +850,12 @@ export async function api(request, url, env) {
       const found=await soundCloudStream(url.searchParams.get('url')||'',url.searchParams.get('hls')==='1');
       return Response.json(Array.isArray(found)?{streams:found}:found,{headers:{'Cache-Control':'no-store'}});
     }
+    if (url.pathname === '/api/soundcloud/download') {
+      if(request.method!=='GET')return new Response(null,{status:405,headers:{Allow:'GET'}});
+      const audio=await soundCloudAudio(url.searchParams.get('url')||'',request.signal).catch(()=>null);
+      if(!audio?.bytes.length)return new Response(null,{status:404});
+      return new Response(audio.bytes,{headers:{'Content-Type':audio.type,'X-Seele-Audio-Duration':String(audio.duration||0),'Cache-Control':'private, no-store'}});
+    }
     if (url.pathname === '/api/wave/mix') {
       return Response.json(await waveMix(url,env),{headers:{'Cache-Control':'no-store'}});
     }
@@ -897,43 +906,95 @@ async function readLimited(response,limit) {
   for(const part of parts){out.set(part,at);at+=part.length;}
   return out;
 }
-async function soundCloudAudio(link) {
+async function soundCloudAudio(link,downloadSignal) {
   const page=https(link);
   if(!page.startsWith(origins.soundcloud+'/'))return null;
   const track=await soundCloudJson('/resolve',{url:page});
   if(track?.kind!=='track' || track.policy==='BLOCK' || track.policy==='SNIP')return null;
-  const options=(track.media?.transcodings||[]).filter(item=>!item.snipped && /mpeg/i.test(item.format?.mime_type||''));
-  const pick=options.find(item=>item.format?.protocol==='progressive') || options.find(item=>item.format?.protocol==='hls');
-  if(!pick)return null;
+  if(downloadSignal && (track.secret_token || track.sharing==='private' || track.streamable===false ||
+    track.duration && track.full_duration && track.duration<track.full_duration-5000))return null;
+  const options=(track.media?.transcodings||[]).filter(item=>!item.snipped &&
+    (downloadSignal?/mpeg|mp4|aac/i:/mpeg/i).test(item.format?.mime_type||''));
+  const picks=['progressive','hls'].flatMap(protocol=>options.filter(item=>item.format?.protocol===protocol));
+  if(!picks.length)return null;
   const id=await soundCloudClient();
-  const target=new URL(pick.url);
-  target.searchParams.set('client_id',id);
-  if(track.track_authorization)target.searchParams.set('track_authorization',track.track_authorization);
-  const located=https((await (await fetch(target,{signal:AbortSignal.timeout(6000)})).json())?.url);
-  if(!located)return null;
-  const limit=24*1024*1024;
-  if(pick.format.protocol==='progressive') {
-    const response=await fetch(located,{signal:AbortSignal.timeout(25000)});
-    return response.ok?{bytes:await readLimited(response,limit),duration:(track.duration||0)/1000}:null;
+  if(!downloadSignal)return fetchFormat(picks[0]);
+  for(const pick of picks.slice(0,4)) {
+    if(downloadSignal.aborted)return null;
+    const audio=await fetchFormat(pick).catch(()=>null);
+    if(audio?.bytes.length)return audio;
   }
-  // HLS with MP3 segments: the segments concatenate into one valid MP3 file.
-  const playlist=await (await fetch(located,{signal:AbortSignal.timeout(6000)})).text();
-  const segments=playlist.split(/\r?\n/).filter(line=>line && !line.startsWith('#')).map(line=>new URL(line,located).href);
-  const chunks=[];
-  for(let i=0;i<segments.length;i+=8) {
-    const batch=await Promise.all(segments.slice(i,i+8).map(async url=>{
-      const response=await fetch(url,{signal:AbortSignal.timeout(15000)});
-      if(!response.ok)throw new Error('segment');
-      return new Uint8Array(await response.arrayBuffer());
-    }));
-    chunks.push(...batch);
+  return null;
+
+  async function fetchFormat(pick) {
+    const target=new URL(pick.url);
+    if(downloadSignal && target.origin!=='https://api-v2.soundcloud.com')return null;
+    target.searchParams.set('client_id',id);
+    if(track.track_authorization)target.searchParams.set('track_authorization',track.track_authorization);
+    const fetchAudio=async(input,timeout)=>{
+      let url=new URL(input);
+      const options={signal:AbortSignal.timeout(timeout)};
+      if(downloadSignal) {
+        options.signal=AbortSignal.any([options.signal,downloadSignal]);
+        options.redirect='manual';
+        for(let hop=0;hop<4;hop++) {
+          if(url.protocol!=='https:' || url.username || url.password || url.port ||
+            (url.origin!=='https://api-v2.soundcloud.com' && !/(^|\.)sndcdn\.com$/.test(url.hostname)))throw new Error('invalid_audio_host');
+          const response=await fetch(url.href,options);
+          if(![301,302,303,307,308].includes(response.status))return response;
+          await response.body?.cancel();
+          const location=response.headers.get('Location');
+          if(!location)throw new Error('invalid_audio_redirect');
+          url=new URL(location,url);
+        }
+        throw new Error('too_many_audio_redirects');
+      }
+      return fetch(url.href,options);
+    };
+    const located=https((await (await fetchAudio(target,6000)).json())?.url);
+    if(!located)return null;
+    const type=/mpeg/i.test(pick.format.mime_type)?'audio/mpeg':'audio/mp4';
+    const limit=24*1024*1024;
+    if(pick.format.protocol==='progressive') {
+      const response=await fetchAudio(located,25000);
+      if(downloadSignal && (response.status!==200 || !/^(?:audio\/(?:mpeg|mp3|mp4|aac)\b|application\/octet-stream\b)/i.test(response.headers.get('Content-Type')||''))) {
+        await response.body?.cancel();
+        return null;
+      }
+      return response.ok?{bytes:await readLimited(response,limit),duration:(track.full_duration||track.duration||0)/1000,type}:null;
+    }
+    // HLS with MP3 segments: the segments concatenate into one valid MP3 file.
+    const playlistResponse=await fetchAudio(located,6000);
+    if(!playlistResponse.ok)return null;
+    const playlist=downloadSignal?new TextDecoder().decode(await readLimited(playlistResponse,128*1024)):await playlistResponse.text();
+    const maps=downloadSignal?[...playlist.matchAll(/^#EXT-X-MAP:URI="([^"\r\n]+)"\s*$/gm)]:[];
+    if(downloadSignal && (!/^#EXTM3U\b/.test(playlist) || !/^#EXT-X-ENDLIST\s*$/m.test(playlist) ||
+      /^#EXT-X-(KEY|BYTERANGE|STREAM-INF):/m.test(playlist) ||
+      (type==='audio/mp4'?maps.length!==1:/^#EXT-X-MAP:/m.test(playlist))))return null;
+    const parts=playlist.split(/\r?\n/).map(line=>line.trim()).filter(line=>line && !line.startsWith('#'));
+    const base=playlistResponse.url||located;
+    const segments=[...maps.map(match=>match[1]),...parts].map(line=>new URL(line,base).href);
+    const playlistDuration=[...playlist.matchAll(/^#EXTINF:([\d.]+),/gm)].reduce((sum,match)=>sum+Number(match[1]),0);
+    const trackDuration=(track.full_duration||track.duration||0)/1000;
+    if(downloadSignal && (!Number.isFinite(playlistDuration) || playlistDuration<=0 || playlistDuration<trackDuration-8))return null;
+    if(downloadSignal && (!segments.length || segments.length>120))return null;
+    const chunks=[];
+    let downloaded=0;
+    for(let i=0;i<segments.length;i+=8) {
+      const batch=await Promise.all(segments.slice(i,i+8).map(async url=>{
+        const response=await fetchAudio(url,15000);
+        if(!response.ok)throw new Error('segment');
+        return downloadSignal?await readLimited(response,Math.min(limit-downloaded,4*1024*1024)):new Uint8Array(await response.arrayBuffer());
+      }));
+      downloaded+=batch.reduce((size,chunk)=>size+chunk.length,0);
+      if(downloaded>limit)return null;
+      chunks.push(...batch);
+    }
+    const bytes=new Uint8Array(downloaded);
+    let at=0;
+    for(const chunk of chunks){bytes.set(chunk,at);at+=chunk.length;}
+    return {bytes,duration:downloadSignal?playlistDuration:trackDuration,type};
   }
-  const size=chunks.reduce((sum,chunk)=>sum+chunk.length,0);
-  if(size>limit)return null;
-  const bytes=new Uint8Array(size);
-  let at=0;
-  for(const chunk of chunks){bytes.set(chunk,at);at+=chunk.length;}
-  return {bytes,duration:(track.duration||0)/1000};
 }
 function whisperLines(result) {
   const segments=Array.isArray(result?.segments)?result.segments:[];

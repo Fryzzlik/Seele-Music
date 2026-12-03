@@ -15,7 +15,7 @@ async function googleToken(claims) {
   const sig=Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',privateKey,new TextEncoder().encode(head+'.'+body))).toString('base64url');
   return head+'.'+body+'.'+sig;
 }
-const env={DB:previewDatabase(),VOLNA_OWNER_ID:'owner',VOLNA_ADMIN_EMAIL:'Gajdardaniil025@gmail.com',VOLNA_INVITE_SECRET:'s',GOOGLE_CLIENT_ID:'cid'};
+const env={DB:previewDatabase(),VOLNA_OWNER_ID:'owner',VOLNA_ADMIN_EMAIL:'admin@example.invalid',VOLNA_INVITE_SECRET:'s',GOOGLE_CLIENT_ID:'cid'};
 let ip=0;
 const post=(path,body)=>handler.fetch(new Request(origin+path,{method:'POST',
   headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'10.0.0.'+(++ip)},body:JSON.stringify(body)}),env);
@@ -24,7 +24,7 @@ const cookieOf=r=>r.headers.get('Set-Cookie').split(';')[0];
 
 test('codes are gone', async()=>{assert.equal((await post('/api/access/login',{code:'1234'})).status,410);});
 test('email registration and login open Seele directly without music accounts', async()=>{
-  const reg=await post('/api/auth/register',{email:'A@B.de',password:'secret123',name:'Ann'});
+  const reg=await post('/api/auth/register',{email:'Person@example.test',password:'secret123',name:'Ann'});
   assert.equal(reg.status,200);
   assert.equal((await reg.json()).next,'/');
   const cookie=cookieOf(reg);
@@ -37,24 +37,24 @@ test('email registration and login open Seele directly without music accounts', 
     headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookie},body:'{}'}),env);
   assert.equal(done.status,200);
   assert.equal((await get('/',cookie)).status,200);
-  assert.equal((await post('/api/auth/register',{email:'a@b.de',password:'another123'})).status,409);
-  assert.equal((await post('/api/auth/login',{email:'a@b.de',password:'wrong-pass'})).status,400);
-  const ok=await post('/api/auth/login',{email:'a@b.de',password:'secret123'});
+  assert.equal((await post('/api/auth/register',{email:'person@example.test',password:'another123'})).status,409);
+  assert.equal((await post('/api/auth/login',{email:'person@example.test',password:'wrong-pass'})).status,400);
+  const ok=await post('/api/auth/login',{email:'person@example.test',password:'secret123'});
   assert.equal(ok.status,200); assert.equal((await ok.json()).next,'/');
   assert.equal((await get('/admin',cookieOf(ok))).status,403);
 });
 test('password account with admin e-mail is not admin', async()=>{
-  const r=await post('/api/auth/register',{email:'gajdardaniil025@gmail.com',password:'hackhack1'});
+  const r=await post('/api/auth/register',{email:'admin@example.invalid',password:'hackhack1'});
   assert.equal(r.status,200);
   assert.equal((await get('/admin',cookieOf(r))).status,403);
 });
 test('Google: admin by verified e-mail, others regular, forged tokens rejected', async()=>{
-  const admin=await post('/api/auth/google',{credential:await googleToken({sub:'g1',email:'gajdardaniil025@gmail.com',email_verified:true,name:'Daniil'})});
+  const admin=await post('/api/auth/google',{credential:await googleToken({sub:'g1',email:'admin@example.invalid',email_verified:true,name:'Example Admin'})});
   assert.equal(admin.status,200);
   assert.equal((await get('/admin',cookieOf(admin))).status,200);
-  const other=await post('/api/auth/google',{credential:await googleToken({sub:'g2',email:'x@y.com',email_verified:true})});
+  const other=await post('/api/auth/google',{credential:await googleToken({sub:'g2',email:'other@example.test',email_verified:true})});
   assert.equal((await get('/admin',cookieOf(other))).status,403);
-  const forged=(await googleToken({sub:'g3',email:'gajdardaniil025@gmail.com',email_verified:true})).slice(0,-4)+'AAAA';
+  const forged=(await googleToken({sub:'g3',email:'admin@example.invalid',email_verified:true})).slice(0,-4)+'AAAA';
   assert.equal((await post('/api/auth/google',{credential:forged})).status,400);
   const wrongAud=await post('/api/auth/google',{credential:await googleToken({sub:'g4',aud:'other'})});
   assert.equal(wrongAud.status,400);
@@ -62,13 +62,17 @@ test('Google: admin by verified e-mail, others regular, forged tokens rejected',
 test('Android app pairing: browser confirms, app redeems once', async()=>{
   const pair='ab'.repeat(24);
   assert.equal((await post('/api/auth/pair/redeem',{pair})).status,202);
-  const user=await post('/api/auth/register',{email:'pair@x.de',password:'secret123'});
+  const user=await post('/api/auth/register',{email:'pair@example.test',password:'secret123'});
   const cookie=cookieOf(user);
   assert.equal((await get('/login?app_pair='+pair,cookie)).status,200);
   const claim=await handler.fetch(new Request(origin+'/api/auth/pair/claim',{method:'POST',
-    headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookie},body:JSON.stringify({pair})}),env);
+    headers:{Origin:origin,'Content-Type':'application/json',Cookie:cookie,'CF-Connecting-IP':'10.9.9.9'},body:JSON.stringify({pair})}),env);
   assert.equal(claim.status,200);
-  const redeemed=await post('/api/auth/pair/redeem',{pair});
+  const redeemFrom=address=>handler.fetch(new Request(origin+'/api/auth/pair/redeem',{method:'POST',
+    headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':address},body:JSON.stringify({pair})}),env);
+  // Чужое устройство (другая сеть) по присланной ссылке войти не может.
+  assert.equal((await post('/api/auth/pair/redeem',{pair})).status,202);
+  const redeemed=await redeemFrom('10.9.9.9');
   assert.equal(redeemed.status,200);
   assert.equal((await redeemed.json()).next,'/');
   assert.ok(redeemed.headers.get('Set-Cookie').includes('__Host-volna_session='));

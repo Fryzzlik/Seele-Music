@@ -52,8 +52,15 @@ await rm(appPages,{recursive:true,force:true});
 for(const language of ['ru','en','de']) {
   const [,contents]=localized[language]?.['/index.html'] ?? assets['/index.html'];
   await mkdir(new URL(language+'/',appPages),{recursive:true});
-  await writeFile(new URL(language+'/index.html',appPages),Buffer.from(contents,'base64'));
+  const target=new URL(language+'/',appPages);
+  await writeFile(new URL('index.html',target),Buffer.from(contents,'base64'));
+  for(const name of ['start','offline']) {
+    const screen=await readFile(new URL('./desktop/screens/'+name+'.html',import.meta.url),'utf8');
+    const page=language==='ru'?screen:translateAsset('/'+name+'.html',screen,translations[language],language);
+    await writeFile(new URL(name+'.html',target),page);
+  }
 }
+await writeFile(new URL('translations.json',appPages),JSON.stringify(translations));
 const index = new URL('./dist/server/index.js',import.meta.url);
 await mkdir(new URL('./dist/server/',import.meta.url),{recursive:true});
 const provider = await readFile(new URL('./providers.mjs',import.meta.url),'utf8');

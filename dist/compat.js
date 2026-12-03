@@ -11,6 +11,16 @@
     setTimeout(function(){controller.abort(timeoutError());},ms);
     return controller.signal;
   };
+  if(A && !A.prototype.throwIfAborted)A.prototype.throwIfAborted=function(){
+    if(this.aborted)throw this.reason||new DOMException('Aborted','AbortError');
+  };
+  if(window.crypto && !window.crypto.randomUUID && window.crypto.getRandomValues)window.crypto.randomUUID=function(){
+    var bytes=window.crypto.getRandomValues(new Uint8Array(16));
+    bytes[6]=(bytes[6]&15)|64;
+    bytes[8]=(bytes[8]&63)|128;
+    var hex=Array.prototype.map.call(bytes,function(byte){return ('0'+byte.toString(16)).slice(-2);}).join('');
+    return hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20);
+  };
   if(A && !A.any)A.any=function(signals){
     var controller=new AbortController();
     function stop(signal){controller.abort(signal.reason);}

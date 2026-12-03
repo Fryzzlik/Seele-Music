@@ -1,20 +1,20 @@
-name = "ongaku"
+name = "seele-example"
 main = "dist/server/index.js"
 compatibility_date = "2025-09-01"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
-routes = [ { pattern = "ongaku.vibe-code-project.online", custom_domain = true }, { pattern = "seele.vibe-code-project.online", custom_domain = true }, { pattern = "seele-music.cc", custom_domain = true }, { pattern = "www.seele-music.cc", custom_domain = true } ]
+routes = []
 
 [vars]
-VOLNA_OWNER_ID = "owner"
-VOLNA_ADMIN_EMAIL = "gajdardaniil025@gmail.com"
-GOOGLE_CLIENT_ID = "489271910829-t8lg8bcabhdvkp0h99cs69bpnbf7rj5r.apps.googleusercontent.com"
+VOLNA_OWNER_ID = ""
+VOLNA_ADMIN_EMAIL = "admin@example.invalid"
+GOOGLE_CLIENT_ID = ""
 
 [[d1_databases]]
 binding = "DB"
-database_name = "ongaku"
-database_id = "6c87b7b6-fa59-42ea-b8b6-a88dd5f24956"
+database_name = "seele-example"
+database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "drizzle"
 
 [ai]

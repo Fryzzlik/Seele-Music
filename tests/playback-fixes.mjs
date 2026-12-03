@@ -19,9 +19,11 @@ function setup({desktop=false}={}) {
     load(){this.loads++;}
   });
   const media=newMedia(), standBy=desktop?newMedia():undefined, errors=[];
-  const audio=createAudio({audio:media,standby:standBy,frame:{replaceChildren(){}}},
+  const videoFrame={replaceChildren(){}};
+  const youtube={frame:videoFrame,panel:{hidden:true},link:{}};
+  const audio=createAudio({audio:media,standby:standBy,frame:{replaceChildren(){}},youtube},
     {update(){},ended(){},error(kind,at){errors.push({kind,at});},message(){}});
-  return {audio,media,standBy,errors};
+  return {audio,media,standBy,errors,youtube};
 }
 test('iPhone keeps the media element out of Web Audio (no CORS mode)', () => {
   const {media}=setup();
@@ -83,4 +85,112 @@ test('the prepared slot becomes the active player for the next track',async ()=>
   assert.equal(media.paused,true);
   assert.equal(standBy.src,'https://cdn.example.com/b.mp3');
   assert.equal(standBy.starts,1);
+});
+
+test('crossfade uses the configured duration and releases the previous player',async t=>{
+  const {audio,media,standBy}=setup({desktop:true});
+  let now=1000;
+  t.mock.method(performance,'now',()=>now);
+  t.mock.timers.enable({apis:['setInterval']});
+  audio.settings({volume:80,crossfade:4,mixer:{}});
+  await audio.playMedia(['blob:fixture-first'],'local');
+  media.duration=30;
+  media.currentTime=25;
+  standBy.readyState=3;
+  audio.prepareMedia('blob:fixture-second');
+  let switched=0;
+  const claim=()=>{switched++;return true;};
+  await audio.crossfade('blob:fixture-second','local',claim);
+  assert.equal(switched,0);
+  media.currentTime=26;
+  await audio.crossfade('blob:fixture-second','local',claim);
+  assert.equal(switched,1);
+  assert.equal(media.paused,false);
+  assert.equal(standBy.paused,false);
+  assert.equal(standBy.volume,0);
+  now=3000;
+  t.mock.timers.tick(40);
+  assert.deepEqual([media.volume,standBy.volume],[.4,.4]);
+  now=5000;
+  t.mock.timers.tick(40);
+  assert.equal(media.src,undefined);
+  assert.equal(media.paused,true);
+  assert.equal(standBy.volume,.8);
+  audio.pause();
+  assert.equal(standBy.paused,true);
+});
+
+test('SoundCloud fades into direct YouTube audio with no embedded player',async t=>{
+  const {audio,media,standBy,youtube}=setup({desktop:true});
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  t.mock.timers.enable({apis:['setInterval']});
+  audio.settings({volume:80,crossfade:4,mixer:{}});
+  await audio.playMedia(['https://cdn.example.com/soundcloud.mp3'],'sc-direct');
+  media.duration=30;
+  media.currentTime=26;
+  standBy.readyState=3;
+  const next='https://cdn.example.com/youtube.m4a';
+  audio.prepareMedia(next);
+  await audio.crossfade(next,'direct',()=>true);
+  assert.equal(audio.state.mode,'direct');
+  assert.equal(media.paused,false);
+  assert.equal(standBy.paused,false);
+  assert.equal(youtube.panel.hidden,true);
+  now=2000;
+  t.mock.timers.tick(40);
+  assert.deepEqual([media.volume,standBy.volume],[.4,.4]);
+  audio.reset();
+});
+
+const videoTrack={video:'4NRXx6U8ABQ',title:'YouTube fixture',duration:30};
+const YTPlaying=1, YTEnded=0;
+const youtubeSDK={PlayerState:{PLAYING:YTPlaying,ENDED:YTEnded,BUFFERING:3,PAUSED:2}};
+function youtubeFixture() {
+  let events, time=0, volume, destroyed=false;
+  const target={
+    playVideo(){},pauseVideo(){},setPlaybackRate(){},
+    setVolume(value){volume=value;},getCurrentTime:()=>time,getDuration:()=>30,
+  };
+  globalThis.location={origin:'https://seele.example'};
+  globalThis.window.YT=youtubeSDK;
+  youtubeSDK.Player=class {
+    constructor(_,options){events=options.events;}
+    destroy(){destroyed=true;}
+  };
+  return {
+    async ready(){await new Promise(setImmediate);events.onReady({target});},
+    state(data,at=time){time=at;events.onStateChange({target,data});},
+    get volume(){return volume;},
+    get destroyed(){return destroyed;}
+  };
+}
+
+test('embedded YouTube overlaps the next YouTube audio stream and stops after the fade',async t=>{
+  const {audio,standBy}=setup({desktop:true});
+  const player=youtubeFixture();
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  t.mock.timers.enable({apis:['setInterval']});
+  audio.settings({volume:80,crossfade:4,mixer:{}});
+  audio.embed('youtube',videoTrack);
+  await player.ready();
+  player.state(YTPlaying,26);
+  t.mock.timers.tick(300);
+  const next='https://cdn.example.com/next-youtube.m4a';
+  standBy.readyState=3;
+  audio.prepareMedia(next);
+  await audio.crossfade(next,'direct',()=>true);
+  assert.equal(audio.state.mode,'direct');
+  assert.equal(player.destroyed,false);
+  assert.equal(standBy.volume,0);
+  now=2000;
+  t.mock.timers.tick(40);
+  assert.equal(player.volume,40);
+  assert.equal(standBy.volume,.4);
+  now=4000;
+  t.mock.timers.tick(40);
+  assert.equal(player.destroyed,true);
+  assert.equal(standBy.volume,.8);
+  audio.reset();
 });

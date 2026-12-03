@@ -1,5 +1,5 @@
 import {prepareAvatar,prepareBanner} from './listener.js?v=9';
-import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui.js?v=18';
+import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui.js?v=19';
 
 function durationText(milliseconds) {
   const seconds=Math.floor(milliseconds/1000);
@@ -73,7 +73,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     if(!page.querySelector('#profile-load'))return;
     page.innerHTML=profileShell(profile,true)+
       (profile.premium?'<button type="button" class="premium-strip on" data-view="premium"><span class="premium-badge" aria-hidden="true"></span><b>Premium активен</b><span>Цвета, эффекты и рамка — в «Редактировать»</span></button>':
-        '<button type="button" class="premium-strip" data-view="premium"><span class="premium-badge" aria-hidden="true"></span><b>Seele Premium</b><span>Эффекты профиля, цвета как в Nitro и значок возле ника — от $3/мес</span>'+icon('chevron-right')+'</button>')+
+        '<button type="button" class="premium-strip" data-view="premium"><span class="premium-badge" aria-hidden="true"></span><b>Seele Premium</b><span>Эффекты профиля, цвета как в Nitro и значок возле ника — от $2/мес</span>'+icon('chevron-right')+'</button>')+
       (profile.admin?premiumViews.ownerPanel():'')+
       '<section class="listener-card leaders-mini"><div class="leaders-mini-head"><h2>Таблица лидеров</h2>'+
       '<button type="button" class="text-button" data-view="leaders">Вся таблица</button></div><div class="leaders-mini-list" role="status">Загружаем…</div></section>'+

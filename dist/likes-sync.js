@@ -1,5 +1,5 @@
 import {supportedTrack, trackKey} from './music.js?v=13';
-import {browserProfile} from './ui.js?v=37';
+import {browserProfile} from './ui.js?v=38';
 
 const endpoint='./api/account/likes';
 const root='volna.fm.likes-sync.v1.'+(browserProfile?browserProfile+'.':'');
@@ -80,7 +80,7 @@ export function createLikesSync({getLikes,replaceLikes,onState}) {
     onState({status:'syncing',account:profile});
     schedule(180);
   }
-  function apply(rows) {
+  function apply(rows,removed) {
     const local=trackMap(getLikes());
     const next=trackMap(rows.map(track=>{
       const previous=local.get(trackKey(track));
@@ -92,7 +92,10 @@ export function createLikesSync({getLikes,replaceLikes,onState}) {
       newLikes.delete(change.key);
       if(change.track)newLikes.set(change.key,change.track);
     }
-    const following=[...[...newLikes.values()].reverse(),...next.values()];
+    const deleted=new Set(removed||[]);
+    const pendingKeys=new Set(pending().map(([,change])=>change.key));
+    const localOnly=[...local].filter(([key])=>!next.has(key) && !deleted.has(key) && !pendingKeys.has(key));
+    const following=[...[...newLikes.values()].reverse(),...next.values(),...localOnly.map(([,track])=>track)];
     const current=getLikes();
     baseline=trackMap(following);
     if (following.length!==current.length || following.some((track,i)=>JSON.stringify(track)!==JSON.stringify(current[i]))) {
@@ -149,7 +152,14 @@ export function createLikesSync({getLikes,replaceLikes,onState}) {
       if(!snapshot||needsImport||queue.length)snapshot=await cloud();
       if(snapshot.account?.id!==owner){profile=null;again=true;return;}
       if(!Array.isArray(snapshot.likes))throw new Error('Invalid account');
-      apply(snapshot.likes);
+      if(Array.isArray(snapshot.removed)) {
+        const remoteKeys=new Set([...snapshot.likes.map(trackKey),...snapshot.removed,...pending().map(([,change])=>change.key)]);
+        const recoverable=[...trackMap(getLikes())].filter(([key,track])=>!remoteKeys.has(key) && supportedTrack(track)).map(([,track])=>track);
+        for(let i=0;i<recoverable.length;i+=batchSize)await cloud({accountId:owner,seed:recoverable.slice(i,i+batchSize),offset:i});
+        if(recoverable.length)snapshot=await cloud();
+      }
+      if(snapshot.account?.id!==owner || !Array.isArray(snapshot.likes))throw new Error('Invalid account');
+      apply(snapshot.likes,snapshot.removed);
       const remaining=pending().length;
       onState({status:remaining?'syncing':'saved',account:profile});
       retryIn=2000;

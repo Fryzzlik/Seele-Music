@@ -31,6 +31,8 @@ function warmProvider(kind) {
 }
 const frequencies = [60,250,1000,4000,12000];
 const mediaUrl = source => typeof source==='string' ? source : source?.url;
+const nativeDesktopUrl = source => /^seele-audio:\/\/media\/stream\/[a-f0-9]{48}\/[a-f0-9]{40}$/.test(mediaUrl(source)||'');
+const remoteMedia = source => urlValue(mediaUrl(source)) || nativeDesktopUrl(source);
 const nativeHls = element => !!element.canPlayType?.('application/vnd.apple.mpegurl');
 let hlsLibrary;
 function loadHls() {
@@ -53,6 +55,8 @@ export function createAudio(elements, callbacks) {
   let providerStallTimer, providerRetried=false;
   let fxNodes=null, fx={speed:1,bands:[0,0,0,0,0,0],gain:0,rotate:0,echo:0};
   let config, holding=false, began=false, finished=false, wantsPlay=false;
+  let fade=null, fadeAttempt=null, fadeStarting=null;
+  const setVolume=value=>state.mode==='youtube'?driver?.volume?.(value):(audio.volume=value);
   const preferNative=/iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
   if(preferNative)standby=null;
@@ -73,9 +77,12 @@ export function createAudio(elements, callbacks) {
   function settings(next) {
     config = next;
     state.volume = next.volume / 100;
-    audio.volume = state.volume;
+    if(fade && next.crossfade)applyFade();
+    else if(fade)finishFade();
+    else setVolume(state.volume);
+    if(!next.crossfade)cancelFadeStart();
     if(androidId)android.send('volume',{value:state.volume});
-    driver?.volume?.(state.volume);
+    if(state.mode!=='youtube')driver?.volume?.(state.volume);
     connectMedia(audio);
     filters.forEach((filter, i) => {
       filter.gain.setTargetAtTime(0, context.currentTime, .035);
@@ -220,6 +227,8 @@ export function createAudio(elements, callbacks) {
     attempt.resolve(started);
   }
   function hold(continuing=false,keepCurrent=false) {
+    cancelFadeStart();
+    finishFade();
     clearRecovery();
     clearProviderStall();
     const keepPlaying=keepCurrent && (androidId || (standby && nativeMode() && !audio.ended && !audio.paused));
@@ -261,7 +270,7 @@ export function createAudio(elements, callbacks) {
     });
     input.ready=loadHls().then(Hls=>{
       if(mediaInputs.get(element)!==input || !Hls.isSupported())throw new Error('HLS unavailable');
-      const hls=new Hls({maxBufferLength:30,maxMaxBufferLength:55,backBufferLength:60});
+      const hls=new Hls({maxBufferLength:45,maxMaxBufferLength:90,backBufferLength:45});
       input.hls=hls;
       hls.on(Hls.Events.ERROR,(_,error)=>{
         if(!error.fatal || input.failed || mediaInputs.get(element)!==input)return;
@@ -291,7 +300,7 @@ export function createAudio(elements, callbacks) {
   }
   function prepareMedia(source,signal) {
     const url=mediaUrl(source);
-    if(!standby || !urlValue(url) || signal?.aborted || staged?.url===url)return;
+    if(!standby || fade || !(remoteMedia(source) || /^blob:/.test(url||'')) || signal?.aborted || staged?.url===url)return;
     clearStaged();
     const element=standby;
     element.preload='auto';
@@ -301,6 +310,8 @@ export function createAudio(elements, callbacks) {
     staged={url,element,cleanup:()=>signal?.removeEventListener('abort',cancel)};
   }
   function reset(keepNative=false,keepAndroid=false) {
+    cancelFadeStart();
+    finishFade();
     settleAndroidStart(false);
     state.epoch++;
     state.generation++;
@@ -334,7 +345,7 @@ export function createAudio(elements, callbacks) {
   }
   async function switchToPrepared(source,kind,signal) {
     const url=mediaUrl(source);
-    if(!standby || !urlValue(url))return false;
+    if(!standby || !(remoteMedia(source) || kind==='local' && staged?.url===url && /^blob:/.test(url||'')))return false;
     if((audio.paused || audio.ended) && (staged?.url!==url || standby.readyState<2))return false;
     prepareMedia(source,signal);
     const next=staged;
@@ -371,6 +382,74 @@ export function createAudio(elements, callbacks) {
       if(staged===next)clearStaged();
     }
   }
+  function finishFade() {
+    if(!fade)return;
+    const tail=fade;
+    fade=null;
+    clearInterval(tail.timer);
+    setVolume(state.volume);
+    tail.release();
+  }
+  function cancelFadeStart() {
+    if(fadeStarting && staged===fadeStarting)clearStaged();
+    fadeStarting=null;
+  }
+  function applyFade() {
+    const progress=Math.min(1,(performance.now()-fade.start)/fade.duration);
+    if(progress>=1 || fade.ended()){finishFade();return;}
+    fade.volume(state.volume*(1-progress));
+    setVolume(state.volume*progress);
+  }
+  function startFade(duration,tail) {
+    fade={...tail,duration,start:performance.now(),timer:setInterval(applyFade,40)};
+  }
+  function mediaTail(element) {
+    return {ended:()=>element.ended, volume:value=>{element.volume=value;}, release:()=>releaseMedia(element)};
+  }
+  function remainingTime() {
+    if(nativeMode())return (audio.duration-audio.currentTime)/(audio.playbackRate||1);
+    return (state.total-(driver?.clock?.()||state.time))/(driver?.speed?.()||1);
+  }
+  function withinFade(seconds) {
+    const remaining=remainingTime();
+    return !holding && state.isPlaying && remaining>.2 && remaining<=seconds;
+  }
+  async function crossfade(source,kind,claim) {
+    const seconds=config?.crossfade||0;
+    const next=staged;
+    if(!seconds || !next || !nativeModes.has(kind) || fade || fadeStarting ||
+      !(nativeMode() && !audio.paused || state.mode==='youtube' && driver?.ready) ||
+      next.url!==mediaUrl(source) || next.element.readyState<3 || !withinFade(seconds))return;
+    const generation=state.generation;
+    if(fadeAttempt?.generation===generation && fadeAttempt.url===next.url)return;
+    fadeAttempt={generation,url:next.url};
+    fadeStarting=next;
+    next.element.volume=0;
+    try {
+      await startMedia(next.element,mediaInputs.get(next.element));
+      if(staged!==next || state.generation!==generation || !wantsPlay || !config?.crossfade || !withinFade(seconds) || !claim())return;
+      const duration=Math.min(seconds,remainingTime())*1000;
+      const previous=audio;
+      let tail=mediaTail(previous);
+      if(state.mode==='youtube') {
+        const retiring=driver;
+        clearInterval(youtubeTimer);
+        driver=null;
+        tail={ended:()=>retiring.ended,volume:retiring.volume,release:()=>retiring.destroy()};
+      }
+      next.cleanup();
+      staged=null;
+      audio=next.element;
+      standby=previous;
+      connectMedia(audio);
+      startFade(duration,tail);
+      begin(kind);
+      playing();
+      position();
+    } catch {} finally {
+      if(fadeStarting===next)cancelFadeStart();
+    }
+  }
   async function playOnAndroid(urls,kind,track,signal) {
     const request=crypto.randomUUID();
     if(!android.send('play',{item:{...track,kind,urls,playRequest:request},volume:state.volume}))return false;
@@ -393,19 +472,20 @@ export function createAudio(elements, callbacks) {
     if(epoch===state.epoch)reset();
     return false;
   }
-  async function playMedia(urls, kind, {backupOnBlock=false,signal,track}={}) {
+  async function playMedia(urls, kind, {backupOnBlock=false,signal,track,startLimit}={}) {
     if (!nativeModes.has(kind) || !urls.length || signal?.aborted) return false;
     // Свои файлы играет сам WebView: нативный плеер Android не видит адреса blob: этой страницы.
-    if(kind!=='local' && track?.id && android?.available() && await playOnAndroid(urls.map(mediaUrl),kind,track,signal))return !signal?.aborted;
+    const progressive=urls.filter(source=>!source?.hls).map(mediaUrl);
+    if(kind!=='local' && progressive.length && track?.id && android?.available() && await playOnAndroid(progressive,kind,track,signal))return !signal?.aborted;
     if(signal?.aborted)return false;
-    const deadline=performance.now()+(urls[0]?.hls?7000:4800);
+    const deadline=performance.now()+(startLimit??(urls[0]?.hls?7000:4800));
     if(standby && await switchToPrepared(urls[0],kind,signal))return true;
     if(signal?.aborted)return false;
     clearStaged();
     reset(true);
     const epoch = state.epoch;
     for (const source of urls.slice(0,2)) {
-      if (!(urlValue(mediaUrl(source)) || (kind==='local' && /^blob:/.test(mediaUrl(source)||''))) || epoch !== state.epoch || signal?.aborted) continue;
+      if (!(remoteMedia(source) || (kind==='local' && /^blob:/.test(mediaUrl(source)||''))) || epoch !== state.epoch || signal?.aborted) continue;
       const remaining=deadline-performance.now();
       if(remaining<=0)break;
       let timeout;
@@ -437,7 +517,7 @@ export function createAudio(elements, callbacks) {
   }
   function recoverNative(at) {
     const source=mediaInputs.get(audio)?.source || audio.currentSrc || audio.src;
-    if(holding || !wantsPlay || !began || !(at>2) || resumeTries>=2 || !urlValue(mediaUrl(source)))return false;
+    if(holding || !wantsPlay || !began || !(at>2) || resumeTries>=2 || !remoteMedia(source))return false;
     clearRecovery();
     resumeTries++;
     const element=audio,epoch=state.epoch,attemptNumber=resumeTries;
@@ -544,8 +624,102 @@ export function createAudio(elements, callbacks) {
       if(!recoverNative(at))callbacks.error(state.mode,at);
     }));
   }
+  function youtubeVisible(iframe) {
+    if(document.hidden)return false;
+    const rect=iframe.getBoundingClientRect?.();
+    if(!rect)return true;
+    const width=Math.min(rect.right,innerWidth)-Math.max(rect.left,0);
+    const height=Math.min(rect.bottom,innerHeight)-Math.max(rect.top,0);
+    return rect.width>=200 && rect.height>=200 && width>0 && height>0 && width*height>rect.width*rect.height/2;
+  }
+  function openYoutube(track,startAt) {
+    const iframe=document.createElement('iframe');
+    const args=new URLSearchParams({enablejsapi:'1',origin:location.origin,playsinline:'1',rel:'0'});
+    if(startAt>0)args.set('start',Math.floor(startAt));
+    iframe.src='https://www.youtube.com/embed/'+track.video+'?'+args;
+    iframe.title=track.title+' · YouTube';
+    iframe.referrerPolicy='strict-origin-when-cross-origin';
+    iframe.allow='autoplay; encrypted-media; fullscreen; picture-in-picture';
+    iframe.allowFullscreen=true;
+    youtube.link.href='https://www.youtube.com/watch?v='+track.video;
+    youtube.frame.replaceChildren(iframe);
+    youtube.panel.hidden=false;
+    let player,target,startTimer;
+    const session={
+      play:()=>{
+        if(target && youtubeVisible(iframe))target.playVideo();
+        else if(target)block('Открой плеер YouTube и нажми ▶.');
+      },
+      pause:()=>target?.pauseVideo(),
+      seek:time=>target?.seekTo(time,true),
+      volume:value=>target?.setVolume(value*100),
+      rate:value=>{try {target?.setPlaybackRate(value);} catch {}},
+      speed:()=>target?.getPlaybackRate?.(),
+      clock:()=>target?.getCurrentTime(),
+      load:(item,start=0)=>{
+        youtube.link.href='https://www.youtube.com/watch?v='+item.video;
+        if(!youtubeVisible(iframe)){block('Открой плеер YouTube и нажми ▶.');return;}
+        target.loadVideoById({videoId:item.video,startSeconds:start});
+        session.rate(fx.speed);
+      },
+      activate:()=>{
+        youtubeTimer=setInterval(()=>{
+          if(!active() || holding)return;
+          update({time:session.clock()||0,total:target.getDuration()||state.total,
+            buffered:Math.min(1,Math.max(0,Number(target.getVideoLoadedFraction?.())||0))});
+        },300);
+      },
+      destroy:()=>{
+        clearTimeout(startTimer);
+        player?.destroy();
+        iframe.remove?.();
+        if(!youtube.frame.firstChild)youtube.panel.hidden=true;
+      }
+    };
+    const active=()=>driver===session && state.mode==='youtube';
+    const fail=()=>{if(active())callbacks.error('youtube');};
+    driver=session;
+    startTimer=setTimeout(fail,10500);
+    getSDK('youtube').then(YT=>{
+      if(!active())return;
+      player=new YT.Player(iframe,{events:{
+        onReady:({target:ready})=>{
+          if(!active())return;
+          target=ready;
+          session.ready=true;
+          clearTimeout(startTimer);
+          session.rate(fx.speed);
+          session.volume(state.volume);
+          session.activate();
+          if(wantsPlay && !holding)session.play();
+        },
+        onStateChange:({data,target})=>{
+          if(data===YT.PlayerState.ENDED)session.ended=true;
+          if(data===YT.PlayerState.PLAYING)session.ended=false;
+          if(!active() || holding)return;
+          if(data===YT.PlayerState.BUFFERING && wantsPlay) {
+            update({isPlaying:false,buffering:true,providerBuffering:true});
+            watchProviderBuffer(()=>{
+              target.seekTo(state.time,true);
+              session.play();
+            },callbacks.error);
+          }
+          if(data===YT.PlayerState.PLAYING && wantsPlay)playing();
+          if(data===YT.PlayerState.PAUSED || data===YT.PlayerState.ENDED) {
+            clearProviderStall();
+            update({isPlaying:false,buffering:false,providerBuffering:false});
+          }
+          if(data===YT.PlayerState.ENDED && (state.total<=0 || session.clock()>=state.total-3))ended();
+        },
+        onAutoplayBlocked:()=>{
+          if(active() && !holding)block('Нажми ▶, чтобы продолжить воспроизведение.');
+        },
+        onError:fail
+      }});
+    }).catch(fail);
+  }
   function embed(kind, track, {startAt=0}={}) {
-    if(state.mode===kind && driver?.load) {
+    if(state.mode===kind && driver?.load && (kind!=='youtube' || driver.ready)) {
       begin(kind,track.duration||0);
       driver.load(track,startAt);
       return;
@@ -558,7 +732,9 @@ export function createAudio(elements, callbacks) {
     const set = guard(data=>{if(!holding)update(data);});
     const finish = guard(ended);
     begin(kind,track.duration||0);
-    if (kind === 'soundcloud') {
+    if(kind==='youtube') {
+      openYoutube(track,startAt);
+    } else if (kind === 'soundcloud') {
       const iframe=document.createElement('iframe');
       iframe.title=track.title;
       iframe.allow='autoplay';
@@ -612,65 +788,6 @@ export function createAudio(elements, callbacks) {
         }));
         widget.bind(events.ERROR,fail);
       })).catch(fail);
-    } else if (kind === 'youtube') {
-      const iframe=document.createElement('iframe');
-      const args=new URLSearchParams({enablejsapi:'1',origin:location.origin,playsinline:'1',rel:'0'});
-      iframe.src='https://www.youtube.com/embed/'+track.video+'?'+args;
-      iframe.title=track.title+' · YouTube';
-      iframe.referrerPolicy='strict-origin-when-cross-origin';
-      iframe.allow='autoplay; encrypted-media; fullscreen; picture-in-picture';
-      iframe.allowFullscreen=true;
-      youtube.link.href='https://www.youtube.com/watch?v='+track.video;
-      youtube.panel.classList.replace('youtube-inline','provider-playback');
-      youtube.panel.inert=true;
-      youtube.frame.replaceChildren(iframe);
-      youtube.panel.hidden=false;
-      const playWhenVisible=player=>player.playVideo();
-      getSDK(kind).then(guard(YT=>{
-        const player=new YT.Player(iframe,{events:{
-          onReady:guard(({target})=>{
-            driver={play:()=>playWhenVisible(target),pause:()=>target.pauseVideo(),
-              seek:time=>target.seekTo(time,true),volume:value=>target.setVolume(value*100),
-              rate:value=>{try {target.setPlaybackRate(value);} catch {}},
-              load:(item,start=0)=>{
-                youtube.link.href='https://www.youtube.com/watch?v='+item.video;
-                target.loadVideoById({videoId:item.video,startSeconds:start||0});
-                try {target.setPlaybackRate(fx.speed);} catch {}
-              },
-              destroy:()=>player.destroy()};
-            driver.volume(state.volume);
-            driver.rate(fx.speed);
-            if(wantsPlay && !holding)driver.play();
-            youtubeTimer=setInterval(guard(()=>set({time:target.getCurrentTime()||0,total:target.getDuration()||state.total,
-              buffered:Math.min(1,Math.max(0,Number(target.getVideoLoadedFraction?.())||0))})),300);
-          }),
-          onStateChange:guard(({data,target})=>{
-            if(data===YT.PlayerState.BUFFERING && wantsPlay && !holding) {
-              set({isPlaying:false,buffering:true,providerBuffering:true});
-              watchProviderBuffer(()=>{
-                target.seekTo(state.time,true);
-                target.playVideo();
-              },callbacks.error);
-            }
-            if(data===YT.PlayerState.PLAYING && !holding) {
-              wantsPlay=true;
-              playing();
-            }
-            if(data===YT.PlayerState.PAUSED || data===YT.PlayerState.ENDED) {
-              clearProviderStall();
-              set({isPlaying:false,buffering:false,providerBuffering:false});
-            }
-            if(data===YT.PlayerState.ENDED && (state.total<=0 || state.time>=state.total-3))finish();
-          }),
-          onAutoplayBlocked:guard(()=>{
-            if(holding)return;
-            if(document.hidden)callbacks.error(kind);
-            else block('Нажми ▶, чтобы продолжить воспроизведение.');
-          }),
-          onError:fail
-        }});
-        if(!driver)driver={destroy:()=>player.destroy()};
-      })).catch(fail);
     } else if (kind === 'spotify') {
       const uriFor=item=>'spotify:'+(['album','playlist'].includes(item.type)?item.type:'track')+':'+(item.url||'').split('/').at(-1);
       let uri=uriFor(track);
@@ -721,6 +838,9 @@ export function createAudio(elements, callbacks) {
     }
   }
   function pause() {
+    fadeAttempt=null;
+    cancelFadeStart();
+    finishFade();
     wantsPlay=false;
     if(androidId)android.send('pause');
     clearTimeout(retryTimer);
@@ -772,6 +892,8 @@ export function createAudio(elements, callbacks) {
     }
   }
   function seek(time) {
+    cancelFadeStart();
+    finishFade();
     clearRecovery();
     state.generation++;
     const next = Math.max(0,state.total?Math.min(state.total-.25,time):time);
@@ -848,7 +970,9 @@ export function createAudio(elements, callbacks) {
       (id===androidNext || id===androidPrevious) && android.send('skip-ready',{id,parent:androidId});
   }
   const canPlayHls=()=>android?.available() || nativeHls(audio) || !!globalThis.MediaSource;
-  return {state,unlock,settings,effects,reset,hold,warmProvider,prepareMedia,playMedia,embed,toggle,seek,bins,pause,resume,retryStart,queueAndroid,skipAndroid,canPlayHls,
+  return {state,unlock,settings,effects,reset,hold,warmProvider,prepareMedia,playMedia,crossfade,embed,toggle,seek,bins,pause,resume,retryStart,queueAndroid,skipAndroid,canPlayHls,
+    canCrossfade:()=>!!standby,
+    canStageCrossfade:()=>!!standby && !fade,
     awaitingPlayback:()=>wantsPlay&&!holding,suspend:()=>context?.suspend().catch(()=>{})};
 }
 

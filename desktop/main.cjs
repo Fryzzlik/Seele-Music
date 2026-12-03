@@ -1,17 +1,20 @@
-// Seele для Windows 5.0 (Electron).
-// Главное отличие от 4.x: окно никогда не остаётся чёрным. Сначала заставка, если сайт не открылся —
-// экран «Нет связи» с кнопками; без интернета плеер открывается из копии, встроенной в приложение,
-// и играют «Мои файлы». Плюс трей, медиаклавиши (через систему Windows), автозапуск, DNS и автообновление.
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, session, shell, Notification } = require('electron');
+// Для «Моих файлов» офлайн-копия использует тот же origin и профиль Chromium, что и живой сайт.
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, session, shell, Notification, protocol } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const {createPlayback, scheme:audioScheme}=require('./playback/bridge.cjs');
+const {createDiscordPresence}=require('./discord-presence.cjs');
+const discordPresence=createDiscordPresence();
+const discordAppId='1578118832348991519';
+protocol.registerSchemesAsPrivileged([{scheme:audioScheme,privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
 
 const site = 'https://seele-music.cc';
 const siteHost = 'seele-music.cc';
+const offlinePath = '/__seele_offline__';
 const bundle = app.isPackaged ? path.join(process.resourcesPath, 'seele-ui') : path.join(__dirname, '../dist/public/_');
 const pages = app.isPackaged ? path.join(process.resourcesPath, 'seele-pages') : path.join(__dirname, '../dist/app-pages');
 const iconPath = app.isPackaged ? path.join(process.resourcesPath, 'icon.png') : path.join(__dirname, '../dist/assets/icon-192-round.png');
-const screens = path.join(__dirname, 'screens');
+const fallbackScreens = path.join(__dirname, 'screens');
 const settingsFile = () => path.join(app.getPath('userData'), 'seele-settings.json');
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -20,8 +23,12 @@ const types = {
 };
 
 let win = null, tray = null, profile = null, quitting = false, offline = false, loadTimer = null;
+let navigation = 0;
 let settings = { dns: false, closeToTray: true, trayHintShown: false, account: '', language: 'ru' };
 let player = { title: '', artist: '', playing: false };
+let translations={};
+const translate=key=>translations[settings.language]?.[key]??key;
+let nativePlayback = null;
 
 async function loadSettings() {
   try { settings = { ...settings, ...JSON.parse(await fs.readFile(settingsFile(), 'utf8')) }; } catch {}
@@ -46,11 +53,9 @@ function applyDns() {
 }
 
 // ---------- Работа без интернета: плеер из копии, встроенной в приложение ----------
-// Включается только когда сайт недоступен и человек нажал «Открыть без интернета». Запросы к seele-music.cc
-// тогда обслуживаются из встроенной копии; /api/... отвечает «нет связи». Когда связь вернётся — обычный сайт.
 function bundledFile(language, pathname) {
   const clean = decodeURIComponent(pathname).replace(/^\/_\/(ru|en|de)\//, '/');
-  if (clean.includes('..')) return null;
+  if (clean !== '/' && (clean.includes('..') || !/^\/(?:assets\/)?[\w.-]+$/.test(clean))) return null;
   const lang = /^\/_\/(ru|en|de)\//.exec(pathname)?.[1] || language;
   return clean === '/' ? path.join(pages, lang, 'index.html') : path.join(bundle, lang, clean);
 }
@@ -61,10 +66,10 @@ async function offlineResponse(request) {
   if (url.pathname.startsWith('/api/'))
     return Response.json({ error: 'offline' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
   const language = ['ru', 'en', 'de'].includes(settings.language) ? settings.language : 'ru';
-  const isPage = ['/', '/index.html', '/login', '/connect'].includes(url.pathname);
-  const file = bundledFile(language, isPage ? '/' : url.pathname);
-  if (!file) return new Response(null, { status: 404 });
+  const isPage = [offlinePath, '/', '/index.html', '/login', '/connect'].includes(url.pathname);
   try {
+    const file = bundledFile(language, isPage ? '/' : url.pathname);
+    if (!file) return new Response(null, { status: 404 });
     let body = await fs.readFile(file);
     if (isPage) {
       // Как на сайте: скрипты и стили — из папки языка; плюс отметка «без интернета» и профиль человека,
@@ -78,31 +83,45 @@ async function offlineResponse(request) {
     return new Response(body, { headers: { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' } });
   } catch { return new Response(null, { status: 404 }); }
 }
-async function setOffline(on) {
+function setOffline(on) {
   if (on === offline) return;
-  offline = on;
   if (on) profile.protocol.handle('https', offlineResponse);
   else profile.protocol.unhandle('https');
+  offline = on;
 }
 
 // ---------- Окно ----------
 function showScreen(name, query = {}) {
   clearTimeout(loadTimer);
-  win.loadFile(path.join(screens, name + '.html'), { query }).catch(() => {});
+  const language=['ru','en','de'].includes(settings.language)?settings.language:'ru';
+  const file=name+'.html';
+  return win.loadFile(path.join(pages,language,file),{query})
+    .catch(()=>win?.loadFile(path.join(fallbackScreens,file),{query})).catch(()=>{});
 }
 async function openSite() {
-  await setOffline(false);
-  showScreen('start');
-  // Сайт грузится в фоне за заставкой; не открылся за 20 секунд — показываем «Нет связи».
-  setTimeout(() => {
-    win.loadURL(site + '/').catch(() => {});
-    loadTimer = setTimeout(() => showScreen('offline', { reason: 'timeout' }), 20000);
-  }, 50);
+  const attempt = ++navigation;
+  setOffline(false);
+  await showScreen('start');
+  if (attempt !== navigation || !win || win.isDestroyed()) return;
+  loadTimer = setTimeout(() => { if (attempt === navigation) openOffline(); }, 20000);
+  win.loadURL(site + '/').catch(() => { if (attempt === navigation && !offline) openOffline(); });
 }
 async function openOffline() {
-  await setOffline(true);
+  if (!win || win.isDestroyed()) return;
+  if (offline && win.webContents.getURL() === site + offlinePath) return;
+  const attempt = ++navigation;
   clearTimeout(loadTimer);
-  win.loadURL(site + '/').catch(() => showScreen('offline', { reason: 'bundle' }));
+  try {
+    setOffline(true);
+    // У старого service worker запасная страница настроена на /, /login и /connect.
+    // Отдельный путь сохраняет доступ к IndexedDB, минуя этот перехват.
+    await win.loadURL(site + offlinePath);
+    if (attempt !== navigation) return;
+    const ready = await win.webContents.executeJavaScript(`!!document.querySelector('meta[name="seele-offline"]')`);
+    if (!ready && attempt === navigation) showScreen('offline', { reason: 'bundle' });
+  } catch {
+    if (attempt === navigation && win && !win.isDestroyed()) showScreen('offline', { reason: 'bundle' });
+  }
 }
 
 function createWindow(hidden) {
@@ -127,13 +146,21 @@ function createWindow(hidden) {
       settings.dns = target.pathname === '/on'; saveSettings(); applyDns(); refreshTray(); openSite();
     } else openExternal(url);
   });
-  win.webContents.on('did-finish-load', () => {
+  win.webContents.on('did-finish-load', async () => {
     const url = win.webContents.getURL();
-    if (url.startsWith(site)) clearTimeout(loadTimer);
+    if (!url.startsWith(site + '/')) return;
+    clearTimeout(loadTimer);
+    if (offline) return;
+    const attempt = navigation;
+    const fallback = await win.webContents.executeJavaScript(`
+      ['Нет подключения · Seele','Offline · Seele'].includes(document.title.trim()) &&
+      !!document.querySelector('main > a[href="/"]')
+    `).catch(() => false);
+    if (fallback && attempt === navigation && win.webContents.getURL() === url) openOffline();
   });
   win.webContents.on('did-fail-load', (event, code, description, url, isMainFrame) => {
-    if (!isMainFrame || code === -3 /* ERR_ABORTED */ || !String(url).startsWith(site)) return;
-    showScreen('offline', { reason: String(code) });
+    if (!isMainFrame || code === -3 /* ERR_ABORTED */ || !String(url).startsWith(site + '/') || offline) return;
+    openOffline();
   });
   win.webContents.on('render-process-gone', () => showScreen('offline', { reason: 'crash' }));
   win.webContents.on('will-attach-webview', event => event.preventDefault());
@@ -142,10 +169,16 @@ function createWindow(hidden) {
     event.preventDefault();
     win.hide();
     if (!settings.trayHintShown && Notification.isSupported()) {
-      new Notification({ title: 'Seele работает в трее', body: 'Музыка продолжает играть. Значок Seele — справа внизу, у часов.', icon: iconPath }).show();
+      new Notification({ title: translate('Seele работает в трее'), body: translate('Музыка продолжает играть. Значок Seele — справа внизу, у часов.'), icon: iconPath }).show();
       settings.trayHintShown = true; saveSettings();
     }
   });
+  const clearPresence=()=>{player={...player,playing:false};discordPresence.update(null);};
+  win.webContents.on('did-start-navigation',(_,url,isInPlace,isMainFrame)=>{
+    if(isMainFrame && !isInPlace)clearPresence();
+  });
+  win.webContents.on('render-process-gone',clearPresence);
+  win.webContents.on('destroyed',clearPresence);
   openSite();
 }
 function showWindow() {
@@ -163,20 +196,20 @@ function refreshTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: player.title ? player.title.slice(0, 48) : 'Seele', enabled: false },
     { type: 'separator' },
-    { label: player.playing ? 'Пауза' : 'Играть', click: () => command('toggle') },
-    { label: 'Следующий трек', click: () => command('next') },
-    { label: 'Предыдущий трек', click: () => command('previous') },
+    { label: player.playing ? translate('Пауза') : translate('Играть'), click: () => command('toggle') },
+    { label: translate('Следующий трек'), click: () => command('next') },
+    { label: translate('Предыдущий трек'), click: () => command('previous') },
     { type: 'separator' },
-    { label: 'Открыть Seele', click: showWindow },
-    { label: 'Запускать вместе с Windows', type: 'checkbox', checked: startup,
+    { label: translate('Открыть Seele'), click: showWindow },
+    { label: translate('Запускать вместе с Windows'), type: 'checkbox', checked: startup,
       click: item => { app.setLoginItemSettings({ openAtLogin: item.checked, args: ['--hidden'] }); refreshTray(); } },
-    { label: 'Закрывать в трей', type: 'checkbox', checked: settings.closeToTray,
+    { label: translate('Закрывать в трей'), type: 'checkbox', checked: settings.closeToTray,
       click: item => { settings.closeToTray = item.checked; saveSettings(); } },
-    { label: 'DNS для России (Comss.one)', type: 'checkbox', checked: settings.dns,
+    { label: translate('DNS для России (Comss.one)'), type: 'checkbox', checked: settings.dns,
       click: item => { settings.dns = item.checked; saveSettings(); applyDns(); openSite(); } },
-    { label: 'Проверить обновления', click: () => checkUpdates(true) },
+    { label: translate('Проверить обновления'), click: () => checkUpdates(true) },
     { type: 'separator' },
-    { label: 'Выход', click: () => { quitting = true; app.quit(); } }
+    { label: translate('Выход'), click: () => { quitting = true; app.quit(); } }
   ]));
 }
 
@@ -190,11 +223,11 @@ function checkUpdates(manual = false) {
     updater.autoInstallOnAppQuit = true;
     updater.removeAllListeners();
     updater.on('update-downloaded', info => {
-      if (Notification.isSupported()) new Notification({ title: 'Обновление Seele ' + info.version + ' готово',
-        body: 'Установится, когда вы закроете Seele через «Выход» в трее.', icon: iconPath }).show();
+      if (Notification.isSupported()) new Notification({ title: translate('Обновление Seele готово') + ' · ' + info.version,
+        body: translate('Установится, когда вы закроете Seele через «Выход» в трее.'), icon: iconPath }).show();
     });
     if (manual) updater.once('update-not-available', () => {
-      if (Notification.isSupported()) new Notification({ title: 'Seele', body: 'У вас последняя версия ' + app.getVersion() + '.', icon: iconPath }).show();
+      if (Notification.isSupported()) new Notification({ title: 'Seele', body: translate('У вас последняя версия') + ' · ' + app.getVersion(), icon: iconPath }).show();
     });
     updater.checkForUpdates().catch(() => {});
   } catch {}
@@ -202,15 +235,22 @@ function checkUpdates(manual = false) {
 
 // ---------- Связь со страницей (preload.cjs) ----------
 ipcMain.on('seele-state', (event, state) => {
-  if (!state || typeof state !== 'object') return;
-  player = { title: String(state.title || '').slice(0, 200), artist: String(state.artist || '').slice(0, 200), playing: !!state.playing };
+  if (!fromPlayer(event) || !state || typeof state !== 'object') return;
+  player = {
+    title: typeof state.title==='string' ? state.title.slice(0,200) : '',
+    artist: typeof state.artist==='string' ? state.artist.slice(0,200) : '',
+    playing: state.playing===true,
+    source: state.source,
+    cover: state.cover
+  };
+  discordPresence.update(player);
   refreshTray();
 });
 ipcMain.on('seele-profile', (event, { account, language } = {}) => {
   // Запоминаем профиль и язык — без интернета откроются его настройки и «Мои файлы».
   if (event.sender.getURL().startsWith(site) && !offline) {
     if (typeof account === 'string' && account !== settings.account) { settings.account = account.slice(0, 120); saveSettings(); }
-    if (['ru', 'en', 'de'].includes(language) && language !== settings.language) { settings.language = language; saveSettings(); }
+    if (['ru', 'en', 'de'].includes(language) && language !== settings.language) { settings.language = language; saveSettings(); refreshTray(); }
   }
 });
 ipcMain.on('seele-screen', (event, action) => {
@@ -219,6 +259,29 @@ ipcMain.on('seele-screen', (event, action) => {
   else if (action === 'dns-on' || action === 'dns-off') { settings.dns = action === 'dns-on'; saveSettings(); applyDns(); refreshTray(); openSite(); }
 });
 ipcMain.handle('seele-info', () => ({ version: app.getVersion(), dns: settings.dns, offline }));
+function fromPlayer(event) {
+  const frame=event.senderFrame;
+  return frame && !frame.parent && event.sender===win?.webContents &&
+    URL.canParse(frame.url) && new URL(frame.url).origin===site;
+}
+function discordSettings() {
+  return {enabled:settings.discordPresenceEnabled!==false};
+}
+ipcMain.handle('seele-discord-settings',(event,input)=>{
+  if(!fromPlayer(event))return null;
+  if(input && typeof input.enabled==='boolean') {
+    settings.discordPresenceEnabled=input.enabled;
+    saveSettings();
+    discordPresence.configure(input.enabled,discordAppId);
+    discordPresence.update(player);
+  }
+  return discordSettings();
+});
+function canUseNativePlayback(event) {
+  return !!nativePlayback && !offline && fromPlayer(event);
+}
+ipcMain.handle('seele-prepare-audio', (event,track) => canUseNativePlayback(event)?nativePlayback.prepare(track):null);
+ipcMain.on('seele-warm-audio', (event,track) => {if(canUseNativePlayback(event))nativePlayback.warm(track);});
 
 // ---------- Запуск ----------
 // Для проверки разработчиком: отдельная папка данных, чтобы не мешать установленному Seele.
@@ -227,11 +290,18 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.setAppUserModelId('cc.seele.music');
   app.on('second-instance', showWindow);
-  app.on('before-quit', () => { quitting = true; });
+  app.on('before-quit', () => { quitting = true; discordPresence.close(); nativePlayback?.dispose(); nativePlayback=null; });
   app.whenReady().then(async () => {
     await loadSettings();
+    try { translations=JSON.parse(await fs.readFile(path.join(pages,'translations.json'),'utf8')); } catch {}
+    const discord=discordSettings();
+    discordPresence.configure(discord.enabled,discordAppId);
     applyDns();
     profile = session.fromPartition('persist:seele');
+    try {
+      nativePlayback=createPlayback({profile,site,bin:app.isPackaged?path.join(process.resourcesPath,'playback-bin'):path.join(__dirname,'playback-bin'),
+        dir:path.join(app.getPath('userData'),'seele-stream-cache')});
+    } catch (error) { console.warn('Seele playback engine unavailable',error.message); }
     profile.setPermissionRequestHandler((contents, permission, callback, details) => {
       const origin = details.requestingUrl || contents?.getURL() || '';
       callback(['mediaKeySystem', 'notifications'].includes(permission) && origin.startsWith(site + '/'));

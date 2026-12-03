@@ -1,11 +1,11 @@
 # Страница состояния Seele: https://status.seele-music.cc
 # Отдельный Worker, чтобы страница работала, даже если сломался сам плеер.
-name = "seele-status"
+name = "seele-status-example"
 main = "worker.mjs"
 compatibility_date = "2025-09-01"
 workers_dev = false
 
-routes = [ { pattern = "status.seele-music.cc", custom_domain = true } ]
+routes = []
 
 # Проверка раз в 5 минут — для истории за сутки.
 [triggers]
@@ -14,10 +14,10 @@ crons = ["*/5 * * * *"]
 # Та же база, что у плеера (только таблица seele_status_checks).
 [[d1_databases]]
 binding = "DB"
-database_name = "ongaku"
-database_id = "6c87b7b6-fa59-42ea-b8b6-a88dd5f24956"
+database_name = "seele-example"
+database_id = "00000000-0000-0000-0000-000000000000"
 
 # Прямой канал к плееру — проверяем его, даже если внешний адрес недоступен.
 [[services]]
 binding = "SEELE"
-service = "ongaku"
+service = "seele-example"

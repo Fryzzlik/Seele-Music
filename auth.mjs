@@ -158,6 +158,13 @@ function authConfig(env) {
 // Android app: Google refuses sign-in inside WebViews, so the app opens the login page in the real browser with a
 // random pair id, the signed-in browser confirms it, and the app redeems the pair for its own session.
 const validPair=value=>typeof value==='string' && /^[a-f0-9]{48}$/.test(value);
+// Код привязан к сети, из которой его подтвердили: приложение и браузер на одном телефоне выходят в интернет
+// с одного адреса, а чужое устройство по присланной ссылке — нет. Так ссылкой нельзя увести чужой аккаунт.
+function pairNetwork(request) {
+  const ip=(request.headers.get('CF-Connecting-IP')||'').trim().toLowerCase();
+  return ip.includes(':')?ip.split(':').slice(0,4).join(':'):ip;
+}
+const pairDigest=(pair,request)=>accessDigest('pair:'+pair+'|'+pairNetwork(request));
 async function claimAppPair(request,url,env,account) {
   if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
   if(!account)return accessReply({error:'sign_in_required'},401);
@@ -167,7 +174,7 @@ async function claimAppPair(request,url,env,account) {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM volna_app_pairs WHERE expires_at<=?').bind(now),
     env.DB.prepare('INSERT OR REPLACE INTO volna_app_pairs (pair_digest,account_id,expires_at) VALUES (?,?,?)')
-      .bind(await accessDigest('pair:'+body.pair),account.id,now+10*minute)
+      .bind(await pairDigest(body.pair,request),account.id,now+5*minute)
   ]);
   return accessReply({ok:true});
 }
@@ -176,7 +183,7 @@ async function redeemAppPair(request,url,env) {
   const body=await accessInput(request,url);
   if(!body || !validPair(body.pair))return accessReply({error:'invalid_request'},400);
   const row=await env.DB.prepare('DELETE FROM volna_app_pairs WHERE pair_digest=? AND expires_at>? RETURNING account_id AS id')
-    .bind(await accessDigest('pair:'+body.pair),Date.now()).first();
+    .bind(await pairDigest(body.pair,request),Date.now()).first();
   if(!row)return accessReply({pending:true},202);
   return signedIn(env.DB,row.id);
 }

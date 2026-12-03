@@ -69,14 +69,19 @@ async function readTags(file) {
   } catch {}
   return tags;
 }
-function duration(file) {
+function duration(file,knownDuration=0) {
   return new Promise(resolve=>{
     const probe=new Audio(), url=URL.createObjectURL(file);
-    const done=value=>{URL.revokeObjectURL(url);resolve(Number.isFinite(value)?Math.round(value):0);};
+    const done=value=>{
+      clearTimeout(timer);
+      probe.onloadedmetadata=probe.onerror=null;
+      URL.revokeObjectURL(url);
+      resolve(Number.isFinite(value)?Math.round(value):0);
+    };
     probe.preload='metadata';
-    probe.onloadedmetadata=()=>done(probe.duration);
+    probe.onloadedmetadata=()=>done(Number.isFinite(probe.duration) && probe.duration>0?probe.duration:knownDuration);
     probe.onerror=()=>done(0);
-    setTimeout(()=>done(0),8000);
+    const timer=setTimeout(()=>done(0),8000);
     probe.src=url;
   });
 }
@@ -109,6 +114,36 @@ export async function addFiles(files,onProgress) {
     added.push(toTrack(record));
   }
   return added;
+}
+export async function savedDownload(key) {
+  const id='file:download:'+key;
+  const record=await run('readonly',store=>store.get(id));
+  return record?.id===id?{hasCover:!!record.cover}:null;
+}
+export async function saveDownloadedCover(key,cover,signal) {
+  if(!cover)return false;
+  let updated=false;
+  await run('readwrite',store=>{
+    const request=store.get('file:download:'+key);
+    request.onsuccess=()=>{
+      const record=request.result;
+      if(!record || record.cover || signal.aborted)return;
+      store.put({...record,cover});
+      updated=true;
+    };
+    return request;
+  });
+  return updated;
+}
+export async function saveDownloadedTrack(track,key,audio,cover,signal,knownDuration=0) {
+  const measured=await duration(audio,knownDuration);
+  signal.throwIfAborted();
+  if(!measured || (track.duration>45 && measured<=35 && measured<track.duration-10))return false;
+  const record={id:'file:download:'+key,title:String(track.title||'Без названия').slice(0,200),
+    artist:String(track.artist||'').slice(0,200),album:String(track.album||'').slice(0,200),
+    duration:measured, name:'',size:audio.size,added:Date.now(),audio,cover};
+  await run('readwrite',store=>store.put(record));
+  return true;
 }
 function toTrack(record) {
   return {id:record.id,title:record.title,artist:record.artist,album:record.album,duration:record.duration,

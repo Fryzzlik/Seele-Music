@@ -1,6 +1,6 @@
 {
   "name": "seele-desktop",
-  "version": "5.0.0",
+  "version": "5.2.3",
   "description": "Seele — музыкальный плеер для Windows",
   "author": "Seele",
   "private": true,
@@ -25,10 +25,17 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "discord-presence.cjs",
+      "playback/**/*.cjs",
       "screens/**",
       "package.json"
     ],
     "extraResources": [
+      {
+        "from": "playback-bin",
+        "to": "playback-bin",
+        "filter": ["*.exe", "*.txt"]
+      },
       {
         "from": "../dist/public/_",
         "to": "seele-ui"

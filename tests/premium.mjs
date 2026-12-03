@@ -27,7 +27,7 @@ const hook=(event,{sign=true,time=Math.floor(Date.now()/1000)}={})=>{
 let me=await (await call("/api/profile")).json(); 
 assert.equal(me.premium,false);
 const status=await (await call('/api/premium')).json();
-assert.equal(status.ready,true); assert.equal(status.prices.year.saving,31);
+assert.equal(status.ready,true); assert.equal(status.prices.year.saving,17);
 // premium-only look is refused without Premium
 assert.equal((await call('/api/profile',{accountId:me.accountId,nickname:'Даниил',style:{colors:['#ff0000','#00ff00'],effect:'snow'}})).status,403);
 // checkout

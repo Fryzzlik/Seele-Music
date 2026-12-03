@@ -45,8 +45,9 @@ observe({track:{...track,kind:'preview'},event:'status',playing:true,position:40
 assert.equal(commands.at(-1).type,'stop');
 assert.equal(player.state.android,false);
 
-let pending=player.playMedia([source],'direct',{track});
+let pending=player.playMedia([{url:'https://ongaku.test/song.m3u8',hls:true},{url:source,hls:false}],'direct',{track});
 const first=commands.findLast(c=>c.type==='play').item;
+assert.deepEqual(first.urls,[source]);
 let started=false;
 pending.then(value=>{started=value;});
 observe({track:{...first,playRequest:'stale'},event:'error'});

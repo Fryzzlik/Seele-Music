@@ -71,10 +71,14 @@ async function accountLikes(request,url,db,account) {
     if(request.method==='GET') {
       const view=db.withSession ? db.withSession('first-primary') : db;
       const rows=await view.prepare(
-        'SELECT track_json FROM volna_account_likes WHERE account_id=? AND track_json IS NOT NULL ORDER BY liked_at DESC, track_key'
+        'SELECT track_key,track_json FROM volna_account_likes WHERE account_id=? ORDER BY liked_at DESC, track_key'
       ).bind(id).all();
-      return replyAccount({account,
-        likes:(rows.results||[]).map(row=>JSON.parse(row.track_json))});
+      const likes=[], removed=[];
+      for(const row of rows.results||[]) {
+        if(row.track_json===null)removed.push(row.track_key);
+        else likes.push(JSON.parse(row.track_json));
+      }
+      return replyAccount({account,likes,removed});
     }
     if(request.method!=='POST')return replyAccount({error:'method_not_allowed'},405);
     if(request.headers.get('Origin')!==url.origin || !/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type')||'')) {

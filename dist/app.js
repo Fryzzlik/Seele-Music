@@ -1,5 +1,5 @@
 import catalog from './catalog.js?v=2';
-import {createLikesSync} from './likes-sync.js?v=25';
+import {createLikesSync} from './likes-sync.js?v=28';
 import {tasteProfile,wavePlan,orderWave,waveModes,waveLanguage,trackLanguage,artistOf,matchesWave,waveMoodEvidence} from './taste.js?v=11';
 import {previewBpm} from './wave-tempo.js';
 import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets} from './design.js?v=23';
@@ -9,17 +9,18 @@ import {searchTypes,groupedTracks,recentQuery} from './phone.js?v=9';
 import {blankCatalog,entityLabels,combineSearch,searchCatalog,searchPlan,searchQuery} from './catalog-search.js?v=17';
 import {platforms, normalize, trackKey, sameTrack, trackQuery, rank, bestMatch, urlValue, readLink, json, supportedTrack, providerSearch,
   youtubeSearch, directAudio, soundCloudStream, metadata, collectionDetails} from './music.js?v=13';
-import {createAudio} from './audio.js?v=33';
+import {createAudio} from './audio.js?v=39';
 import {createAndroidAudio} from './android-audio.js?v=4';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
 import {languagePicker,languageReturnView} from './language.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
 import {createLyricsView} from './lyrics.js?v=4';
-import {createListenerSession} from './listener.js?v=8';
-import {createListenerViews} from './listener-ui.js?v=29';
-import {addFiles, listFiles, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=1';
-import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save, browserProfile} from './ui.js?v=37';
+import {createListenerSession} from './listener.js?v=9';
+import {createListenerViews} from './listener-ui.js?v=33';
+import {addFiles, listFiles, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=4';
+import {canDownload,createAutoDownloads,downloadTrack} from './downloads.js?v=5';
+import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save, browserProfile} from './ui.js?v=38';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -124,25 +125,6 @@ let androidMirrorKey='';
 const appliedAndroidFeedback=new Set();
 const visualRotation = bindVisualRotation($('#visual-stage'),$('#visual-grab'),()=>data.style,()=>save(data));
 const youtubeInline={panel:$('#youtube-inline'),frame:$('#youtube-video'),link:$('#youtube-original')};
-// The YouTube window sits right above the player bar, after the title and the like button.
-function placeYoutube() {
-  const panel=youtubeInline.panel, bar=$('.player');
-  if(!panel || panel.hidden || !bar)return;
-  let barBox=bar.getBoundingClientRect();
-  if(!barBox.height)barBox=$('.sidebar')?.getBoundingClientRect()||{top:innerHeight-80,left:8};
-  const width=Math.min(372,innerWidth-16);
-  let left=8;
-  if(innerWidth>820) {
-    const anchor=$('.player .player-like')||$('.player .now-playing');
-    left=anchor?anchor.getBoundingClientRect().right+14:barBox.left;
-  } else left=Math.max(8,(innerWidth-width)/2);
-  left=Math.min(Math.max(8,left),innerWidth-width-8);
-  panel.style.setProperty('--yt-left',Math.round(left)+'px');
-  panel.style.setProperty('--yt-bottom',Math.round(innerHeight-barBox.top+10)+'px');
-}
-new MutationObserver(placeYoutube).observe(youtubeInline.panel,{attributes:true,attributeFilter:['hidden']});
-addEventListener('resize',placeYoutube);
-setInterval(placeYoutube,1500);
 const androidAudio=createAndroidAudio();
 let androidInBackground=false;
 const appleMobile=/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
@@ -181,37 +163,14 @@ const listener=createListenerSession({
 const listenerViews=createListenerViews({page,session:listener,head,icon,escape:esc,signOut:signOutMember,syncLikes:openAccount,
   rows:(list,scope)=>rows(list,scope),go:(name,id)=>go(name,id),toast:message=>toast(message)});
 audio.settings(data);
-// Эффекты звука (бас, усиление, скорость, 8D, эхо) работают только для прямого аудиопотока.
-// Если текущий трек играет во встроенном плеере SoundCloud, переключаем его на прямой поток с того же места —
-// иначе эффекты включались только со следующей песни. В плеер YouTube/Spotify звук не перехватить: честно говорим.
-let fxSwitching=false, fxEmbedHint=false;
-const fxNoDirect=new Set();
-async function effectsToCurrent(fx) {
+let fxEmbedHint=false;
+function effectsToCurrent(fx) {
   const shaped=fx.gain || fx.rotate || fx.echo || fx.bands.some(Boolean) || Math.abs(fx.speed-1)>.001;
   const mode=audio.state.mode;
   if(!shaped || audio.state.android || playback.loading || !playback.current)return;
-  const item=playback.scItem;
-  if(mode==='soundcloud' && item?.url && audio.state.isPlaying && !fxSwitching && !fxNoDirect.has(item.url)) {
-    fxSwitching=true;
-    const track=playback.current, at=audio.state.time||0;
-    try {
-      const streams=await soundCloudStream(item.url,sourceSignal(null,9000),audio.canPlayHls()).catch(()=>[]);
-      if(playback.current!==track || audio.state.mode!=='soundcloud')return;
-      if(streams.length && await audio.playMedia(streams,'sc-direct',{})) {
-        if(at>1)audio.seek(at);
-        refreshPlayer();
-        return;
-      }
-      // Прямой поток недоступен — возвращаем встроенный плеер с того же места.
-      fxNoDirect.add(item.url);
-      if(playback.current===track && !audio.state.mode)audio.embed('soundcloud',item,{startAt:at});
-      toast('Для этого трека эффекты звука недоступны');
-    } finally {fxSwitching=false;}
-    return;
-  }
-  if(['youtube','spotify'].includes(mode) && !fxEmbedHint) {
+  if(mode==='youtube' && !fxEmbedHint) {
     fxEmbedHint=true;
-    toast(mode==='youtube' ? 'В плеере YouTube работает только скорость, эквалайзер и эффекты — нет' : 'В плеере Spotify эффекты звука не работают');
+    toast('В плеере YouTube работает только скорость, эквалайзер и эффекты — нет');
   }
 }
 const soundFx=createEffects({
@@ -538,15 +497,61 @@ function renderLibraryCards() {
     blank(filter?'Ничего не найдено':'Пока пусто',filter?'Попробуй изменить запрос.':'Отметь треки, чтобы они появились в медиатеке.','folder');
 }
 let localFiles=[];
+let downloadBatch=null;
+const autoDownloads=createAutoDownloads({
+  getLikes:()=>data.likes,
+  storageKey:'seele.auto-download.'+(browserProfile||'default'),
+  ready:()=>!offlineMode && navigator.onLine!==false && !downloadBatch,
+  onSaved:()=>{if(view.name==='files')renderFiles();}
+});
+async function downloadToDevice(tracks) {
+  if(downloadBatch){go('files');return;}
+  const queue=tracks.filter(canDownload);
+  if(!queue.length)return;
+  const controller=new AbortController();
+  navigator.storage?.persist?.().catch(()=>{});
+  downloadBatch={controller,total:queue.length,current:0};
+  go('files');
+  let downloaded=0, covers=0, unavailable=tracks.length-queue.length;
+  try {
+    await autoDownloads.pause();
+    for(const track of queue) {
+      downloadBatch.current++;
+      renderDownloadProgress();
+      const result=await downloadTrack(track,controller.signal);
+      if(result==='downloaded')downloaded++;
+      if(result==='covered')covers++;
+      if(result==='unavailable')unavailable++;
+    }
+    toast(downloaded || unavailable ? 'Скачано:'+' '+downloaded+' · '+'Недоступно:'+' '+unavailable :
+      covers?'Обложки сохранены':'Треки уже на устройстве');
+  } catch {
+    toast(controller.signal.aborted?'Скачивание отменено':'Не удалось сохранить музыку на устройстве');
+  } finally {
+    downloadBatch=null;
+    if(view.name==='files')renderFiles();
+    autoDownloads.sync();
+  }
+}
+function renderDownloadProgress() {
+  const progress=$('#download-progress');
+  if(progress && downloadBatch)progress.textContent='Скачиваем трек:'+' '+downloadBatch.current+' / '+downloadBatch.total;
+}
 async function renderFiles() {
   localFiles=await listFiles();
   if(view.name!=='files')return;
   const usage=await storageUsage();
   const size=usage?'<p class="page-status">'+'Занято на устройстве:'+' '+(usage.usage/1048576).toFixed(0)+' '+'МБ'+'</p>':'';
-  const actions=btn('Добавить музыку','add-files','plus',true)+(localFiles.length?btn('Слушать','play-files','play')+btn('Перемешать','shuffle-files','shuffle'):'');
+  if(view.name!=='files')return;
+  const actions=btn('Добавить музыку','add-files','plus',true)+(localFiles.length?btn('Слушать','play-files','play')+btn('Случайные из лайков','shuffle-files','shuffle'):'')+
+    (!offlineMode?autoDownloadButton():'')+
+    (offlineMode && (window.seeleDesktop || window.SeeleNative?.retry)?btn('Подключиться к сайту','retry-online','link'):'')+
+    (downloadBatch?btn('Отменить скачивание','cancel-download','x'):'');
   page.innerHTML=head('Мои файлы','Своя музыка с этого устройства — играет без интернета. Файлы никуда не отправляются.',actions)+size+
+    (downloadBatch?'<p id="download-progress" class="page-status" role="status"></p>':'')+
     '<input id="files-input" type="file" multiple hidden accept="audio/*,.mp3,.m4a,.aac,.flac,.ogg,.oga,.opus,.wav,.webm">'+
     (localFiles.length?rows(localFiles):blank('Пока пусто','Нажми «Добавить музыку» и выбери mp3 или другие аудиофайлы с устройства.','folder'));
+  renderDownloadProgress();
   $('#files-input').addEventListener('change',async event=>{
     const picked=[...event.target.files];
     event.target.value='';
@@ -560,6 +565,10 @@ async function renderFiles() {
     }
     if(view.name==='files')renderFiles();
   });
+}
+function autoDownloadButton() {
+  const enabled=autoDownloads.enabled();
+  return btn(enabled?'Автозагрузка лайков включена':'Автозагрузка лайков выключена','toggle-auto-download','download',false,'aria-pressed="'+enabled+'"');
 }
 function renderLibrary() {
   librarySelection=[];
@@ -652,12 +661,13 @@ const peopleCache=new Map();
 async function peopleInSearch(query) {
   query=(query||'').trim();
   if(query.length<2 || readLink(query) || search.collection)return;
-  let people=peopleCache.get(query);
-  if(!people) {
-    try {people=(await listener.searchPeople(query)).people||[];} catch {people=[];}
-    peopleCache.set(query,people);
+  let pending=peopleCache.get(query);
+  if(!pending) {
+    pending=listener.searchPeople(query).then(result=>result.people||[],()=>[]);
+    peopleCache.set(query,pending);
     if(peopleCache.size>40)peopleCache.delete(peopleCache.keys().next().value);
   }
+  const people=await pending;
   if(view.name!=='search' || search.query.trim()!==query || !people.length || page.querySelector('.people-in-search'))return;
   const block=document.createElement('section');
   block.className='people-in-search';
@@ -711,7 +721,11 @@ function renderPage() {
     view.name === 'group' ? btn('Назад','back-library','folder') : '';
   const selector = Object.entries(platforms).map(([key,label]) => chip(esc(label),'library-filter',view.localSource === key,'data-value="' + key + '"')).join('');
   const short = data.playlists.map(p => '<button class="chip' + classActive(p.id === view.playlist) + '" data-view="playlist" data-id="' + esc(p.id) + '">' + esc(p.name) + '</button>').join('');
-  page.innerHTML = head(title,view.name === 'likes' ? 'Твоя музыкальная библиотека' : '',actions) +
+  const downloadable=view.name==='likes'?data.likes:view.name==='playlist'?playlist?.tracks:[];
+  const downloadAction=!offlineMode && downloadable?.some(canDownload)
+    ? btn('Скачать треки','download-collection','download') : '';
+  const autoAction=!offlineMode && view.name==='likes'?autoDownloadButton():'';
+  page.innerHTML = head(title,view.name === 'likes' ? 'Твоя музыкальная библиотека' : '',actions+downloadAction+autoAction) +
     ((view.name === 'likes' || view.name === 'playlist') && short ? '<div class="page-filters">' + short + '</div>' : '') +
     '<div class="page-filters"><input class="field" id="library-input" type="search" placeholder="Поиск в библиотеке" aria-label="Поиск в библиотеке" value="' +
     esc(view.localQuery) + '"></div><div class="page-filters">' + selector + '</div><div id="library-results"></div>';
@@ -725,12 +739,41 @@ function renderCurrentPage() {
   else if (view.name === 'search') renderPage();
 }
 function renderSettings() {
-  page.innerHTML = head('Кастомизация','Настрой фон, визуализатор, плеер и расположение элементов.',btn('Вайб-режим','vibe','maximize',true)) +
-    '<section class="setting">'+languagePicker('Язык интерфейса')+'</section>'+
+  page.innerHTML = head('Настройки','Настрой фон, визуализатор, плеер и расположение элементов.',btn('Вайб-режим','vibe','maximize',true)) +
+    '<div class="settings-stack"><section class="setting">'+languagePicker('Язык интерфейса')+'</section>'+
     '<section class="setting account-setting"><h2>Аккаунт</h2><div class="listener-nav">'+
     '<button class="outline-button" data-view="profile">'+icon('person')+'Мой профиль</button></div></section>'+
-    dnsSection()+
-    designControls(data,{esc,icon,chip,btn,themes,visualNames,premium:premiumActive});
+    discordSection()+dnsSection()+
+    designControls(data,{esc,icon,chip,btn,themes,visualNames,premium:premiumActive})+'</div>';
+  if(window.seeleDesktop?.discordSettings)bindDiscordSettings();
+}
+function discordSection() {
+  if(!window.seeleDesktop?.discordSettings)return '';
+  return '<section class="setting"><h2>'+icon('activity')+'Активность в Discord</h2>'+
+    '<p class="studio-note">Показывает в профиле Discord трек, обложку и источник.</p>'+
+    '<label><input id="discord-activity" type="checkbox" disabled> Показывать активность прослушивания</label></section>';
+}
+async function bindDiscordSettings() {
+  const toggle=$('#discord-activity');
+  const bridge=window.seeleDesktop;
+  let current;
+  try {current=await bridge.discordSettings();} catch {return;}
+  if(!toggle.isConnected || !current)return;
+  toggle.checked=current.enabled;
+  toggle.disabled=false;
+  toggle.addEventListener('change',async()=>{
+    toggle.disabled=true;
+    try {
+      // Seele 5.2.0 expects the application's public ID with a settings update.
+      const saved=await bridge.discordSettings({enabled:toggle.checked,appId:'1578118832348991519'});
+      if(!saved)throw new Error('Discord settings unavailable');
+      current=saved;
+    } catch {toast('Не удалось сохранить настройки Discord.');}
+    finally {
+      toggle.checked=current.enabled;
+      toggle.disabled=false;
+    }
+  });
 }
 // DNS для России: бесплатный Comss.one DNS помогает, если сервисы или сайт плохо открываются.
 // Windows-приложение умеет включать его само, Android открывает нужный раздел настроек,
@@ -817,8 +860,6 @@ function theme() {
   if(tint){root.style.setProperty('--player-c1',style.playerColor);root.style.setProperty('--player-c2',style.playerColor2||style.playerColor);}
   root.dataset.glass = style.glass ? 'on' : 'off'; // бесплатно: Liquid Glass
   root.style.setProperty('--glass-blur-user',style.glassBlur+'px');
-  // Преломление стекла (SVG-фильтр в backdrop-filter) умеют только Chrome/Edge; на телефонах выключено ради скорости.
-  root.dataset.refract = style.glass && !matchMedia('(max-width:640px)').matches && !!navigator.userAgentData?.brands?.some(b=>/Chrom/.test(b.brand)) ? 'on' : 'off';
   root.dataset.animate = style.animate ? 'on' : 'off';
   root.dataset.grain = style.grain ? 'on' : 'off';
   root.dataset.mobileBackdrop = style.mobileBackdrop ? 'on' : 'off';
@@ -834,7 +875,17 @@ function theme() {
   updateCoverBackdrop();
 }
 
+function crossfadeUI() {
+  const crossfade=$('#crossfade');
+  crossfade.value=data.crossfade;
+  crossfade.disabled=!audio.canCrossfade();
+  const label=data.crossfade?data.crossfade+' '+'с':'Выкл.';
+  $('#crossfade-value').textContent=crossfade.disabled?'Недоступно':label;
+  crossfade.setAttribute('aria-valuetext',label);
+  range(crossfade,data.crossfade/12*100);
+}
 function soundUI() {
+  crossfadeUI();
   const eq = $('#eq-toggle');
   if (!eq) { mixerUI(); return; }
   eq.classList.toggle('on',data.eqEnabled);
@@ -885,8 +936,14 @@ function refreshPlayer(state = audio.state) {
   try {reportDeviceState(state);} catch {}
   // Приложение Seele для Windows: что играет — в подсказке и меню значка в трее.
   if(window.seeleDesktop) {
-    const now=playback.current, key=[now?.title,now?.artist,state.isPlaying].join('|');
-    if(key!==desktopKey){desktopKey=key;try {window.seeleDesktop.setState({title:now?.title||'',artist:now?.artist||'',playing:!!state.isPlaying});} catch {}}
+    const now=playback.current;
+    const source={direct:'youtube','sc-direct':'soundcloud',local:'local'}[state.mode] || state.mode;
+    const playing=state.isPlaying && !playback.loading;
+    const key=JSON.stringify([now?.title,now?.artist,now?.cover,source,playing]);
+    if(key!==desktopKey) {
+      desktopKey=key;
+      try {window.seeleDesktop.setState({title:now?.title||'',artist:now?.artist||'',cover:now?.cover||'',source,playing});} catch {}
+    }
   }
   listener.observe(state);
   const track = playback.current;
@@ -923,7 +980,10 @@ function refreshPlayer(state = audio.state) {
   const searching=playback.loading && !state.isPlaying;
   const transitioning=!state.isPlaying && (state.buffering || (searching && playback.automatic));
   const engaged=state.isPlaying || transitioning;
-  const flags = [track?.id,state.mode,engaged,transitioning,searching,playback.loading,playback.wave,likeIndex(track),shuffling,repeating,data.volume,source];
+  const videoAvailable=Boolean(playback.videoFallback?.epoch===playback.epoch && !playback.loading);
+  $('#player-youtube').hidden=!videoAvailable;
+  $('#player-artist').hidden=videoAvailable;
+  const flags = [track?.id,videoAvailable,state.mode,engaged,transitioning,searching,playback.loading,playback.wave,likeIndex(track),shuffling,repeating,data.volume,source];
   if (String(flags) !== lastFlags) {
     lastFlags = String(flags);
     if(mediaSession)try {mediaSession.playbackState=engaged?'playing':state.mode?'paused':'none';} catch {}
@@ -978,6 +1038,7 @@ function refreshPlayer(state = audio.state) {
   if(active && track) {
     playedHistory.remember(track);
     if(state.time<2 || (state.total && state.total-state.time<35))prepareNextTrack();
+    if(data.crossfade && !state.android && state.total-state.time<20)tryCrossfade();
   }
   const playing=active && state.time>=1;
   if (playing && track) {
@@ -1407,22 +1468,70 @@ function setQueue(track,list) {
   if(at<0)playback.queue.unshift(track);
   playback.index=Math.max(0,at);
 }
-function preferredEmbed(track,kind) {
-  if(!['spotify','soundcloud'].includes(kind))return null;
-  const link=readLink(track.platform===kind?track.url:track[kind]);
-  return link?.platform===kind && link.type==='track'?{provider:kind,item:{...track,...link}}:null;
-}
 function sourceSignal(signal,timeout) {
   const deadline=AbortSignal.timeout(timeout);
   return signal?AbortSignal.any([signal,deadline]):deadline;
 }
-async function findVideoSource(track,signal) {
-  const video=isValidVideo(track.video)?track:bestMatch(track,await youtubeSearch(trackQuery(track),sourceSignal(signal,4500)));
-  if(!video || signal?.aborted)return null;
-  const streams=await directAudio(video.video,sourceSignal(signal,5500),video.instance).catch(()=>[]);
-  return {provider:'youtube',streams,item:{...track,video:video.video,url:'https://www.youtube.com/watch?v='+video.video}};
+async function beforeAbort(pending,signal) {
+  if(signal.aborted)return null;
+  let abort;
+  try {
+    const cancelled=new Promise(resolve=>{
+      abort=()=>resolve(null);
+      signal.addEventListener('abort',abort,{once:true});
+    });
+    return await Promise.race([pending,cancelled]);
+  } finally {signal.removeEventListener('abort',abort);}
 }
-async function findTrackSource(track,kind,signal,preserve=false) {
+function nativeSource(track,provider) {
+  if(provider==='youtube') {
+    const video=isValidVideo(track.video)?track.video:readLink(track.url)?.video;
+    if(video)return {source:'youtube',video,duration:track.duration};
+  }
+  if(provider==='soundcloud') {
+    const link=readLink((track.platform==='soundcloud'?track.url:track.soundcloud)||track.url);
+    if(link?.platform==='soundcloud' && link.type==='track')return {source:'soundcloud',url:link.url,duration:track.duration};
+  }
+  return null;
+}
+async function resolveNativeUrl(item,signal,limit=8000) {
+  if(!item || signal?.aborted || !window.seeleDesktop?.prepareAudio)return null;
+  const deadline=sourceSignal(signal,limit);
+  try {
+    return await beforeAbort(window.seeleDesktop.prepareAudio(item),deadline);
+  } catch {return null;}
+}
+async function playNativeSource(item,signal) {
+  const url=await resolveNativeUrl(item,signal);
+  if(!url || signal?.aborted)return false;
+  try {
+    if(!await audio.playMedia([url],item.source==='soundcloud'?'sc-direct':'direct',{signal}))return false;
+    if(signal?.aborted)return true;
+    if(item.source==='youtube')playback.current.video=item.video;
+    else playback.scItem={...playback.current,url:item.url};
+    playback.loading=false;
+    watchPlaybackStart(audio.state.mode);
+    refreshPlayer();
+    return true;
+  } catch {return false;}
+}
+function knownVideo(track) {
+  const video=nativeSource(track,'youtube')?.video;
+  return video?{...track,video,url:'https://www.youtube.com/watch?v='+video}:null;
+}
+async function findVideoItem(track,signal) {
+  const known=knownVideo(track);
+  if(known)return known;
+  const match=bestMatch(track,await youtubeSearch(trackQuery(track),sourceSignal(signal,4500)));
+  return !signal?.aborted && match?{...knownVideo({...track,video:match.video}),instance:match.instance}:null;
+}
+async function findVideoSource(track,signal) {
+  const item=await findVideoItem(track,signal);
+  if(!item || signal?.aborted)return null;
+  const streams=await directAudio(item.video,sourceSignal(signal,5500),item.instance).catch(()=>[]);
+  return {provider:'youtube',streams,item};
+}
+async function findTrackSource(track,kind,signal) {
   const soundcloud=findSoundCloud(track,sourceSignal(signal,3200));
   const youtube=findVideoSource(track,signal).catch(()=>null);
   const background={soundcloud,youtube};
@@ -1430,11 +1539,6 @@ async function findTrackSource(track,kind,signal,preserve=false) {
   if(kind==='youtube')plan=await youtube;
   if(kind==='soundcloud') {
     const item=await soundcloud;
-    if(item)plan={provider:kind,item};
-  }
-  if(kind==='spotify' && (!preserve || track.platform!==kind)) {
-    const matches=await providerSearch(kind,trackQuery(track),sourceSignal(signal,2800)).catch(()=>[]);
-    const item=bestMatch(track,matches);
     if(item)plan={provider:kind,item};
   }
   if(!plan && !signal.aborted) {
@@ -1480,27 +1584,56 @@ function prepareUpcomingWave() {
     return list;
   });
 }
+function mobileSoundCloudOrder(streams) {
+  if(!mobileWeb || streams.length<2 || streams.snipped)return streams;
+  return [...streams].sort((a,b)=>Number(a.hls)-Number(b.hls));
+}
 function prepareTrack(track) {
-  if(track?.platform==='file')return; // свой файл играет сразу с устройства
+  if(track?.platform==='file' && !(data.crossfade && audio.canCrossfade()))return;
   const provider=providerFor(track);
+  const native=nativeSource(track,provider);
   const key=preparedKey(track,provider);
-  if(playback.prepared?.key===key && Date.now()-playback.prepared.at<90000)return;
+  if(playback.prepared?.key===key && Date.now()-playback.prepared.at<90000) {
+    if(playback.prepared.media && !audio.state.android)audio.prepareMedia(playback.prepared.media.source,playback.prepared.controller.signal);
+    return;
+  }
   clearPreparedTrack();
   const controller=new AbortController();
   const prepared={key,at:Date.now(),controller,source:null,background:null};
   playback.prepared=prepared;
   const {signal}=controller;
-  prepared.pending=Promise.resolve(preferredEmbed(track,provider)||findTrackSource(track,provider,signal)).then(async result=>{
+  if(native)window.seeleDesktop?.warmAudio?.(native);
+  if(provider==='youtube') {
+    audio.warmProvider('youtube');
+    prepared.video=knownVideo(track);
+  }
+  if(track.platform==='file') {
+    prepared.pending=fileAudioUrl(track.id).then(source=>{
+      if(!source || signal.aborted)return null;
+      prepared.media={source,kind:'local'};
+      audio.prepareMedia(source,signal);
+      return null;
+    }).catch(()=>null);
+    return;
+  }
+  prepared.pending=findTrackSource(track,provider,signal).then(async result=>{
     if(result?.provider==='soundcloud' && !signal.aborted) {
       const scStreams=await soundCloudStream(result.item.url,sourceSignal(signal,9000),audio.canPlayHls()).catch(()=>[]);
-      if(scStreams.length || scStreams.snipped)result={...result,scStreams};
+      if(scStreams.length || scStreams.snipped)result={...result,scStreams:mobileSoundCloudOrder(scStreams)};
     }
     prepared.source=result;
-    if(!signal.aborted)audio.warmProvider(result?.provider);
+    if(result?.provider==='youtube' && !signal.aborted) {
+      prepared.video=result.item;
+      audio.warmProvider('youtube');
+    }
     if(audio.state.android && !signal.aborted) {
       prepareAndroidQueue(track,result,signal);
     } else {
-      audio.prepareMedia(result?.streams?.[0] ?? result?.scStreams?.[0],signal);
+      const source=result?.streams?.[0] ?? result?.scStreams?.[0];
+      if(source) {
+        prepared.media={source,kind:result.provider==='soundcloud'?'sc-direct':'direct'};
+        audio.prepareMedia(source,signal);
+      }
     }
     return result;
   }).catch(()=>null);
@@ -1510,7 +1643,7 @@ function prepareTrack(track) {
     if(plan?.background)return plan.background;
     const item=plan?.provider==='youtube'?plan.item:track;
     return {
-      soundcloud:plan?.provider==='youtube'||plan?.provider==='spotify'?findSoundCloud(item,sourceSignal(signal,3200)):null
+      soundcloud:plan?.provider==='youtube'?findSoundCloud(item,sourceSignal(signal,3200)):null
     };
   });
 }
@@ -1520,7 +1653,8 @@ function androidMetadata(track) {
     liked:likeIndex(track)>=0,wave:playback.wave};
 }
 function androidQueueItem(track,plan) {
-  if(plan?.scStreams?.length)return {...androidMetadata({...track,soundcloud:plan.item.url}),kind:'sc-direct',urls:plan.scStreams.map(stream=>stream.url)};
+  const progressive=plan?.scStreams?.filter(stream=>!stream.hls);
+  if(progressive?.length)return {...androidMetadata({...track,soundcloud:plan.item.url}),kind:'sc-direct',urls:progressive.map(stream=>stream.url)};
   if(plan?.streams?.length)return {...androidMetadata({...track,video:plan.item.video}),kind:'direct',urls:plan.streams};
   return null;
 }
@@ -1535,7 +1669,7 @@ async function prepareAndroidQueue(track,plan,signal) {
     if(playback.wave && isRejected(item))return null;
     if(item.platform==='file')return null;
     const source=providerFor(item);
-    const resolved=preferredEmbed(item,source)||await findTrackSource(item,source,signal);
+    const resolved=await findTrackSource(item,source,signal);
     return androidQueueItem(item,resolved);
   }));
   if(signal.aborted)return;
@@ -1547,6 +1681,9 @@ async function prepareAndroidQueue(track,plan,signal) {
   if(queued.length>1)audio.queueAndroid(parent,queued);
 }
 function adoptAndroidTrack({urls,kind,liked,wave,playRequest,...track}) {
+  adoptPlayingTrack(track,kind);
+}
+function adoptPlayingTrack(track,kind,keepQueue=false) {
   clearPreparedTrack();
   clearWarmWave();
   clearTimeout(playbackStartTimer);
@@ -1557,18 +1694,59 @@ function adoptAndroidTrack({urls,kind,liked,wave,playRequest,...track}) {
   playback.background=null;
   playback.scItem=kind==='sc-direct' && track.soundcloud?{...track,url:track.soundcloud}:null;
   playback.scRecovered=false;
+  playback.ytFailed=new Set();
+  playback.youtubeHandoff=null;
   playback.tried.clear();
   playback.loading=false;
   playback.automatic=true;
   const index=playback.queue.findIndex(item=>sameTrack(item,track));
   if(index>=0)playback.index=index;
-  else setQueue(track,[track]);
+  else if(!keepQueue)setQueue(track,[track]);
   if(playback.wave)waveSeen.add(trackKey(track));
 }
-async function startTrack(track, {personal = false, source = '', preserve = false, automatic = false} = {}) {
+let desktopFadeEpoch;
+function tryCrossfade() {
+  const prepared=playback.prepared;
+  if(!prepared || prepared.controller.signal.aborted || data.repeat && !playback.likedShuffle)return;
+  const next=followingTrack();
+  if(!next || sameTrack(next.track,playback.current) || prepared.key!==preparedKey(next.track,providerFor(next.track)))return;
+  if(prepared.media?.kind!=='local' && !listener.canContinuePlayback())return;
+  const epoch=playback.epoch;
+  const {video,media}=prepared;
+  const {signal}=prepared.controller;
+  if(video && !media && audio.canStageCrossfade() && window.seeleDesktop?.prepareAudio && desktopFadeEpoch!==epoch) {
+    // The desktop bridge retains two streams. Prepare only one candidate per outgoing track.
+    desktopFadeEpoch=epoch;
+    prepared.native=resolveNativeUrl(nativeSource(video,'youtube'),signal).then(source=>{
+      if(!source || signal.aborted)return null;
+      if(playback.prepared!==prepared)return source;
+      prepared.media={source,kind:'direct'};
+      audio.prepareMedia(source,signal);
+      return source;
+    });
+  }
+  const claim=kind=>{
+    if(epoch!==playback.epoch || playback.prepared!==prepared || playback.loading)return false;
+    const following=followingTrack();
+    if(!following || !sameTrack(next.track,following.track))return false;
+    if(following.history)playedHistory.step(1);
+    const track={...following.track};
+    if(video)track.video=video.video;
+    if(prepared.source?.provider==='soundcloud')track.soundcloud=prepared.source.item.url;
+    playback.prepared=null;
+    adoptPlayingTrack(track,kind,true);
+    playback.background=prepared.background||null;
+    playback.startedAt=Date.now();
+    playback.randomNext=null;
+    if(following.index!==undefined)playback.index=following.index;
+    soundFx.trackChanged();
+    return true;
+  };
+  if(media)audio.crossfade(media.source,media.kind,()=>claim(media.kind));
+}
+async function startTrack(track, {personal = false, source = '', automatic = false} = {}) {
   track=supportedTrack(track);
-  if(!track || (!(automatic&&listener.canContinuePlayback()) && !listener.authorized() && !await verifyPlaybackAccess()))return;
-  const continuedVideo=audio.state.mode==='youtube';
+  if(!track || (!(automatic&&listener.canContinuePlayback()) && !listener.authorized() && !await verifyPlaybackAccess(track)))return;
   audio.unlock();
   clearTimeout(playbackStartTimer);
   clearWarmWave();
@@ -1594,8 +1772,6 @@ async function startTrack(track, {personal = false, source = '', preserve = fals
   playback.background=null;
   playback.scItem=null;
   playback.scRecovered=false;
-  playback.scSnipped=false;
-  playback.scWidgetPending=false;
   playback.ytFailed=new Set();
   playback.youtubeHandoff=null;
   playback.randomNext=null;
@@ -1626,14 +1802,60 @@ async function startTrack(track, {personal = false, source = '', preserve = fals
   audio.hold(automatic,true);
   renderCurrentPage();
   if(prepared)playback.background=prepared.background;
+  const native=nativeSource(track,kind);
+  if(kind==='youtube' && !document.hidden) {
+    audio.warmProvider('youtube');
+    const item=prepared?.video || await findVideoItem(track,signal);
+    if(signal.aborted)return;
+    if(item) {
+      playback.current.video=item.video;
+      const alternate=matchingSoundCloud(item,sourceSignal(signal,3200),
+        Promise.resolve(prepared?.background).then(pool=>pool?.soundcloud));
+      const directLimit=window.seeleDesktop?.prepareAudio?4500:2200;
+      const directSignal=sourceSignal(signal,directLimit);
+      const nativeUrl=prepared?.native ? beforeAbort(prepared.native,directSignal) :
+        resolveNativeUrl(nativeSource(item,'youtube'),directSignal,directLimit);
+      const urls=prepared?.media?[prepared.media.source]:
+        prepared?.source?.streams?.length?prepared.source.streams:
+        await Promise.any([
+          nativeUrl,
+          prepared?.pending ? beforeAbort(prepared.pending,directSignal).then(plan=>plan?.streams) :
+            directAudio(item.video,directSignal,item.instance).catch(()=>[])
+        ].map(async result=>{
+          const sources=await result;
+          if(!sources?.length)throw new Error('YouTube audio unavailable');
+          return Array.isArray(sources)?sources:[sources];
+        })).catch(()=>[]);
+      if(signal.aborted)return;
+      const playDirect=urls=>audio.playMedia(urls,'direct',{signal,track:androidMetadata(playback.current),startLimit:2200});
+      let playing=urls.length && await playDirect(urls);
+      if(!playing && !signal.aborted) {
+        const backup=await nativeUrl;
+        if(backup && !urls.includes(backup))playing=await playDirect([backup]);
+      }
+      if(playing) {
+        if(signal.aborted)return;
+        playback.loading=false;
+        watchPlaybackStart('direct');
+        refreshPlayer();
+      } else if(!signal.aborted) {
+        const match=await alternate;
+        if(!signal.aborted && !(match && await playSoundCloud(match,signal)) && !signal.aborted)offerYoutube(item);
+      }
+      return;
+    }
+  }
+  if((native || kind!=='youtube') && (await playNativeSource(native,signal) || signal.aborted))return;
   let plan=prepared?.source || await prepared?.pending;
-  if(!plan && !signal.aborted)plan=preferredEmbed(track,kind)||await findTrackSource(track,kind,signal,preserve);
+  if(!plan && !signal.aborted)plan=await findTrackSource(track,kind,signal);
   if(signal.aborted)return;
   if(!playback.background && plan?.background)playback.background=plan.background;
   const specificTrack=personal;
   if(plan) {
+    const alternateNative=nativeSource(plan.item,plan.provider);
+    if(alternateNative && (alternateNative.video!==native?.video || alternateNative.url!==native?.url) &&
+      (await playNativeSource(alternateNative,signal) || signal.aborted))return;
     if(plan.provider==='youtube')playback.current.video=plan.item.video;
-    if(plan.provider==='spotify')playback.current.spotify=plan.item.url;
     if(plan.streams?.length && await audio.playMedia(plan.streams,'direct',{
       backupOnBlock:automatic&&document.hidden,signal,track:androidMetadata(playback.current)
     })) {
@@ -1645,8 +1867,8 @@ async function startTrack(track, {personal = false, source = '', preserve = fals
     }
     if (signal.aborted) return;
     if(plan.provider==='youtube') {
-      if(kind==='youtube' && (!document.hidden || androidAudio.keepsVideo()) && (!automatic || continuedVideo)) {
-        playYoutubeInline(plan.item,!automatic);
+      if(kind==='youtube' && !document.hidden) {
+        offerYoutube(plan.item);
         return;
       }
       if(await trySoundCloud(track,signal))return;
@@ -1654,11 +1876,12 @@ async function startTrack(track, {personal = false, source = '', preserve = fals
       return;
     }
     if(plan.provider==='soundcloud') {
-      if(await playSoundCloud(plan.item,signal,{streams:plan.scStreams,widget:false}) || signal.aborted)return;
-      // Прямого полного звука на SoundCloud нет (отрывок Go+, закрыт для региона или защищённый формат лейбла).
-      // Окно SoundCloud в таких случаях часто играет 30 секунд, поэтому сначала берём полный трек с YouTube.
+      if(await playSoundCloud(plan.item,signal,{streams:plan.scStreams}) || signal.aborted)return;
+      // Если SoundCloud не даёт полную запись, пробуем YouTube.
       const video=await Promise.resolve(plan.background?.youtube).catch(()=>null);
       if(signal.aborted)return;
+      const nativeVideo=nativeSource(video?.item||track,'youtube');
+      if(nativeVideo?.video!==native?.video && (await playNativeSource(nativeVideo,signal) || signal.aborted))return;
       if(video?.streams?.length && sameTrack(track,playback.current) &&
         await audio.playMedia(video.streams,'direct',{signal,track:androidMetadata(playback.current)})) {
         if(signal.aborted)return;
@@ -1670,37 +1893,17 @@ async function startTrack(track, {personal = false, source = '', preserve = fals
       }
       if(signal.aborted || !sameTrack(track,playback.current))return;
       if(await tryYoutubeFallback(playback.current,signal) || signal.aborted)return;
-      // Совсем крайний случай: окно SoundCloud (кроме треков, где точно известен только отрывок).
-      if(!playback.scSnipped && embedsWork()) {
-        playback.loading=false;
-        audio.embed('soundcloud',plan.item);
-        watchPlaybackStart('soundcloud');
-        refreshPlayer();
-        return;
-      }
-      unavailableTrack(specificTrack);
-      return;
     }
-    playback.tried.add(plan.provider);
-    playback.loading=false;
-    audio.embed(plan.provider,plan.item);
-    watchPlaybackStart(plan.provider);
-    refreshPlayer();
-    return;
   }
   unavailableTrack(specificTrack);
 }
-// widget:false — если прямого звука нет, не открывать окно SoundCloud, а вернуть false (вызвавший попробует YouTube).
-async function playSoundCloud(item,signal,{startAt=0,streams=null,widget=true}={}) {
+async function playSoundCloud(item,signal,{startAt=0,streams=null}={}) {
   playback.tried.add('soundcloud');
   playback.scItem=item;
   if(!streams?.length && !streams?.snipped)streams=await soundCloudStream(item.url,sourceSignal(signal,9000),audio.canPlayHls()).catch(()=>[]);
   if(signal?.aborted)return true;
-  playback.scSnipped=!!streams.snipped;
-  // Платный трек SoundCloud (Go+) или закрытый для региона: бесплатно доступен только 30-секундный отрывок.
-  // Окно SoundCloud его и сыграло бы — вместо этого сообщаем «не получилось», и плеер ищет полный трек на YouTube.
   if(streams.snipped)return false;
-  if(streams.length && await audio.playMedia(streams,'sc-direct',{signal,track:androidMetadata({...playback.current,soundcloud:item.url})})) {
+  if(streams.length && await audio.playMedia(mobileSoundCloudOrder(streams),'sc-direct',{signal,track:androidMetadata({...playback.current,soundcloud:item.url})})) {
     if(signal?.aborted)return true;
     if(startAt>0)audio.seek(startAt);
     playback.loading=false;
@@ -1708,32 +1911,37 @@ async function playSoundCloud(item,signal,{startAt=0,streams=null,widget=true}={
     refreshPlayer();
     return true;
   }
-  if(signal?.aborted)return true;
-  if(!widget || !embedsWork()){playback.scWidgetPending=true;return false;}
+  return !!signal?.aborted;
+}
+function offerYoutube(track) {
+  if(playback.automatic) {
+    unavailableTrack();
+    return;
+  }
   playback.loading=false;
-  audio.embed('soundcloud',item,{startAt});
-  watchPlaybackStart('soundcloud');
+  playback.videoFallback={track,epoch:playback.epoch};
+  audio.reset();
   refreshPlayer();
-  return true;
 }
 function playYoutubeInline(track,reveal) {
-  playback.tried.add('youtube');
+  playback.videoFallback=null;
   playback.loading=false;
+  playback.tried.add('youtube');
   audio.embed('youtube',track);
-  const lookup=alternateAudioTrack(track);
   const signal=playback.controller?.signal;
-  const alternate=Promise.resolve(playback.background).then(pool=>
-    pool?.soundcloud ?? findSoundCloud(track,sourceSignal(signal,3200))).then(item=>{
-    if(!item)return null;
-    if(!sameTrack(lookup,item) ||
-      (lookup.duration && item.duration && Math.abs(lookup.duration-item.duration)>12))return null;
-    audio.warmProvider('soundcloud');
-    return item;
-  }).catch(()=>null);
+  const alternate=matchingSoundCloud(track,sourceSignal(signal,3200),
+    Promise.resolve(playback.background).then(pool=>pool?.soundcloud));
   playback.youtubeHandoff={alternate,signal,epoch:playback.epoch,pending:false};
   if(reveal)youtubeInline.panel.scrollIntoView({block:'start'});
   watchPlaybackStart('youtube');
   refreshPlayer();
+}
+async function matchingSoundCloud(track,signal,warm) {
+  const item=await beforeAbort(warm,signal).catch(()=>null) || await findSoundCloud(track,signal).catch(()=>null);
+  const lookup=alternateAudioTrack(track);
+  if(!item || signal.aborted || !sameTrack(lookup,item) ||
+    (lookup.duration && item.duration && Math.abs(lookup.duration-item.duration)>12))return null;
+  return item;
 }
 async function handoffYoutubeInBackground() {
   const handoff=playback.youtubeHandoff;
@@ -1758,7 +1966,9 @@ async function handoffYoutubeInBackground() {
   }
   handoff.transferred=true;
   audio.pause();
-  await playSoundCloud(alternate,handoff.signal,{startAt:time,streams});
+  if(!await playSoundCloud(alternate,handoff.signal,{startAt:time,streams}) && playback.youtubeHandoff===handoff) {
+    unavailableTrack();
+  }
 }
 function alternateAudioTrack(track) {
   if(!isValidVideo(track.video))return track;
@@ -1809,15 +2019,17 @@ function unavailableTrack(force=false) {
     const spotify=readLink(track?.spotify)?.platform==='spotify'?track.spotify:'';
     const youtube=isValidVideo(track?.video)?'https://www.youtube.com/watch?v='+track.video:'';
     const link=spotify?{url:spotify,label:'Открыть в Spotify'}:youtube?{url:youtube,label:'Открыть на YouTube'}:null;
-    toast(link?'Аудио недоступно в плеере.':force?'По этому запросу звук сейчас недоступен.':'Источник недоступен. Попробуй другой трек.',link);
+    toast(force && !link?'По этому запросу звук сейчас недоступен.':'Полная запись недоступна в плеере.',link);
   }
 }
 async function findSoundCloud(track,signal) {
   const lookup=alternateAudioTrack(track);
-  if(!lookup.artist||signal?.aborted)return null;
-  const exact = track.soundcloud && readLink(track.soundcloud);
-  const candidates = exact ? [] : await providerSearch('soundcloud',trackQuery(lookup),signal).catch(() => []);
-  return signal?.aborted?null:exact?{...track,...exact}:bestMatch(lookup,candidates);
+  if(signal?.aborted)return null;
+  const exact=readLink(track.soundcloud || (track.platform==='soundcloud'?track.url:''));
+  if(exact?.platform==='soundcloud' && exact.type==='track')return {...track,...exact};
+  if(!lookup.artist)return null;
+  const candidates=await providerSearch('soundcloud',trackQuery(lookup),signal).catch(()=>[]);
+  return signal?.aborted?null:bestMatch(lookup,candidates);
 }
 async function trySoundCloud(track,signal) {
   if(playback.tried.has('soundcloud'))return false;
@@ -1835,7 +2047,7 @@ async function tryYoutubeFallback(track,signal) {
   const item=isValidVideo(track.video)?track:(await (warm?.youtube??findVideoSource(track,signal)))?.item;
   if(!item || signal?.aborted || !sameTrack(track,playback.current))return false;
   playback.current.video=item.video;
-  playYoutubeInline(item,true);
+  offerYoutube(item);
   return true;
 }
 function watchPlaybackStart(kind) {
@@ -1857,7 +2069,7 @@ function watchPlaybackStart(kind) {
 }
 async function onPlaybackError(kind,position=audio.state.time) {
   const epoch=playback.epoch;
-  if(!listener.canContinuePlayback() && !listener.authorized() && !await verifyPlaybackAccess())return;
+  if(!listener.canContinuePlayback() && !listener.authorized() && !await verifyPlaybackAccess(playback.current))return;
   const track = playback.current;
   const signal = playback.controller?.signal;
   if (epoch!==playback.epoch || !track || signal?.aborted || playback.loading || !audio.awaitingPlayback()) return;
@@ -1868,27 +2080,17 @@ async function onPlaybackError(kind,position=audio.state.time) {
   if(kind==='sc-direct' && playback.scItem && !signal?.aborted) {
     if(position>2 && !playback.scRecovered) {
       playback.scRecovered=true;
-      await playSoundCloud(playback.scItem,signal,{startAt:position});
-      return;
+      if(await playSoundCloud(playback.scItem,signal,{startAt:position}))return;
     }
-    if(!embedsWork()) {
-      // В фоне окно SoundCloud не заиграет — сразу к следующему треку.
-      playback.loading=false;
-      unavailableTrack();
-      return;
-    }
-    playback.loading=false;
-    audio.embed('soundcloud',playback.scItem,{startAt:position});
-    watchPlaybackStart('soundcloud');
-    refreshPlayer();
-    return;
-  }
-  if(kind==='soundcloud' && playback.youtubeHandoff?.transferred) {
-    unavailableTrack();
+    await playFallback(track,signal);
     return;
   }
   if(kind==='direct' && !document.hidden && isValidVideo(track.video) && providerFor(track)==='youtube' && !playback.tried.has('youtube')) {
-    playYoutubeInline(track,!playback.automatic);
+    const alternate=await matchingSoundCloud(track,sourceSignal(signal,3200),
+      Promise.resolve(playback.background).then(pool=>pool?.soundcloud));
+    if(signal?.aborted || epoch!==playback.epoch)return;
+    if(alternate && await playSoundCloud(alternate,signal,{startAt:position}))return;
+    if(!signal?.aborted)offerYoutube(track);
     return;
   }
   // Официальные клипы лейблов часто запрещают встраивание на другие сайты. Пробуем другое видео
@@ -1905,21 +2107,12 @@ async function onPlaybackError(kind,position=audio.state.time) {
       return;
     }
   }
-  // На SoundCloud прямого звука не было, а окно мы откладывали ради YouTube — теперь это последний вариант.
-  if(['direct','youtube'].includes(kind) && embedsWork() && playback.scWidgetPending && playback.scItem && !signal?.aborted) {
-    playback.scWidgetPending=false;
-    playback.loading=false;
-    audio.embed('soundcloud',playback.scItem);
-    watchPlaybackStart('soundcloud');
-    refreshPlayer();
-    return;
-  }
-  if (['direct','youtube','spotify'].includes(kind) && await trySoundCloud(track,signal)) return;
+  if (['direct','youtube'].includes(kind) && await trySoundCloud(track,signal)) return;
   playFallback(track,signal);
 }
 async function onEnd() {
   const epoch=playback.epoch;
-  if(!listener.canContinuePlayback() && !listener.authorized() && !await verifyPlaybackAccess())return;
+  if(!listener.canContinuePlayback() && !listener.authorized() && !await verifyPlaybackAccess(playback.current))return;
   if(epoch!==playback.epoch)return;
   if (data.repeat && !playback.likedShuffle && audio.state.total > 0) {audio.seek(0);audio.resume();return;}
   if(tooManySkips()){stopSkipping();return;}
@@ -2135,7 +2328,7 @@ async function showSearchEntity(entity,back=false) {
   search.status=search.tracks.length ? '' : 'Источник не вернул доступные треки.';
   updateSearch();
 }
-async function runSearch(query) {
+async function runSearch(query, fallback=false) {
   resetSearch(query);
   const q=search.query;
   const controller=new AbortController();
@@ -2156,21 +2349,23 @@ async function runSearch(query) {
     updateSearch();
     if(search.linkOpen!==q) {
       search.linkOpen=q;
-      cancelWave();setQueue(track,[track]);startTrack(track,{preserve:true});
+      cancelWave();setQueue(track,[track]);startTrack(track);
     }
     return;
   }
   search.linkOpen='';
-  const source=data.source,type=search.type;
+  const source=fallback?'all':data.source,type=search.type;
   if(source==='spotify') {
     try {
       const results=await searchCatalog('spotify',type,q,signal);
       if(signal.aborted)return;
+      if((type==='tracks' || type==='all') && !Object.values(results).some(list=>list.length))return runSearch(q,true);
       search.results=results;
       search.tracks=results.tracks;
       search.status='';
     } catch {
       if(signal.aborted)return;
+      if(type==='tracks' || type==='all')return runSearch(q,true);
       searchFailed=true;
       search.status='Поиск Spotify временно недоступен.';
     }
@@ -2178,7 +2373,7 @@ async function runSearch(query) {
     updateSearch();
     return;
   }
-  const plan=searchPlan(source,type);
+  const plan=searchPlan(source,type).filter(platform=>!fallback || platform!=='spotify');
   const parts=new Map();
   function mergeParts() {
     search.results=combineSearch([...parts.values()],q);
@@ -2448,6 +2643,7 @@ function trackMenu(track,playlist) {
       (track.artist?sheetRow('person','Перейти к артисту',track.artist,'sheet-artist','data-id="'+id+'"'):'')+
       sheetRow('lyrics','Текст песни','','lyrics','data-id="'+id+'"')+
       sheetRow('list-music','Добавить в очередь','Сыграет следующим','queue-add','data-id="'+id+'"')+
+      (!offlineMode && canDownload(track)?sheetRow('download','Скачать трек','Сохранить в «Мои файлы»','download-track','data-id="'+id+'"'):'')+
       sheetRow('sliders','Эффекты звука','Slowed, speed up, басы, эхо','sheet-sound','',true)+
       sheetRow('timer','Таймер сна',sleepLabel(),'sheet-sleep','',true)+
       sheetRow('activity','Устройства','Выбрать, где играет музыка','sheet-devices','',true)+
@@ -2802,7 +2998,7 @@ async function togglePlay() {
     refreshPlayer();
     return;
   }
-  if (!audio.state.isPlaying && !listener.authorized() && !await verifyPlaybackAccess())return;
+  if (!audio.state.isPlaying && !listener.authorized() && !await verifyPlaybackAccess(playback.current))return;
   if (audio.state.mode) {
     if(audio.state.mode==='youtube' && !audio.state.isPlaying)youtubeInline.panel.scrollIntoView({block:'start'});
     audio.toggle();
@@ -2813,8 +3009,8 @@ async function togglePlay() {
 }
 // Приложение открыло плеер без интернета: сервера нет, играют только свои файлы — вход не проверяем.
 const offlineMode=!!document.querySelector('meta[name="seele-offline"]');
-async function verifyPlaybackAccess() {
-  if(offlineMode)return true;
+async function verifyPlaybackAccess(track) {
+  if(offlineMode || track?.platform==='file')return true;
   if(await listener.ensure())return true;
   if(!document.body.inert)toast('Не удалось проверить вход. Попробуй ещё раз.');
   return false;
@@ -2949,7 +3145,11 @@ document.addEventListener('click',async event => {
   const control = event.target.closest('button[data-action],button[data-view]');
   if (!control) return;
   const {action,view:target,value,group,id,playlist,scope} = control.dataset;
-  if (target) {go(target,id || '',target === 'search');return;}
+  if (target) {
+    const destination=control.classList.contains('studio-nav') && view.name==='settings' ? 'wave' : target;
+    go(destination,id || '',destination==='search');
+    return;
+  }
   const track = id ? getTrack(id) : playback.current;
   // Styles, colours, background and visualizer settings are Premium.
   if (!premiumActive && view.name==='settings' && (premiumActions.has(action) ||
@@ -2976,6 +3176,18 @@ document.addEventListener('click',async event => {
       startTrack(track);
       break;
     case 'track-menu': trackMenu(track,playlist);break;
+    case 'download-track':
+      if(track && !offlineMode){if(dialog.open)dialog.close();downloadToDevice([track]);}
+      break;
+    case 'download-collection':
+      if(!offlineMode)downloadToDevice(view.name==='likes'?data.likes:data.playlists.find(item=>item.id===view.playlist)?.tracks||[]);
+      break;
+    case 'cancel-download':downloadBatch?.controller.abort();break;
+    case 'retry-online':
+      if(window.seeleDesktop)window.seeleDesktop.screen('retry');
+      else window.SeeleNative?.retry?.();
+      break;
+    case 'toggle-auto-download':autoDownloads.toggle();renderCurrentPage();break;
     case 'lyrics': if(!id && playback.current)openNow();else openLyrics(track,!id);break;
     case 'wave-toggle':startWave();break;
     case 'tune-wave':tuneWave();break;
@@ -2993,6 +3205,12 @@ document.addEventListener('click',async event => {
       break;
     }
     case 'play-toggle':togglePlay();break;
+    case 'open-youtube-video': {
+      const fallback=playback.videoFallback;
+      if(fallback?.epoch===playback.epoch && (listener.authorized() || await verifyPlaybackAccess(fallback.track)) &&
+        fallback===playback.videoFallback && fallback.epoch===playback.epoch)playYoutubeInline(fallback.track,true);
+      break;
+    }
     case 'close-youtube':stopPlayback();break;
     case 'like':liked(track);break;
     case 'dislike':dislike();break;
@@ -3017,7 +3235,10 @@ document.addEventListener('click',async event => {
       if(!track)break;
       if(!confirm('Удалить файл с этого устройства?'))break;
       if(dialog.open)dialog.close();
-      removeFile(track.id).then(()=>{toast('Файл удалён с устройства');if(view.name==='files')renderFiles();});
+      removeFile(track.id).then(()=>{
+        if(track.id.startsWith('file:download:'))autoDownloads.skip(track.id.slice('file:download:'.length));
+        toast('Файл удалён с устройства');if(view.name==='files')renderFiles();
+      }).catch(()=>toast('Не удалось удалить файл'));
       break;
     }
     case 'reorder-likes': {
@@ -3317,6 +3538,12 @@ document.addEventListener('input',event => {
       refreshPlayer();
     } else audio.seek(value/1000*audio.state.total);
   } else if (el.id === 'volume') setVolume(value);
+  else if (el.id === 'crossfade') {
+    data.crossfade=value;
+    audio.settings(data);
+    crossfadeUI();
+    save(data);
+  }
   else if (el.id === 'taste-affinity') {
     range(el);
     el.previousElementSibling.textContent=value+'%';
@@ -3388,6 +3615,7 @@ const likesSync=createLikesSync({
     });
     data.likes=tracks;
     save(data);
+    autoDownloads.sync();
     if(!same)refreshWaveQueue();
     refreshNav();renderTaste();renderCurrentPage();refreshPlayer();
   },
@@ -3401,6 +3629,7 @@ const likesSync=createLikesSync({
 function saveLikes() {
   likesSync.observe();
   save(data);
+  autoDownloads.sync();
 }
 function renderAccountStatus() {
   const message=$('#account-sync-status');
@@ -3450,9 +3679,17 @@ theme();soundUI();refreshControls();refreshNav();recents();refreshPlayer();
 // Premium: own visualizer colour, otherwise the accent.
 const visualRGB=()=>premiumActive && data.style.visualColor ? data.style.visualColor.slice(1).match(/../g).map(hex=>parseInt(hex,16)).join(',') : accentRGB();
 startVisualizer({canvas:$("#visualizer"),audio,data,visible:()=>view.name==="wave",color:visualRGB});
-likesSync.start();
-listener.start();
-devices.start();
+if(!offlineMode) {
+  likesSync.start();
+  autoDownloads.sync();
+  window.addEventListener('online',()=>autoDownloads.sync());
+  window.addEventListener('offline',()=>{
+    autoDownloads.pause();
+    if((window.seeleDesktop || window.SeeleNative) && view.name!=='files')go('files');
+  });
+  listener.start();
+  devices.start();
+}
 androidAudio.onControl(onAndroidControl);
 androidAudio.onReady(()=>{androidMirrorKey='';refreshPlayer();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)handoffYoutubeInBackground();});

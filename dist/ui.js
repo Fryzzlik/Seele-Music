@@ -154,6 +154,7 @@ export function checkedData(raw = {}) {
     designVersion:3,
     visual:Object.hasOwn(visualNames,safe.visual) && (safe.style || safe.visual !== 'sphere') ? safe.visual : 'dots',
     radius:within(safe.radius,0,28,15),volume:within(safe.volume,0,100,72),
+    crossfade:Math.round(within(safe.crossfade,0,12,0)),
     source:['all','youtube','soundcloud','spotify'].includes(safe.source) ? safe.source : 'all',
     eqEnabled:bool(safe.eqEnabled,true),
     bands:frequencyLabels.map((_,i) => within(safe.bands?.[i],-12,12,0)),

@@ -19,3 +19,17 @@
 /dist/app-pages/
 /desktop/node_modules/
 /desktop/release/
+/desktop/playback-bin/
+
+# Local configuration, credentials and data exports
+.dev.vars.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.idsig
+*.sqlite
+*.sqlite3
+/desktop/*.exe
+/wrangler.local.toml
+/status-site/wrangler.local.toml

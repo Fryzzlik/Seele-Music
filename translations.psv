@@ -14,7 +14,7 @@ Seele|Seele|Seele
 ПЛЕЙЛИСТЫ|PLAYLISTS|PLAYLISTS
 Создать плейлист|Create playlist|Playlist erstellen
 Вайб-режим|Vibe mode|Vibe-Modus
-Кастомизация|Appearance|Darstellung
+Настройки|Settings|Einstellungen
 Поиск музыки или ссылка|Search music or enter a link|Musik suchen oder Link eingeben
 Трек, исполнитель, плейлист…|Track, artist or playlist…|Titel, Künstler oder Playlist …
 Источник|Source|Quelle
@@ -23,7 +23,11 @@ Seele|Seele|Seele
 Горячие клавиши|Keyboard shortcuts|Tastenkürzel
 Профиль|Profile|Profil
 Видео YouTube|YouTube video|YouTube-Video
+Активность в Discord|Discord activity|Discord-Aktivität
+Показывать активность прослушивания|Show listening activity|Höraktivität anzeigen
+Не удалось сохранить настройки Discord.|Could not save Discord settings.|Discord-Einstellungen konnten nicht gespeichert werden.
 Открыть на YouTube|Open on YouTube|Auf YouTube öffnen
+Смотреть видео YouTube|Watch YouTube video|YouTube-Video ansehen
 Закрыть видео|Close video|Video schließen
 МОЯ ВОЛНА|MY WAVE|MEINE WELLE
 По твоему|Made for|Ganz nach deinem
@@ -505,7 +509,7 @@ OLED-чёрный|OLED black|OLED-Schwarz
 Неверная почта или пароль.|Wrong email or password.|Falsche E-Mail oder falsches Passwort.
 Не удалось войти через Google. Попробуй ещё раз.|Couldn’t sign in with Google. Please try again.|Anmeldung mit Google fehlgeschlagen. Versuch es noch einmal.
 Вход по кодам отключён. Войди через Google или почту.|Sign-in with codes is turned off. Sign in with Google or email.|Die Anmeldung per Code ist deaktiviert. Melde dich mit Google oder E-Mail an.
-Ты вошёл. Подтверди вход в приложении Seele на этом телефоне.|You’re signed in. Confirm the sign-in in the Seele app on this phone.|Du bist angemeldet. Bestätige die Anmeldung in der Seele-App auf diesem Handy.
+Подтверждай, только если ты сам только что нажал «Войти через Google» в приложении Seele на этом телефоне. Если ссылку тебе прислали — не нажимай: так у тебя хотят забрать аккаунт.|Only confirm if you just tapped "Sign in with Google" in the Seele app on this phone yourself. If someone sent you this link, do not tap: they are trying to take over your account.|Bestätige nur, wenn du gerade selbst in der Seele-App auf diesem Handy „Mit Google anmelden“ getippt hast. Wenn dir jemand diesen Link geschickt hat, tippe nicht: Man will dein Konto übernehmen.
 Готово! Вернись в приложение Seele — вход произойдёт сам.|Done! Go back to the Seele app — you’ll be signed in automatically.|Fertig! Kehre zur Seele-App zurück — die Anmeldung erfolgt automatisch.
 Ждём вход через Google в браузере…|Waiting for Google sign-in in the browser…|Warte auf die Google-Anmeldung im Browser…
 Войти через Google|Sign in with Google|Mit Google anmelden
@@ -683,7 +687,7 @@ Slowed, speed up, басы, эхо|Slowed, sped up, bass, echo|Slowed, sped up, 
 Не удалось обработать баннер. Попробуй картинку поменьше.|Couldn’t process the banner. Try a smaller image.|Banner konnte nicht verarbeitet werden. Versuch ein kleineres Bild.
 Premium активен|Premium is active|Premium ist aktiv
 Цвета, эффекты и рамка — в «Редактировать»|Colours, effects and frame — under “Edit”|Farben, Effekte und Rahmen — unter „Bearbeiten“
-Эффекты профиля, цвета как в Nitro и значок возле ника — от $3/мес|Profile effects, Nitro-style colours and a badge next to your nickname — from $3/month|Profileffekte, Farben wie bei Nitro und ein Abzeichen neben dem Nickname — ab 3 $/Monat
+Эффекты профиля, цвета как в Nitro и значок возле ника — от $2/мес|Profile effects, Nitro-style colours and a badge next to your nickname — from $2/month|Profileffekte, Farben wie bei Nitro und ein Abzeichen neben dem Nickname — ab 2 $/Monat
 Вся таблица|Full leaderboard|Ganze Bestenliste
 Загружаем…|Loading…|Wird geladen…
 Найти людей|Find people|Leute finden
@@ -799,7 +803,7 @@ Premium включён! Настрой свой профиль ✦|Premium is on
 Оплата ещё обрабатывается. Обнови страницу через минуту.|The payment is still processing. Refresh the page in a minute.|Die Zahlung wird noch bearbeitet. Lade die Seite in einer Minute neu.
 Ты|You|Du
 Цвета, эффекты и рамка профиля|Profile colours, effects and frame|Profilfarben, Effekte und Rahmen
-Доступно с Seele Premium — от $3 в месяц.|Available with Seele Premium — from $3 a month.|Verfügbar mit Seele Premium — ab 3 $ im Monat.
+Доступно с Seele Premium — от $2 в месяц.|Available with Seele Premium — from $2 a month.|Verfügbar mit Seele Premium — ab 2 $ im Monat.
 Открыть Premium|Open Premium|Premium öffnen
 Premium-оформление|Premium styling|Premium-Design
 Основной цвет|Main colour|Hauptfarbe
@@ -997,3 +1001,53 @@ Liquid Glass включён|Liquid Glass is on|Liquid Glass ist an
 Файл удалён с устройства|File deleted from this device|Datei vom Gerät gelöscht
 Удалить с устройства|Delete from device|Vom Gerät löschen
 Нет интернета — играют «Мои файлы»|No internet — playing “My files”|Kein Internet — „Meine Dateien“ werden abgespielt
+Скачать трек|Download track|Titel herunterladen
+Скачать треки|Download tracks|Titel herunterladen
+Сохранить в «Мои файлы»|Save to “My files”|Unter „Meine Dateien“ speichern
+Отменить скачивание|Cancel download|Download abbrechen
+Скачиваем трек:|Downloading track:|Titel wird heruntergeladen:
+Скачано:|Downloaded:|Heruntergeladen:
+Недоступно:|Unavailable:|Nicht verfügbar:
+Треки уже на устройстве|Tracks are already on this device|Die Titel sind bereits auf diesem Gerät
+Скачивание отменено|Download canceled|Download abgebrochen
+Не удалось сохранить музыку на устройстве|Could not save music on this device|Musik konnte auf diesem Gerät nicht gespeichert werden
+Полная запись недоступна в плеере.|The full track is unavailable in the player.|Der vollständige Titel ist im Player nicht verfügbar.
+Автозагрузка лайков включена|Auto-download likes is on|Automatischer Download von Favoriten ist an
+Автозагрузка лайков выключена|Auto-download likes is off|Automatischer Download von Favoriten ist aus
+Не удалось удалить файл|Could not delete the file|Die Datei konnte nicht gelöscht werden
+Обложки сохранены|Covers saved|Cover gespeichert
+Подключиться к сайту|Connect to the site|Mit der Website verbinden
+Кроссфейд|Crossfade|Überblenden
+Выкл.|Off|Aus
+Недоступно|Unavailable|Nicht verfügbar
+Показывает в профиле Discord трек, обложку и источник.|Shows the track, artwork, and source on your Discord profile.|Zeigt Titel, Cover und Quelle in deinem Discord-Profil.
+Мои файлы Своя музыка|My files Local music|Meine Dateien Eigene Musik
+Не получается загрузить треки. Проверь интернет и нажми ▶ ещё раз.|Tracks could not be loaded. Check your internet connection and press ▶ again.|Titel konnten nicht geladen werden. Prüfe deine Internetverbindung und drücke erneut ▶.
+Трек долго не загружался — включаем следующий.|The track took too long to load. Skipping to the next one.|Der Titel hat zu lange geladen. Der nächste wird abgespielt.
+Трек не загрузился. Нажми ▶ ещё раз.|The track did not load. Press ▶ again.|Der Titel wurde nicht geladen. Drücke erneut ▶.
+Открой плеер YouTube и нажми ▶.|Open the YouTube player and press ▶.|Öffne den YouTube-Player und drücke ▶.
+Придумай @никнейм — без него нельзя продолжить.|Choose a @username to continue.|Wähle einen @Benutzernamen, um fortzufahren.
+Seele работает в трее|Seele is running in the system tray|Seele läuft im Infobereich
+Музыка продолжает играть. Значок Seele — справа внизу, у часов.|Music keeps playing. Find the Seele icon in the system tray next to the clock.|Die Musik läuft weiter. Du findest das Seele-Symbol im Infobereich neben der Uhr.
+Открыть Seele|Open Seele|Seele öffnen
+Запускать вместе с Windows|Start with Windows|Mit Windows starten
+Закрывать в трей|Close to system tray|Beim Schließen in den Infobereich minimieren
+DNS для России (Comss.one)|DNS for Russia (Comss.one)|DNS für Russland (Comss.one)
+Проверить обновления|Check for updates|Nach Updates suchen
+Выход|Quit|Beenden
+Обновление Seele готово|Seele update is ready|Seele-Update ist bereit
+Установится, когда вы закроете Seele через «Выход» в трее.|The update will install when you quit Seele from the system tray.|Das Update wird installiert, wenn du Seele über den Infobereich beendest.
+У вас последняя версия|You’re on the latest version|Du verwendest die neueste Version
+Открываем плеер…|Opening the player…|Player wird geöffnet…
+Seele — нет связи|Seele — offline|Seele — offline
+Нет связи с Seele|Could not connect to Seele|Keine Verbindung zu Seele
+Сайт не открылся. Проверь интернет — или выбери, что сделать.|The site did not open. Check your internet connection or choose an option.|Die Website wurde nicht geöffnet. Prüfe deine Internetverbindung oder wähle eine Option.
+Включить DNS для России|Enable DNS for Russia|DNS für Russland aktivieren
+Выключить DNS для России|Disable DNS for Russia|DNS für Russland deaktivieren
+Помогает, если провайдер мешает открыть сайт|Helps if your internet provider blocks access to the site|Hilft, wenn dein Internetanbieter den Zugriff blockiert
+Открыть без интернета|Open offline|Offline öffnen
+Играют «Мои файлы» — своя музыка с этого компьютера|Plays music from My Files on this computer|Spielt Musik aus „Meine Dateien“ auf diesem Computer
+Состояние серверов:|Server status:|Serverstatus:
+· Помощь:|· Help:|· Hilfe:
+Сайт слишком долго не отвечает. Проверь интернет — или выбери, что сделать.|The site took too long to respond. Check your internet connection or choose an option.|Die Website antwortet zu langsam. Prüfe deine Internetverbindung oder wähle eine Option.
+Плеер неожиданно закрылся. Нажми «Повторить».|The player closed unexpectedly. Select Retry.|Der Player wurde unerwartet geschlossen. Wähle „Erneut versuchen“.

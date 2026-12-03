@@ -1,4 +1,4 @@
-/* Прозрачность дока и плеера (бесплатно, «Кастомизация → Интерфейс»).
+/* Прозрачность дока и плеера (бесплатно, «Настройки → Интерфейс»).
    --dock-alpha и --player-alpha: 1 = как раньше, 0 = полностью прозрачные. Ставит theme() в app.js.
    Файл подключается последним и повторяет фоны из air/phone/refresh/premium.css, умножая их на эти значения,
    поэтому при 0% всё выглядит ровно как до этой функции. Док работает и снизу, и слева. */
@@ -48,11 +48,11 @@
   border-color:color-mix(in srgb,var(--line) calc(var(--dock-alpha,1) * 100%),transparent)!important}
 :root[data-paint="on"]:not([data-player-tint="on"]) .player{background:color-mix(in srgb,var(--paint-dock) calc(var(--surface-opacity,.9) * var(--player-alpha,1) * 100%),transparent)!important}
 
-/* ===== Liquid Glass (бесплатно, «Кастомизация → Интерфейс → Liquid Glass») =====
+/* ===== Liquid Glass (бесплатно, «Настройки → Интерфейс → Liquid Glass») =====
    Весь Seele как жидкое стекло iOS: прозрачные панели, размытие и усиление цвета того, что под ними,
    световая кромка по краям и блик сверху. Настраивается бесплатными ползунками:
    «Прозрачность панелей» (насколько прозрачное стекло) и «Размытие стекла» (насколько матовое).
-   В Chrome/Edge на компьютере у дока и плеера ещё и лёгкое преломление фона (SVG-фильтр #seele-liquid). */
+*/
 :root[data-glass="on"]{
   --lg-blur:var(--glass-blur-user,22px);
   --lg-a1:calc(.035 + .15 * var(--surface-opacity,.75));
@@ -64,7 +64,8 @@
 :root[data-glass="on"] :is(.setting,.studio-panel,.dialog,.sound-panel,.wave-settings,.filter-card,.library-card,.listener-card,
   .premium-hero-card,.vibe-card,.track-sheet,.devices-sheet,.toast,.search-form,.top-profile,.topbar .source-select,.now-controls,.now-pill,.music-card,.mix-card .mix-art){
   background:radial-gradient(130% 85% at 12% -12%,rgba(255,255,255,.2),transparent 48%),
-    linear-gradient(160deg,rgba(255,255,255,var(--lg-a1)),rgba(255,255,255,var(--lg-a2)));
+    linear-gradient(160deg,rgba(255,255,255,var(--lg-a1)),rgba(255,255,255,var(--lg-a2))),
+    rgb(12 14 18 / calc(.18 + .4 * var(--surface-opacity,.75)));
   border:1px solid rgba(255,255,255,.2);
   box-shadow:var(--lg-rim),0 10px 36px rgba(0,0,0,.26);
   backdrop-filter:blur(var(--lg-blur)) saturate(185%) brightness(1.06);-webkit-backdrop-filter:blur(var(--lg-blur)) saturate(185%) brightness(1.06);
@@ -84,31 +85,39 @@
   background-color:rgba(255,255,255,calc(var(--lg-a1) * .55));border-color:rgba(255,255,255,.16);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.04);
 }
-:root[data-glass="on"] :is(.chip,.outline-button,.primary-button,.studio-switch){border-radius:999px}
+:root[data-glass="on"] :is(.chip,.outline-button,.primary-button){border-radius:999px}
 :root[data-glass="on"] .track{border:1px solid rgba(255,255,255,.09);border-radius:calc(var(--radius) * .9);margin-bottom:5px}
+:root[data-glass="on"] .track.current{border-color:rgba(var(--accent-rgb),.55);background-color:rgba(var(--accent-rgb),.14)}
 :root[data-glass="on"] .track:hover{background-color:rgba(255,255,255,calc(var(--lg-a1) * 1.1))}
 :root[data-glass="on"] :is(.chip.active,.chip[aria-pressed="true"]){background:rgba(var(--accent-rgb),.3);border-color:rgba(var(--accent-rgb),.6);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 0 18px rgba(var(--accent-rgb),.25)}
-:root[data-glass="on"] .primary-button{background:linear-gradient(160deg,rgba(var(--accent-rgb),.75),rgba(var(--accent-rgb),.45));
-  border:1px solid rgba(255,255,255,.3);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 8px 24px rgba(var(--accent-rgb),.3);color:#fff}
+:root[data-glass="on"] .primary-button{background:linear-gradient(160deg,color-mix(in srgb,var(--accent) 78%,white),color-mix(in srgb,var(--accent) 60%,#a7a7a7));
+  border:1px solid rgba(255,255,255,.3);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 8px 24px rgba(var(--accent-rgb),.3);color:#101214}
+/* Keep a visible gutter around glass rows and their neighboring controls. */
+:root[data-glass="on"] .studio-panel .studio-switch {
+  margin-block: 8px;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid rgb(255 255 255 / .14);
+  border-radius: 12px;
+}
+:root[data-glass="on"] .studio-switch .toggle { flex-shrink: 0; }
+:root[data-glass="on"] .studio-panel > .studio-switch:last-child { margin-bottom: 0; }
+:root[data-glass="on"] .studio-panel > .outline-button + .studio-control { margin-top: 12px; }
 /* Док и плеер: самое «жидкое» стекло; ползунки прозрачности дока и плеера продолжают работать */
 :root[data-glass="on"] .sidebar,:root[data-glass="on"][data-layout] .sidebar{
   background:radial-gradient(120% 140% at 20% -40%,rgba(255,255,255,calc(.24 * var(--dock-alpha,1))),transparent 55%),
     linear-gradient(160deg,rgba(255,255,255,calc(var(--lg-a1) * var(--dock-alpha,1))),rgba(255,255,255,calc(var(--lg-a2) * var(--dock-alpha,1))));
   border:1px solid rgba(255,255,255,calc(.26 * var(--dock-alpha,1)));
   box-shadow:inset 0 1px 0 rgba(255,255,255,calc(.55 * var(--dock-alpha,1))),inset 0 -1px 0 rgba(255,255,255,calc(.1 * var(--dock-alpha,1))),0 16px 44px rgba(0,0,0,calc(.32 * var(--dock-alpha,1)));
-  backdrop-filter:blur(calc(var(--lg-blur) * var(--dock-alpha,1))) saturate(190%) brightness(1.08);-webkit-backdrop-filter:blur(calc(var(--lg-blur) * var(--dock-alpha,1))) saturate(190%) brightness(1.08);
+  backdrop-filter:blur(calc(var(--lg-blur) * var(--dock-alpha,1))) saturate(calc(100% + 90% * var(--dock-alpha,1))) brightness(calc(1 + .08 * var(--dock-alpha,1)));-webkit-backdrop-filter:blur(calc(var(--lg-blur) * var(--dock-alpha,1))) saturate(calc(100% + 90% * var(--dock-alpha,1))) brightness(calc(1 + .08 * var(--dock-alpha,1)));
 }
 :root[data-glass="on"] .player{
   background:radial-gradient(120% 140% at 20% -40%,rgba(255,255,255,calc(.24 * var(--player-alpha,1))),transparent 55%),
     linear-gradient(160deg,rgba(255,255,255,calc(var(--lg-a1) * var(--player-alpha,1))),rgba(255,255,255,calc(var(--lg-a2) * var(--player-alpha,1))));
   border:1px solid rgba(255,255,255,calc(.26 * var(--player-alpha,1)));
   box-shadow:inset 0 1px 0 rgba(255,255,255,calc(.55 * var(--player-alpha,1))),inset 0 -1px 0 rgba(255,255,255,calc(.1 * var(--player-alpha,1))),0 16px 44px rgba(0,0,0,calc(.32 * var(--player-alpha,1)));
-  backdrop-filter:blur(calc(var(--lg-blur) * var(--player-alpha,1))) saturate(190%) brightness(1.08);-webkit-backdrop-filter:blur(calc(var(--lg-blur) * var(--player-alpha,1))) saturate(190%) brightness(1.08);
-}
-/* Преломление «жидкого стекла» (только Chrome/Edge на компьютере, data-refract ставит app.js) */
-:root[data-glass="on"][data-refract="on"] :is(.sidebar,.player){
-  backdrop-filter:url(#seele-liquid) blur(calc(var(--lg-blur) * .6)) saturate(190%) brightness(1.08);
+  backdrop-filter:blur(calc(var(--lg-blur) * var(--player-alpha,1))) saturate(calc(100% + 90% * var(--player-alpha,1))) brightness(calc(1 + .08 * var(--player-alpha,1)));-webkit-backdrop-filter:blur(calc(var(--lg-blur) * var(--player-alpha,1))) saturate(calc(100% + 90% * var(--player-alpha,1))) brightness(calc(1 + .08 * var(--player-alpha,1)));
 }
 
 /* Liquid Glass — заметный блок с большой кнопкой */

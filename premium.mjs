@@ -24,7 +24,7 @@ async function premiumSet(db,accountIds) {
 function premiumConfig(env) {
   return {
     ready:!!(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && env.STRIPE_PRICE_MONTH && env.STRIPE_PRICE_YEAR),
-    prices:{month:{amount:300,currency:'usd'},year:{amount:2500,currency:'usd',saving:31}}
+    prices:{month:{amount:200,currency:'usd'},year:{amount:2000,currency:'usd',saving:17}}
   };
 }
 

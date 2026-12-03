@@ -97,7 +97,7 @@ if(passwordForm) {
     $('app-pair').hidden=false;
     document.querySelector('.login-title').hidden=true;
     if($('app-pair').dataset.signedIn) {
-      $('app-pair-text').textContent='Ты вошёл. Подтверди вход в приложении Seele на этом телефоне.';
+      $('app-pair-text').textContent='Подтверждай, только если ты сам только что нажал «Войти через Google» в приложении Seele на этом телефоне. Если ссылку тебе прислали — не нажимай: так у тебя хотят забрать аккаунт.';
       $('app-pair-confirm').hidden=false;
       for(const node of document.querySelectorAll('.google-area,.auth-divider,.auth-tabs,#password-auth'))node.remove();
       $('app-pair-confirm').addEventListener('click',async()=>{

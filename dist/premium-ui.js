@@ -224,7 +224,7 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
   // Premium block in the profile editor. Returns a getter for the chosen look (undefined = unchanged).
   function editorSection(profile) {
     if(!profile.premium) {
-      return '<section class="premium-editor locked">'+gem+'<div><b>Цвета, эффекты и рамка профиля</b><span>Доступно с Seele Premium — от $3 в месяц.</span></div>'+
+      return '<section class="premium-editor locked">'+gem+'<div><b>Цвета, эффекты и рамка профиля</b><span>Доступно с Seele Premium — от $2 в месяц.</span></div>'+
         '<button type="button" class="primary-button" id="premium-open">Открыть Premium</button></section>';
     }
     const look=cleanLook(profile.style)||defaultStyle;
