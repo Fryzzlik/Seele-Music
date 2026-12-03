@@ -6,7 +6,8 @@ self.addEventListener('install',event=>{
 });
 
 self.addEventListener('activate',event=>{
-  event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('volna-offline-')&&key!==offlineCache)
+  // seele-offline-player-* — копия плеера из отменённой версии v129: удаляем, чтобы не было смеси версий.
+  event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>(key.startsWith('volna-offline-')||key.startsWith('seele-offline-player'))&&key!==offlineCache)
     .map(key=>caches.delete(key)))).then(()=>self.clients.claim()));
 });
 
