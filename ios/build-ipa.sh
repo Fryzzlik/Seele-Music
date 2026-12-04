@@ -17,7 +17,7 @@ xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -O \
 cp "$root/ios/Info.plist" "$app/Info.plist"
 cp "$root/dist/assets/icon-180.png" "$app/AppIcon60x60@3x.png"
 plutil -lint "$app/Info.plist"
-xcrun lipo -verify_arch arm64 "$app/Seele"
+xcrun lipo "$app/Seele" -verify_arch arm64
 
 ipa="$output/Seele-iOS-1.0.ipa"
 (cd "$temp" && /usr/bin/zip -qr "$temp/Seele.ipa" Payload)
