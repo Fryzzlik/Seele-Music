@@ -136,3 +136,18 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+
+/* Keep the small touch controls above adjacent content. */
+@media(max-width:640px) {
+  .player .transport { position: relative; z-index: 2; }
+  .now-seek { min-inline-size: 0; touch-action: pan-y; }
+  #seek, #now-seek { touch-action: none; }
+  .now-seek #now-seek {
+    height: 28px;
+    margin-block: -11px;
+    background-size: 100% 5px;
+    background-position: center;
+    background-repeat: no-repeat;
+    touch-action: none;
+  }
+}

@@ -81,7 +81,7 @@ function duration(file,knownDuration=0) {
     probe.preload='metadata';
     probe.onloadedmetadata=()=>done(Number.isFinite(probe.duration) && probe.duration>0?probe.duration:knownDuration);
     probe.onerror=()=>done(0);
-    const timer=setTimeout(()=>done(0),8000);
+    const timer=setTimeout(()=>done(knownDuration),8000);
     probe.src=url;
   });
 }
@@ -162,6 +162,7 @@ export async function listFiles() {
   return (records||[]).sort((a,b)=>b.added-a.added).map(toTrack);
 }
 // Адрес для воспроизведения; null — файла на этом устройстве нет (например, трек из истории с другого устройства).
+export const cachedFileAudioUrl=id=>urls.get(id)?.audio;
 export async function fileAudioUrl(id) {
   const known=urls.get(id);
   if(known?.audio)return known.audio;

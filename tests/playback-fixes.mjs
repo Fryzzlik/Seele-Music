@@ -29,11 +29,93 @@ test('iPhone keeps the media element out of Web Audio (no CORS mode)', () => {
   const {media}=setup();
   assert.equal(media.crossOrigin,null);
 });
+test('iPhone system pause updates immediately and invalidates a stale resume',async ()=>{
+  const {audio,media}=setup();
+  media.readyState=4;
+  await audio.playMedia(['blob:fixture'],'local');
+  let rejectPlay;
+  media.play=()=>new Promise((resolve,reject)=>{rejectPlay=reject;});
+  audio.resume();
+  audio.pause();
+  rejectPlay(new DOMException('Interrupted','AbortError'));
+  await Promise.resolve();
+  assert.equal(audio.state.isPlaying,false);
+  assert.equal(audio.state.buffering,false);
+  assert.equal(audio.systemPlaying(),false);
+  assert.equal(audio.awaitingPlayback(),false);
+
+  media.paused=false;
+  media.dispatchEvent(new Event('playing'));
+  assert.equal(media.paused,true);
+  media.play=async()=>{media.paused=false;};
+  audio.resume();
+  await Promise.resolve();
+  assert.equal(audio.state.isPlaying,true);
+  assert.equal(audio.systemPlaying(),true);
+  audio.reset();
+});
+
+test('iPhone can resume after the system pauses the audio while hidden',async ()=>{
+  const {audio,media}=setup();
+  media.readyState=4;
+  await audio.playMedia(['blob:fixture'],'local');
+  document.hidden=true;
+  media.paused=true;
+  media.dispatchEvent(new Event('pause'));
+  assert.equal(audio.state.buffering,false);
+  assert.equal(audio.systemPlaying(),false);
+  document.hidden=false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(media.starts,1);
+  audio.resume();
+  await Promise.resolve();
+  assert.equal(media.starts,2);
+  assert.equal(audio.state.isPlaying,true);
+  audio.reset();
+});
+
+test('iPhone keeps the authorized audio element active during a track switch',async ()=>{
+  const {audio,media}=setup();
+  await audio.playMedia(['blob:fixture-first'],'local');
+  let pauses=0;
+  media.pause=()=>{pauses++;media.paused=true;};
+  audio.hold(false,true);
+  assert.equal(media.paused,false);
+  await audio.playMedia(['blob:fixture-next'],'local');
+  assert.equal(pauses,0);
+  assert.equal(media.src,'blob:fixture-next');
+  assert.equal(audio.state.isPlaying,true);
+  audio.pause();
+  assert.equal(media.paused,true);
+  assert.equal(audio.systemPlaying(),false);
+});
+
 test('seeking works before the duration is known', async () => {
   const {audio,media}=setup();
   assert.equal(await audio.playMedia(['https://cdn.example.com/a.mp3'],'sc-direct'),true);
   audio.seek(42);
   assert.equal(media.currentTime,42);
+});
+
+test('iPhone applies the latest seek once the media becomes seekable', async ()=>{
+  const {audio,media}=setup();
+  await audio.playMedia(['https://cdn.example.com/a.mp3'],'sc-direct');
+  media.seekable={length:0};
+  audio.seek(20);
+  audio.seek(45);
+  assert.equal(media.currentTime,0);
+  assert.equal(audio.state.time,45);
+  media.duration=120;
+  media.seekable={length:1};
+  media.dispatchEvent(new Event('canplay'));
+  assert.equal(media.currentTime,45);
+  media.seekable={length:0};
+  audio.seek(70);
+  await audio.playMedia(['https://cdn.example.com/b.mp3'],'sc-direct');
+  media.currentTime=0;
+  media.seekable={length:1};
+  media.dispatchEvent(new Event('canplay'));
+  assert.equal(media.currentTime,0);
 });
 
 test('a stream interruption restores its position and stays within the retry limit',async ()=>{

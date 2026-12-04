@@ -54,7 +54,7 @@ export function createAudio(elements, callbacks) {
   let context, analyser, filters = [], noise = {}, driver = null, retryTimer, youtubeTimer, stallTimer, recovery;
   let providerStallTimer, providerRetried=false;
   let fxNodes=null, fx={speed:1,bands:[0,0,0,0,0,0],gain:0,rotate:0,echo:0};
-  let config, holding=false, began=false, finished=false, wantsPlay=false;
+  let config, holding=false, began=false, finished=false, wantsPlay=false, pendingSeek=null;
   let fade=null, fadeAttempt=null, fadeStarting=null;
   const setVolume=value=>state.mode==='youtube'?driver?.volume?.(value):(audio.volume=value);
   const preferNative=/iPhone|iPad|iPod/.test(navigator.userAgent) ||
@@ -66,7 +66,7 @@ export function createAudio(elements, callbacks) {
   // On iPhone the media element must stay outside Web Audio: iOS suspends the AudioContext
   // when the screen locks, which silences (and then pauses) anything routed through it.
   if(!preferNative)for(const element of [audio,standby].filter(Boolean)) element.crossOrigin='anonymous';
-  let resumeTries=0;
+  let resumeTries=0, resumeAttempt=0;
 
   function connectMedia(element) {
     if(!context || sources.has(element) || preferNative)return;
@@ -200,7 +200,7 @@ export function createAudio(elements, callbacks) {
     update({mode:kind,time:0,total,buffered:0,isPlaying:false,buffering:true,providerBuffering:false,blocked:false});
   }
   function playing() {
-    if(holding)return;
+    if(holding || !wantsPlay)return;
     clearTimeout(retryTimer);
     clearTimeout(stallTimer);
     began=true;
@@ -227,11 +227,12 @@ export function createAudio(elements, callbacks) {
     attempt.resolve(started);
   }
   function hold(continuing=false,keepCurrent=false) {
+    pendingSeek=null;
     cancelFadeStart();
     finishFade();
     clearRecovery();
     clearProviderStall();
-    const keepPlaying=keepCurrent && (androidId || (standby && nativeMode() && !audio.ended && !audio.paused));
+    const keepPlaying=keepCurrent && (androidId || ((standby || preferNative) && nativeMode() && !audio.ended && !audio.paused));
     holding=true;
     if(!keepPlaying && !audio.paused && !audio.ended)audio.pause();
     if(!finished)driver?.pause?.();
@@ -309,7 +310,8 @@ export function createAudio(elements, callbacks) {
     signal?.addEventListener('abort',cancel,{once:true});
     staged={url,element,cleanup:()=>signal?.removeEventListener('abort',cancel)};
   }
-  function reset(keepNative=false,keepAndroid=false) {
+  function reset(keepNative=false,keepAndroid=false,keepRunning=false) {
+    pendingSeek=null;
     cancelFadeStart();
     finishFade();
     settleAndroidStart(false);
@@ -329,7 +331,7 @@ export function createAudio(elements, callbacks) {
     androidId='';
     androidNext=androidPrevious='';
     androidTerminal=false;
-    if(!audio.paused && !audio.ended)audio.pause();
+    if(!keepRunning && !audio.paused && !audio.ended)audio.pause();
     if(!keepNative) {
       clearStaged();
       releaseMedia(audio);
@@ -482,7 +484,8 @@ export function createAudio(elements, callbacks) {
     if(standby && await switchToPrepared(urls[0],kind,signal))return true;
     if(signal?.aborted)return false;
     clearStaged();
-    reset(true);
+    // On iOS keep the same authorized element active until its source changes.
+    reset(true,false,preferNative && nativeMode());
     const epoch = state.epoch;
     for (const source of urls.slice(0,2)) {
       if (!(remoteMedia(source) || (kind==='local' && /^blob:/.test(mediaUrl(source)||''))) || epoch !== state.epoch || signal?.aborted) continue;
@@ -569,7 +572,8 @@ export function createAudio(elements, callbacks) {
   }
   const position = () => {
     if (holding || !nativeMode() || recovery) return;
-    const time=audio.currentTime||0;
+    applyPendingSeek();
+    const time=pendingSeek ?? (audio.currentTime||0);
     const total=Number.isFinite(audio.duration)?audio.duration:0;
     const ranges=audio.buffered;
     let buffered=0;
@@ -590,7 +594,12 @@ export function createAudio(elements, callbacks) {
       position();
     }));
     element.addEventListener('loadedmetadata',active(position));
-    element.addEventListener('playing',active(()=>{if(!audio.paused)playing();}));
+    element.addEventListener('canplay',active(()=>{if(pendingSeek!==null)position();}));
+    element.addEventListener('playing',active(()=>{
+      if(audio.paused || holding)return;
+      if(preferNative && !wantsPlay){audio.pause();return;}
+      playing();
+    }));
     element.addEventListener('waiting',active(()=>{
       if(holding || !wantsPlay || !began || recovery || !(state.time>2))return;
       clearTimeout(stallTimer);
@@ -604,7 +613,7 @@ export function createAudio(elements, callbacks) {
     element.addEventListener('pause',active(()=>{
       if(holding || !audio.paused)return;
       if(audio.ended){ended();return;}
-      if(began)update({isPlaying:false,buffering:document.hidden && wantsPlay});
+      if(preferNative || began)update({isPlaying:false,buffering:!preferNative && document.hidden && wantsPlay,providerBuffering:false});
     }));
     element.addEventListener('ended',active(()=>{
       if(!audio.ended)return;
@@ -712,7 +721,7 @@ export function createAudio(elements, callbacks) {
           if(data===YT.PlayerState.ENDED && (state.total<=0 || session.clock()>=state.total-3))ended();
         },
         onAutoplayBlocked:()=>{
-          if(active() && !holding)block('Нажми ▶, чтобы продолжить воспроизведение.');
+          if(active() && !holding && wantsPlay && !state.isPlaying)block('Нажми ▶ в плеере YouTube.');
         },
         onError:fail
       }});
@@ -842,13 +851,14 @@ export function createAudio(elements, callbacks) {
     cancelFadeStart();
     finishFade();
     wantsPlay=false;
+    resumeAttempt++;
     if(androidId)android.send('pause');
     clearTimeout(retryTimer);
     clearTimeout(stallTimer);
     clearProviderStall();
     audio.pause();
     driver?.pause?.();
-    if(state.blocked || state.buffering)update({blocked:false,buffering:false,providerBuffering:false});
+    if(!androidId || state.blocked || state.buffering)update({isPlaying:false,blocked:false,buffering:false,providerBuffering:false});
   }
   function resume() {
     wantsPlay=true;
@@ -856,11 +866,27 @@ export function createAudio(elements, callbacks) {
     unlock();
     if(androidId)android.send('play-current');
     else if(nativeMode()) {
-      const generation=state.generation;
-      audio.play().catch(error=>{
-        if(generation!==state.generation || holding || !wantsPlay)return;
+      const epoch=state.epoch, attempt=++resumeAttempt;
+      const active=()=>epoch===state.epoch && attempt===resumeAttempt && !holding && wantsPlay;
+      const failed=()=>{
+        if(!active())return;
+        if(!preferNative){callbacks.error(state.mode);return;}
+        const at=pendingSeek ?? (audio.currentTime || state.time);
+        if(!recoverNative(at))block('Нажми ▶, чтобы продолжить воспроизведение.');
+      };
+      if(preferNative) {
+        clearTimeout(retryTimer);
+        retryTimer=setTimeout(()=>{
+          if(audio.paused || audio.readyState<3)failed();
+        },8000);
+      }
+      audio.play().then(()=>{
+        if(preferNative && active() && !audio.paused && audio.readyState>=3)playing();
+      }).catch(error=>{
+        if(!active())return;
+        clearTimeout(retryTimer);
         if(error.name==='NotAllowedError')block('Нажми ▶, чтобы продолжить воспроизведение.');
-        else callbacks.error(state.mode);
+        else failed();
       });
     } else driver?.play?.();
   }
@@ -891,14 +917,24 @@ export function createAudio(elements, callbacks) {
       },driver?9000:14000);
     }
   }
+  function applyPendingSeek() {
+    if(pendingSeek===null || preferNative && audio.seekable?.length===0)return;
+    const target=pendingSeek;
+    pendingSeek=null;
+    try {
+      audio.currentTime=Number.isFinite(audio.duration) && audio.duration>0
+        ? Math.min(target,Math.max(0,audio.duration-.25)) : target;
+    } catch {pendingSeek=target;}
+  }
   function seek(time) {
+    if(!Number.isFinite(time))return;
     cancelFadeStart();
     finishFade();
     clearRecovery();
     state.generation++;
     const next = Math.max(0,state.total?Math.min(state.total-.25,time):time);
     if(androidId)android.send('seek',{position:Math.round(next*1000)});
-    else if (nativeMode()) audio.currentTime = next;
+    else if (nativeMode()) {pendingSeek=next;applyPendingSeek();}
     else driver?.seek?.(next);
     update({time:next});
   }
@@ -910,6 +946,10 @@ export function createAudio(elements, callbacks) {
   function recoverPlayback() {
     if(document.hidden || holding || !wantsPlay)return;
     if(nativeMode()&&audio.ended){ended();return;}
+    if(preferNative && nativeMode()) {
+      if(!audio.paused && audio.readyState>=3 && !state.isPlaying)playing();
+      return;
+    }
     if(state.blocked)resume();
     else if(nativeMode()&&audio.paused&&began)resume();
     else if(nativeMode()&&!audio.paused&&sources.has(audio)&&context?.state!=='running')context.resume().catch(()=>{});
@@ -971,6 +1011,7 @@ export function createAudio(elements, callbacks) {
   }
   const canPlayHls=()=>android?.available() || nativeHls(audio) || !!globalThis.MediaSource;
   return {state,unlock,settings,effects,reset,hold,warmProvider,prepareMedia,playMedia,crossfade,embed,toggle,seek,bins,pause,resume,retryStart,queueAndroid,skipAndroid,canPlayHls,
+    systemPlaying:()=>nativeMode()?(!audio.paused && !audio.ended && !state.blocked):state.isPlaying,
     canCrossfade:()=>!!standby,
     canStageCrossfade:()=>!!standby && !fade,
     awaitingPlayback:()=>wantsPlay&&!holding,suspend:()=>context?.suspend().catch(()=>{})};

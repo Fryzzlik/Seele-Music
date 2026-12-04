@@ -20,6 +20,12 @@ export const trackKey = track => {
 };
 export const sameTrack = (a, b) => a && b && (a.id === b.id || trackKey(a) === trackKey(b));
 export const trackQuery = track => [track.artist, track.title].filter(Boolean).join(' - ');
+export function alternateAudioTrack(track) {
+  if(!videoId.test(track.video||''))return track;
+  const title=track.title.replace(/\s*[[(](?:official(?: music)? (?:video|audio)|music video|lyrics?(?: video)?|visualizer)[\])]\s*$/i,'').trim();
+  const parts=title.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  return parts?{...track,artist:parts[1],title:parts[2]}:{...track,title};
+}
 export const urlValue = value => {
   try { const url = new URL(value); return url.protocol === 'https:' ? url : null; } catch { return null; }
 };
@@ -168,15 +174,16 @@ export async function soundCloudStream(link,signal,hls=false) {
     .map(item=>({url:item.url,hls:item.hls===true}));
   return Object.assign(streams,{snipped:!!result.snipped});
 }
-export async function directAudio(id,signal,preferred) {
+export async function directAudio(id,signal,preferred,{preferMp4=false}={}) {
   if (!videoId.test(id || '')) return [];
   return anyInstance(async (instance,activeSignal,timeout) => {
     const isPiped = instance.kind === 'piped';
     const endpoint = isPiped ? '/streams/' + id : '/api/v1/videos/' + id + '?local=true';
     const data = await json(instance.url + endpoint,activeSignal,timeout);
     const formats = isPiped ? data.audioStreams || [] : (data.adaptiveFormats || []).filter(x => x.type?.startsWith('audio/'));
+    const mp4 = format => /audio\/(?:mp4|aac)|\bm4a\b/i.test(format.mimeType || format.type || format.format || '');
     return formats.filter(x => urlValue(x.url) && !x.isDrc && !x.isDubbed)
-      .sort((a,b) => Number(b.bitrate) - Number(a.bitrate))
+      .sort((a,b) => (preferMp4 ? Number(mp4(b))-Number(mp4(a)) : 0) || Number(b.bitrate) - Number(a.bitrate))
       .map(x => x.url).slice(0,3);
   },signal,preferred,true);
 }

@@ -1,19 +1,66 @@
-import {bestMatch,directAudio,providerSearch,readLink,trackKey,trackQuery,youtubeSearch} from './music.js?v=13';
-import {savedDownload,saveDownloadedCover,saveDownloadedTrack} from './local-files.js?v=4';
+import {alternateAudioTrack,bestMatch,directAudio,normalize,providerSearch,readLink,trackKey,trackQuery,youtubeSearch} from './music.js?v=14';
+import {savedDownload,saveDownloadedCover,saveDownloadedTrack} from './local-files.js?v=6';
 
 const maxBytes=48*1024*1024;
+// The same recordings may be listed under a different artist or uploader.
+const verifiedAlternates=new Map([
+  ['tuman|sektor gaza',[{soundcloud:'nikita_koz/zy8lnlfg20h0',duration:221}]],
+  ['юра юра|эмпи',[{soundcloud:'everlov3d/cupsize-yura-yura',duration:129}]],
+  ['ты любишь танцевать|эмпи',[{soundcloud:'everlov3d/cupsize-ty-lyubish-tanczevat-3',duration:146}]],
+  ['devil town|robbie',[{video:'KvaxYUfGHnk',duration:180},{video:'SBWQ2vVH43g',duration:271}]],
+  ['ищет|wh1tek3d',[{soundcloud:'kn1gsw0rd/ishchet',duration:144}]],
+  ['kiskis|zhanulka',[{video:'hzJOTrmb4m8',duration:171},{video:'vKnFwBsYW2U',duration:184}]],
+  ['высокий градус|эмпи',[{soundcloud:'everlov3d/cupsize-vysokiy-gradus',duration:153}]],
+  ['рыжая давалка|кащенко',[{video:'Vw8_pZmB9VY',duration:97}]]
+].map(([label,sources])=>{
+  const [title,artist]=label.split('|');
+  return [trackKey({title,artist}),sources];
+}));
+function knownDownloadAlternates(track) {
+  return (verifiedAlternates.get(trackKey(track))||[])
+    .filter(({duration})=>!track.duration || track.duration<=35 || Math.abs(track.duration-duration)<=15)
+    .sort((a,b)=>Math.abs(a.duration-track.duration)-Math.abs(b.duration-track.duration))
+    .flatMap(item=>downloadSources({video:item.video,
+      soundcloud:item.soundcloud?'https://soundcloud.com/'+item.soundcloud:undefined}));
+}
+
 export const canDownload=track=>!!track && track.platform!=='file' && (downloadSources(track).length>0 || !!(track.title && track.artist));
 
 async function findDownloadSources(track,signal) {
-  if(signal.aborted || !track.title || !track.artist)return [];
-  const query=trackQuery(track);
+  const selected=alternateAudioTrack(track);
+  const title=selected.platform==='spotify'?selected.title
+    .replace(/\s+-\s+(?:\d{4}\s+)?(?:remastered?|remaster|album version|single version)(?:\s+\d{4})?$/i,'').trim():selected.title;
+  const lookupTrack={...selected,title};
+  if(signal.aborted || !lookupTrack.title || !lookupTrack.artist)return [];
+  const query=trackQuery(lookupTrack);
   const lookup=AbortSignal.any([signal,AbortSignal.timeout(6000)]);
   const [soundcloud,youtube]=await Promise.all([
-    providerSearch('soundcloud',query,lookup).catch(()=>[]),youtubeSearch(query,lookup).catch(()=>[])
+    providerSearch('soundcloud',query,lookup).catch(()=>[]),providerSearch('youtube',query,lookup).catch(()=>[])
   ]);
-  const match=items=>bestMatch(track,items.filter(item=>!track.duration || !item.duration || Math.abs(track.duration-item.duration)<=15));
-  const sc=match(soundcloud), yt=match(youtube);
-  return downloadSources({soundcloud:sc?.url,video:yt?.video}).map(link=>({...link,cover:link.platform==='soundcloud'?sc?.cover:yt?.cover}));
+  const match=items=>bestMatch(lookupTrack,items.filter(item=>!track.duration || !item.duration || Math.abs(track.duration-item.duration)<=15));
+  const candidateLinks=(items,source)=>{
+    const remaining=[...items], links=[];
+    while(links.length<2 && remaining.length) {
+      const matchTrack=match(remaining);
+      if(!matchTrack)break;
+      remaining.splice(remaining.indexOf(matchTrack),1);
+      const link=downloadSources(source==='soundcloud'?{soundcloud:matchTrack.url}:{video:matchTrack.video})[0];
+      if(link && !links.some(item=>item.url===link.url))links.push({...link,cover:matchTrack.cover});
+    }
+    return links;
+  };
+  const videoLinks=items=>candidateLinks(items.map(item=>{
+    const normalized=alternateAudioTrack(item);
+    // A track may be credited as "Artist - Topic" in the YouTube catalogue.
+    if(normalize(normalized.artist).endsWith(' topic'))return {...normalized,artist:normalized.artist.replace(/\s*-\s*Topic$/i,'')};
+    return normalized;
+  }),'youtube');
+  const videos=videoLinks(youtube);
+  if(!videos.length && !signal.aborted) {
+    const direct=await youtubeSearch(query,AbortSignal.any([signal,AbortSignal.timeout(4500)])).catch(()=>[]);
+    videos.push(...videoLinks(direct));
+  }
+  return [...candidateLinks(soundcloud,'soundcloud'),...videos];
 }
 
 export function downloadSources(track) {
@@ -27,8 +74,8 @@ export function downloadSources(track) {
   return [soundcloud,youtube].filter(Boolean);
 }
 
-async function fetchMedia(url,signal,{timeout,limit,types}) {
-  const response=await fetch(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(timeout)]),referrerPolicy:'no-referrer'});
+async function fetchMedia(url,signal,{timeout,limit,types,headers}) {
+  const response=await fetch(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(timeout)]),referrerPolicy:'no-referrer',headers});
   const type=(response.headers.get('Content-Type')||'').split(';')[0];
   if(response.status!==200 || !types.test(type) || !response.body || Number(response.headers.get('Content-Length'))>limit) {
     await response.body?.cancel();
@@ -87,6 +134,8 @@ export async function downloadTrack(track,signal) {
       signal.throwIfAborted();
       if(tried.has(source.url))continue;
       tried.add(source.url);
+      if(source.platform==='youtube' && globalThis.SeeleNative?.hasYoutubeDownload?.() &&
+        await save('/__seele_native_audio__/'+source.video,source,{timeout:112000,headers:{'X-Seele-Download':'1'}}))return true;
       const native=globalThis.seeleDesktop?.prepareAudio;
       if(native) {
         const deadline=AbortSignal.any([signal,AbortSignal.timeout(12000)]);
@@ -105,14 +154,14 @@ export async function downloadTrack(track,signal) {
     }
     return false;
   }
-  async function save(url,source) {
+  async function save(url,source,options) {
     let audio;
-    try {audio=await fetchMedia(url,signal,{timeout:60000,limit:maxBytes,types:/^audio\//i});}
+    try {audio=await fetchMedia(url,signal,{timeout:60000,...options,limit:maxBytes,types:/^audio\//i});}
     catch {signal.throwIfAborted();return false;}
     return saveDownloadedTrack(track,key,audio.blob,await downloadCover(track,source,signal),signal,
-      url.startsWith('./api/soundcloud/download?')?audio.duration:0);
+      (url.startsWith('./api/soundcloud/download?') || url.startsWith('/__seele_native_audio__/'))?audio.duration:0);
   }
-  if(await trySources(sources) || await trySources(await findDownloadSources(track,signal)))return 'downloaded';
+  if(await trySources(sources) || await trySources(knownDownloadAlternates(track)) || await trySources(await findDownloadSources(track,signal)))return 'downloaded';
   signal.throwIfAborted();
   return 'unavailable';
 }
@@ -124,13 +173,13 @@ export function createAutoDownloads({getLikes,storageKey,ready,onSaved}) {
   try {
     enabled=localStorage.getItem(storageKey)!=='off';
     excluded=new Set(JSON.parse(localStorage.getItem(storageKey+'.excluded')||'[]'));
-    for(const [key,until] of JSON.parse(localStorage.getItem(storageKey+'.retries')||'[]')) {
+    for(const [key,until] of JSON.parse(localStorage.getItem(storageKey+'.retries-v5')||'[]')) {
       if(typeof key==='string' && Number.isFinite(until) && until>Date.now())retries.set(key,until);
     }
   } catch {}
   const write=(key,value)=>{try {localStorage.setItem(key,value);} catch {}};
   const saveExcluded=()=>write(storageKey+'.excluded',JSON.stringify([...excluded]));
-  const saveRetries=()=>write(storageKey+'.retries',JSON.stringify([...retries].filter(([,until])=>until>Date.now()).slice(-2000)));
+  const saveRetries=()=>write(storageKey+'.retries-v5',JSON.stringify([...retries].filter(([,until])=>until>Date.now()).slice(-2000)));
   function schedule(delay=300) {
     clearTimeout(timer);
     if(enabled && ready() && !running)timer=setTimeout(run,delay);

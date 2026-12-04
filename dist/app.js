@@ -8,8 +8,8 @@ import {bindVisualRotation,phoneViewport} from './drag.js?v=4';
 import {searchTypes,groupedTracks,recentQuery} from './phone.js?v=9';
 import {blankCatalog,entityLabels,combineSearch,searchCatalog,searchPlan,searchQuery} from './catalog-search.js?v=17';
 import {platforms, normalize, trackKey, sameTrack, trackQuery, rank, bestMatch, urlValue, readLink, json, supportedTrack, providerSearch,
-  youtubeSearch, directAudio, soundCloudStream, metadata, collectionDetails} from './music.js?v=13';
-import {createAudio} from './audio.js?v=39';
+  youtubeSearch, directAudio, soundCloudStream, metadata, collectionDetails, alternateAudioTrack} from './music.js?v=15';
+import {createAudio} from './audio.js?v=45';
 import {createAndroidAudio} from './android-audio.js?v=4';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
@@ -18,8 +18,8 @@ import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './tr
 import {createLyricsView} from './lyrics.js?v=4';
 import {createListenerSession} from './listener.js?v=9';
 import {createListenerViews} from './listener-ui.js?v=33';
-import {addFiles, listFiles, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=4';
-import {canDownload,createAutoDownloads,downloadTrack} from './downloads.js?v=5';
+import {addFiles, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=6';
+import {canDownload,createAutoDownloads,downloadTrack} from './downloads.js?v=12';
 import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save, browserProfile} from './ui.js?v=38';
 
 const $ = selector => document.querySelector(selector);
@@ -42,7 +42,7 @@ let mobileActive = false;
 const visibleSearchEntities = new Map();
 const phoneFeed={key:'',albums:[],similar:[],pending:null};
 let toastTimer, volumeBeforeMute = data.volume || 72;
-let artKey, timeFrame, bufferFrame, lastFlags, vibeTimer, playbackStartTimer, youtubeSeek;
+let artKey, timeFrame, bufferFrame, lastFlags, vibeTimer, playbackStartTimer, seekGesture;
 const rendered = new Map();
 const pretty = new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit'});
 const page = $('#page-view');
@@ -111,8 +111,8 @@ function refreshNow(state=audio.state) {
     $('#now-next-title').textContent=next.title;
   }
   const seek=$('#now-seek');
-  if(document.activeElement!==seek && youtubeSeek?.input!==seek)seek.value=total?Math.min(1000,state.time/total*1000):0;
-  seek.disabled=!state.total || !state.mode;
+  if(seekGesture?.input!==seek)seek.value=total?Math.min(1000,state.time/total*1000):0;
+  seek.disabled=!seekableDuration(state);
   range(seek,seek.value/10);
   seek.style.setProperty('--buffered',Math.max(Number(seek.value)/10,state.buffered*100)+'%');
   nowLyrics.update(track,state);
@@ -121,20 +121,31 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let trackReveal;
 const mediaSession=navigator.mediaSession;
 let mediaPosition='';
+function seekableDuration(state=audio.state) {
+  if(!state.mode || playback.loading)return 0;
+  const duration=state.total || Number(playback.current?.duration);
+  return Number.isFinite(duration) && duration>0 ? duration : 0;
+}
+
+function seekCurrent(time) {
+  const duration=seekableDuration();
+  if(duration && Number.isFinite(time))audio.seek(Math.min(duration,Math.max(0,time)));
+}
 let androidMirrorKey='';
 const appliedAndroidFeedback=new Set();
 const visualRotation = bindVisualRotation($('#visual-stage'),$('#visual-grab'),()=>data.style,()=>save(data));
-const youtubeInline={panel:$('#youtube-inline'),frame:$('#youtube-video'),link:$('#youtube-original')};
+const youtubeInline={panel:$('#youtube-inline'),frame:$('#youtube-video'),link:$('#youtube-original'),help:$('#youtube-help')};
 const androidAudio=createAndroidAudio();
 let androidInBackground=false;
 const appleMobile=/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
 // Only phones stop an embedded YouTube player when the app goes to the background.
 const mobileWeb=appleMobile || /Android|Mobile/i.test(navigator.userAgent);
+const primaryAudio=$('#audio');
 const youtubeEverywhere=()=>!mobileWeb || androidAudio.keepsVideo();
 // Окна YouTube и SoundCloud не могут сами начать играть, когда Seele в фоне (свёрнут, в трее, экран телефона выключен).
 // Раньше плеер всё равно открывал их — и музыка молча вставала до перезапуска. Приложение Android 2.2+ держит их живыми.
 const embedsWork=()=>!document.hidden || androidAudio.keepsVideo();
-const audio = createAudio({audio:$('#audio'),standby:$('#audio-next'),frame:$('#provider-playback'),youtube:youtubeInline,android:androidAudio},
+const audio = createAudio({audio:primaryAudio,standby:$('#audio-next'),frame:$('#provider-playback'),youtube:youtubeInline,android:androidAudio},
   {update:refreshPlayer,ended:onEnd,error:onPlaybackError,message:toast,androidTrack:adoptAndroidTrack});
 // Last known Premium state, so Premium looks don't flicker before the profile loads.
 let premiumActive=(()=>{try {return localStorage.getItem('ongaku.premium.'+(browserProfile||'default'))==='1';} catch {return false;}})();
@@ -504,34 +515,58 @@ const autoDownloads=createAutoDownloads({
   ready:()=>!offlineMode && navigator.onLine!==false && !downloadBatch,
   onSaved:()=>{if(view.name==='files')renderFiles();}
 });
+let downloadReport=null;
 async function downloadToDevice(tracks) {
   if(downloadBatch){go('files');return;}
-  const queue=tracks.filter(canDownload);
-  if(!queue.length)return;
+  if(!tracks.length)return;
   const controller=new AbortController();
   navigator.storage?.persist?.().catch(()=>{});
-  downloadBatch={controller,total:queue.length,current:0};
+  downloadBatch={controller,total:tracks.length,current:0};
+  downloadReport=null;
   go('files');
-  let downloaded=0, covers=0, unavailable=tracks.length-queue.length;
+  const report={downloaded:0,saved:0,failed:[],pending:[]};
+  let index=0;
   try {
     await autoDownloads.pause();
-    for(const track of queue) {
-      downloadBatch.current++;
+    for(;index<tracks.length;index++) {
+      if(controller.signal.aborted)break;
+      downloadBatch.current=index+1;
       renderDownloadProgress();
-      const result=await downloadTrack(track,controller.signal);
-      if(result==='downloaded')downloaded++;
-      if(result==='covered')covers++;
-      if(result==='unavailable')unavailable++;
+      const track=tracks[index];
+      const current=sameTrack(track,playback.current)?playback.current:null;
+      try {
+        const result=await downloadTrack(current?{...track,...current}:track,controller.signal);
+        if(result==='downloaded')report.downloaded++;
+        else if(result==='unavailable')report.failed.push({track,reason:'Полная запись не найдена'});
+        else report.saved++;
+      } catch {
+        if(controller.signal.aborted)break;
+        report.failed.push({track,reason:'Ошибка скачивания или сохранения'});
+      }
     }
-    toast(downloaded || unavailable ? 'Скачано:'+' '+downloaded+' · '+'Недоступно:'+' '+unavailable :
-      covers?'Обложки сохранены':'Треки уже на устройстве');
-  } catch {
-    toast(controller.signal.aborted?'Скачивание отменено':'Не удалось сохранить музыку на устройстве');
   } finally {
+    report.pending=tracks.slice(index);
+    downloadReport=report;
     downloadBatch=null;
+    if(controller.signal.aborted)toast('Скачивание отменено');
     if(view.name==='files')renderFiles();
     autoDownloads.sync();
   }
+}
+function renderDownloadReport() {
+  const report=downloadReport;
+  if(!report)return '';
+  const count=(label,n)=>esc(label)+' '+n;
+  const summary=[
+    count('Скачано:',report.downloaded),count('Уже на устройстве:',report.saved),
+    count('Не скачалось:',report.failed.length),count('Не обработано:',report.pending.length)
+  ].join(' · ');
+  const problems=report.failed.map(({track,reason})=>'<li>'+esc(trackQuery(track)||track.id)+' · '+esc(reason)+'</li>');
+  if(report.pending.length)problems.push(...report.pending.map(track=>'<li>'+esc(trackQuery(track)||track.id)+' · '+'Скачивание не завершено'+'</li>'));
+  const details=problems.length?'<details><summary>Посмотреть пропущенные треки</summary><ul>'+problems.join('')+'</ul></details>':'';
+  const retry=problems.length && !offlineMode && [...report.failed.map(item=>item.track),...report.pending].some(canDownload)
+    ? btn('Повторить пропущенные','retry-downloads','download'):'';
+  return '<section class="setting" aria-label="Результат скачивания"><p role="status">'+summary+'</p>'+details+retry+'</section>';
 }
 function renderDownloadProgress() {
   const progress=$('#download-progress');
@@ -549,6 +584,7 @@ async function renderFiles() {
     (downloadBatch?btn('Отменить скачивание','cancel-download','x'):'');
   page.innerHTML=head('Мои файлы','Своя музыка с этого устройства — играет без интернета. Файлы никуда не отправляются.',actions)+size+
     (downloadBatch?'<p id="download-progress" class="page-status" role="status"></p>':'')+
+    renderDownloadReport()+
     '<input id="files-input" type="file" multiple hidden accept="audio/*,.mp3,.m4a,.aac,.flac,.ogg,.oga,.opus,.wav,.webm">'+
     (localFiles.length?rows(localFiles):blank('Пока пусто','Нажми «Добавить музыку» и выбери mp3 или другие аудиофайлы с устройства.','folder'));
   renderDownloadProgress();
@@ -983,11 +1019,12 @@ function refreshPlayer(state = audio.state) {
   const videoAvailable=Boolean(playback.videoFallback?.epoch===playback.epoch && !playback.loading);
   $('#player-youtube').hidden=!videoAvailable;
   $('#player-artist').hidden=videoAvailable;
-  const flags = [track?.id,videoAvailable,state.mode,engaged,transitioning,searching,playback.loading,playback.wave,likeIndex(track),shuffling,repeating,data.volume,source];
+  youtubeInline.help.hidden=state.mode!=='youtube' || state.isPlaying || (!appleMobile && !state.blocked);
+  const flags = [track?.id,videoAvailable,state.mode,state.blocked,engaged,transitioning,searching,playback.loading,playback.wave,likeIndex(track),shuffling,repeating,data.volume,source];
   if (String(flags) !== lastFlags) {
     lastFlags = String(flags);
-    if(mediaSession)try {mediaSession.playbackState=engaged?'playing':state.mode?'paused':'none';} catch {}
     $('#player-artist').textContent = searching ? 'Ищем источник…' : transitioning ? 'Загружаем трек…' :
+      state.blocked && state.mode!=='youtube' ? 'Нажми ▶, чтобы продолжить воспроизведение.' :
       (track?.artist || track?.album || 'Моя волна');
     const sourceEl = $('#player-source');
     sourceEl.hidden = !source || source === 'soundcloud';
@@ -1018,18 +1055,30 @@ function refreshPlayer(state = audio.state) {
   }
   $('#played-time').textContent = timeText(state.time);
   lyricsView.update(track,state);
-  if(youtubeSeek && (youtubeSeek.epoch!==state.epoch || youtubeSeek.generation!==state.generation))youtubeSeek=null;
+  if(seekGesture && (seekGesture.epoch!==state.epoch || seekGesture.track!==track?.id))seekGesture=null;
   refreshNow(state);
   $('#duration-time').textContent = timeText(state.total || (playback.loading ? 0 : track?.duration));
-  const progress = state.total ? Math.min(1,state.time/state.total) : 0;
-  const positionKey=state.mode && state.total>0 ? state.total+'|'+Math.floor(state.time) : '';
-  if(mediaSession && positionKey!==mediaPosition) {
-    mediaPosition=positionKey;
-    try {mediaSession.setPositionState(positionKey?{duration:state.total,playbackRate:1,position:Math.min(state.total,state.time)}:{});} catch {}
+  const seekDuration=seekableDuration(state);
+  const progress = seekDuration ? Math.min(1,state.time/seekDuration) : 0;
+  if(mediaSession) {
+    const status=(appleMobile ? audio.systemPlaying() : engaged) ? 'playing' :
+      state.mode || (appleMobile && playback.loading) ? 'paused' : 'none';
+    try {if(mediaSession.playbackState!==status)mediaSession.playbackState=status;} catch {}
+    const duration=appleMobile ? seekDuration : state.mode && state.total;
+    const position=Math.min(duration||0,Math.max(0,state.time));
+    const playbackRate=appleMobile && state.mode!=='youtube' ? primaryAudio.playbackRate : 1;
+    const positionKey=duration ? [state.epoch,state.generation,duration,Math.floor(position),status,playbackRate].join('|') :
+      appleMobile && playback.loading ? mediaPosition : '';
+    if(positionKey!==mediaPosition) {
+      try {
+        mediaSession.setPositionState(duration?{duration,playbackRate,position}:{});
+        mediaPosition=positionKey;
+      } catch {}
+    }
   }
   const seek=$('#seek');
-  if(youtubeSeek?.input!==seek)seek.value=progress*1000;
-  seek.disabled = !state.total || !state.mode;
+  if(seekGesture?.input!==seek)seek.value=progress*1000;
+  seek.disabled = !seekDuration;
   const position = Math.floor(Number(seek.value)/1000*seekBars.length);
   const buffered = Math.floor(state.buffered*seekBars.length);
   if (timeFrame !== position) { timeFrame = position; seekBars.forEach((bar,i) => bar.classList.toggle('played',i < position)); }
@@ -1051,7 +1100,8 @@ function refreshPlayer(state = audio.state) {
     if (playback.played.length > 150) playback.played.shift();
     data.history = [history,...data.history.filter(item => !sameTrack(track,item))].slice(0,150);
     const liked = likeIndex(track);
-    if (liked >= 0) data.likes[liked] = {...data.likes[liked],playPlatform:source};
+    if (liked >= 0) data.likes[liked] = {...data.likes[liked],playPlatform:source,
+      ...(track.soundcloud?{soundcloud:track.soundcloud}:{}),...(track.video?{video:track.video}:{})};
     if (playback.wave) waveSeen.add(trackKey(track));
     save(data);
     renderCurrentPage();
@@ -1089,7 +1139,7 @@ function liked(track, announce = true) {
   } else {
     const fromPlayer = sameTrack(track,playback.current);
     const source = fromPlayer ? ({direct:'youtube','sc-direct':'soundcloud'}[audio.state.mode] || audio.state.mode) : '';
-    const likedTrack=track.platform==='file' ? {...track,cover:''} : track;
+    const likedTrack=track.platform==='file' ? {...track,cover:''} : fromPlayer ? {...track,...playback.current} : track;
     addLike(source && source!=='local' ? {...likedTrack,playPlatform:source} : likedTrack);
     data.rejected = data.rejected.filter(key => key !== trackKey(track));
     if (announce) toast('Добавлено в «Мои лайки»');
@@ -1508,7 +1558,10 @@ async function playNativeSource(item,signal) {
     if(!await audio.playMedia([url],item.source==='soundcloud'?'sc-direct':'direct',{signal}))return false;
     if(signal?.aborted)return true;
     if(item.source==='youtube')playback.current.video=item.video;
-    else playback.scItem={...playback.current,url:item.url};
+    else {
+      playback.current.soundcloud=item.url;
+      playback.scItem={...playback.current,url:item.url};
+    }
     playback.loading=false;
     watchPlaybackStart(audio.state.mode);
     refreshPlayer();
@@ -1528,7 +1581,7 @@ async function findVideoItem(track,signal) {
 async function findVideoSource(track,signal) {
   const item=await findVideoItem(track,signal);
   if(!item || signal?.aborted)return null;
-  const streams=await directAudio(item.video,sourceSignal(signal,5500),item.instance).catch(()=>[]);
+  const streams=await directAudio(item.video,sourceSignal(signal,5500),item.instance,{preferMp4:appleMobile}).catch(()=>[]);
   return {provider:'youtube',streams,item};
 }
 async function findTrackSource(track,kind,signal) {
@@ -1585,11 +1638,11 @@ function prepareUpcomingWave() {
   });
 }
 function mobileSoundCloudOrder(streams) {
-  if(!mobileWeb || streams.length<2 || streams.snipped)return streams;
+  if(!mobileWeb || appleMobile || streams.length<2 || streams.snipped)return streams;
   return [...streams].sort((a,b)=>Number(a.hls)-Number(b.hls));
 }
 function prepareTrack(track) {
-  if(track?.platform==='file' && !(data.crossfade && audio.canCrossfade()))return;
+  if(track?.platform==='file' && !appleMobile && !(data.crossfade && audio.canCrossfade()))return;
   const provider=providerFor(track);
   const native=nativeSource(track,provider);
   const key=preparedKey(track,provider);
@@ -1744,9 +1797,9 @@ function tryCrossfade() {
   };
   if(media)audio.crossfade(media.source,media.kind,()=>claim(media.kind));
 }
-async function startTrack(track, {personal = false, source = '', automatic = false} = {}) {
+async function startTrack(track, {personal = false, source = '', automatic = false, continuation = false} = {}) {
   track=supportedTrack(track);
-  if(!track || (!(automatic&&listener.canContinuePlayback()) && !listener.authorized() && !await verifyPlaybackAccess(track)))return;
+  if(!track || (!((automatic||continuation)&&listener.canContinuePlayback()) && !listener.authorized() && !await verifyPlaybackAccess(track)))return;
   audio.unlock();
   clearTimeout(playbackStartTimer);
   clearWarmWave();
@@ -1780,7 +1833,7 @@ async function startTrack(track, {personal = false, source = '', automatic = fal
   // «Мои файлы»: играем прямо с устройства, без интернета. Если файла на этом устройстве нет
   // (лайк или история с другого устройства) — ищем песню онлайн, как обычный трек.
   if(track.platform==='file') {
-    const local=await fileAudioUrl(track.id);
+    const local=appleMobile ? cachedFileAudioUrl(track.id) || await fileAudioUrl(track.id) : await fileAudioUrl(track.id);
     if(signal.aborted)return;
     if(local) {
       if(await audio.playMedia([local],'local',{signal,track:androidMetadata(playback.current)})) {
@@ -1803,6 +1856,22 @@ async function startTrack(track, {personal = false, source = '', automatic = fal
   renderCurrentPage();
   if(prepared)playback.background=prepared.background;
   const native=nativeSource(track,kind);
+  if(appleMobile && prepared?.media && !prepared.media.source?.hls) {
+    const {source:ready,kind:mode}=prepared.media;
+    if(await audio.playMedia([ready],mode,{signal,startLimit:2800})) {
+      if(signal.aborted)return;
+      if(prepared.source?.provider==='youtube')playback.current.video=prepared.source.item.video;
+      if(prepared.source?.provider==='soundcloud') {
+        playback.scItem=prepared.source.item;
+        playback.current.soundcloud=playback.scItem.url;
+      }
+      playback.loading=false;
+      watchPlaybackStart(mode);
+      refreshPlayer();
+      return;
+    }
+    if(signal.aborted)return;
+  }
   if(kind==='youtube' && !document.hidden) {
     audio.warmProvider('youtube');
     const item=prepared?.video || await findVideoItem(track,signal);
@@ -1820,7 +1889,7 @@ async function startTrack(track, {personal = false, source = '', automatic = fal
         await Promise.any([
           nativeUrl,
           prepared?.pending ? beforeAbort(prepared.pending,directSignal).then(plan=>plan?.streams) :
-            directAudio(item.video,directSignal,item.instance).catch(()=>[])
+            directAudio(item.video,directSignal,item.instance,{preferMp4:appleMobile}).catch(()=>[])
         ].map(async result=>{
           const sources=await result;
           if(!sources?.length)throw new Error('YouTube audio unavailable');
@@ -1905,6 +1974,7 @@ async function playSoundCloud(item,signal,{startAt=0,streams=null}={}) {
   if(streams.snipped)return false;
   if(streams.length && await audio.playMedia(mobileSoundCloudOrder(streams),'sc-direct',{signal,track:androidMetadata({...playback.current,soundcloud:item.url})})) {
     if(signal?.aborted)return true;
+    playback.current.soundcloud=item.url;
     if(startAt>0)audio.seek(startAt);
     playback.loading=false;
     watchPlaybackStart('sc-direct');
@@ -1918,10 +1988,21 @@ function offerYoutube(track) {
     unavailableTrack();
     return;
   }
+  if(appleMobile && !document.hidden) {
+    playYoutubeInline(track,true);
+    return;
+  }
   playback.loading=false;
   playback.videoFallback={track,epoch:playback.epoch};
   audio.reset();
   refreshPlayer();
+}
+function revealYoutube() {
+  if(appleMobile) {
+    closeNow();
+    hideVibe();
+  }
+  youtubeInline.panel.scrollIntoView({block:'start'});
 }
 function playYoutubeInline(track,reveal) {
   playback.videoFallback=null;
@@ -1932,7 +2013,7 @@ function playYoutubeInline(track,reveal) {
   const alternate=matchingSoundCloud(track,sourceSignal(signal,3200),
     Promise.resolve(playback.background).then(pool=>pool?.soundcloud));
   playback.youtubeHandoff={alternate,signal,epoch:playback.epoch,pending:false};
-  if(reveal)youtubeInline.panel.scrollIntoView({block:'start'});
+  if(reveal)revealYoutube();
   watchPlaybackStart('youtube');
   refreshPlayer();
 }
@@ -1960,7 +2041,7 @@ async function handoffYoutubeInBackground() {
   // Сначала проверяем, что у SoundCloud есть полный трек, и только потом останавливаем YouTube.
   const streams=await soundCloudStream(alternate.url,sourceSignal(handoff.signal,9000),audio.canPlayHls()).catch(()=>[]);
   if(!streams.length || handoff.signal?.aborted || playback.youtubeHandoff!==handoff || handoff.epoch!==playback.epoch ||
-    audio.state.mode!=='youtube') {
+    audio.state.mode!=='youtube' || !audio.awaitingPlayback() || (!document.hidden && !androidInBackground)) {
     handoff.pending=false;
     return;
   }
@@ -1969,12 +2050,6 @@ async function handoffYoutubeInBackground() {
   if(!await playSoundCloud(alternate,handoff.signal,{startAt:time,streams}) && playback.youtubeHandoff===handoff) {
     unavailableTrack();
   }
-}
-function alternateAudioTrack(track) {
-  if(!isValidVideo(track.video))return track;
-  const title=track.title.replace(/\s*[[(](?:official(?: music)? (?:video|audio)|music video|lyrics?(?: video)?|visualizer)[\])]\s*$/i,'').trim();
-  const parts=title.match(/^(.+?)\s+[-–—]\s+(.+)$/);
-  return parts?{...track,artist:parts[1],title:parts[2]}:{...track,title};
 }
 async function playFallback(track,signal,force = false) {
   if(signal?.aborted || !sameTrack(track,playback.current))return;
@@ -2147,7 +2222,7 @@ async function advance(direction,{automatic=false,mediaControl=false}={}) {
     : next?.history?playedHistory.step(1):next?.track;
   if(!track) {
     if(direction<0){audio.seek(0);return;}
-    if(automatic && !playback.wave && playback.current) {
+    if((automatic || appleMobile) && !offlineMode && !playback.wave && playback.current && playback.current.platform!=='file') {
       playback.wave=true;
       playback.fromSearch=false;
       playback.likedShuffle=false;
@@ -2165,7 +2240,7 @@ async function advance(direction,{automatic=false,mediaControl=false}={}) {
   const index=next?.index??playback.queue.findIndex(item=>sameTrack(item,track));
   if(index>=0)playback.index=index;
   if(audio.skipAndroid(track.id))return;
-  await startTrack(track,{personal:playback.wave,automatic});
+  await startTrack(track,{personal:playback.wave,automatic,continuation:appleMobile});
 }
 function cancelWave() {
   clearTimeout(playbackStartTimer);
@@ -3000,10 +3075,11 @@ async function togglePlay() {
   }
   if (!audio.state.isPlaying && !listener.authorized() && !await verifyPlaybackAccess(playback.current))return;
   if (audio.state.mode) {
-    if(audio.state.mode==='youtube' && !audio.state.isPlaying)youtubeInline.panel.scrollIntoView({block:'start'});
+    if(audio.state.mode==='youtube' && !audio.state.isPlaying)revealYoutube();
     audio.toggle();
     if(audio.awaitingPlayback() && audio.state.time<1)watchPlaybackStart(audio.state.mode);
   }
+  else if(playback.videoFallback?.epoch===playback.epoch)playYoutubeInline(playback.videoFallback.track,true);
   else if (playback.wave || !playback.current) startWave();
   else startTrack(playback.current);
 }
@@ -3176,6 +3252,9 @@ document.addEventListener('click',async event => {
       startTrack(track);
       break;
     case 'track-menu': trackMenu(track,playlist);break;
+    case 'retry-downloads':
+      if(!offlineMode && downloadReport)downloadToDevice([...downloadReport.failed.map(item=>item.track),...downloadReport.pending]);
+      break;
     case 'download-track':
       if(track && !offlineMode){if(dialog.open)dialog.close();downloadToDevice([track]);}
       break;
@@ -3533,10 +3612,10 @@ document.addEventListener('input',event => {
   if (el.type !== 'range') return;
   const value = Number(el.value);
   if (el.id === 'seek' || el.id === 'now-seek') {
-    if(audio.state.mode==='youtube') {
-      youtubeSeek={input:el,epoch:audio.state.epoch,generation:audio.state.generation};
+    if(audio.state.mode==='youtube' || appleMobile) {
+      seekGesture||={input:el,epoch:audio.state.epoch,track:playback.current?.id};
       refreshPlayer();
-    } else audio.seek(value/1000*audio.state.total);
+    } else seekCurrent(value/1000*seekableDuration());
   } else if (el.id === 'volume') setVolume(value);
   else if (el.id === 'crossfade') {
     data.crossfade=value;
@@ -3566,12 +3645,39 @@ document.addEventListener('input',event => {
     audio.settings(data);save(data);range(el);
   }
 });
+function finishSeek(input) {
+  const gesture=seekGesture;
+  if(gesture?.input!==input)return;
+  seekGesture=null;
+  if(audio.state.epoch!==gesture.epoch || playback.current?.id!==gesture.track)return;
+  seekCurrent(Number(input.value)/1000*seekableDuration());
+}
+function positionSeekPointer(event) {
+  const gesture=seekGesture;
+  if(gesture?.pointer!==event.pointerId)return;
+  const {input}=gesture;
+  const rect=input.getBoundingClientRect();
+  if(rect.width>0)input.value=Math.round(Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width))*1000);
+  refreshPlayer();
+}
+document.addEventListener('pointerdown',event=>{
+  const input=event.target;
+  if(!appleMobile || !event.isPrimary || event.button!==0 ||
+    !['seek','now-seek'].includes(input.id) || input.disabled)return;
+  event.preventDefault();
+  input.setPointerCapture(event.pointerId);
+  seekGesture={input,epoch:audio.state.epoch,track:playback.current?.id,pointer:event.pointerId};
+  positionSeekPointer(event);
+});
+document.addEventListener('pointermove',positionSeekPointer);
 document.addEventListener('change',event=>{
   const input=event.target;
-  if(youtubeSeek?.input===input) {
-    const seek=youtubeSeek;
-    youtubeSeek=null;
-    if(audio.state.epoch===seek.epoch && audio.state.generation===seek.generation)audio.seek(Number(input.value)/1000*audio.state.total);
+  if(seekGesture?.input===input) {
+    if(seekGesture.pointer===undefined)finishSeek(input);
+    return;
+  }
+  if(appleMobile && ['seek','now-seek'].includes(input.id) && !input.disabled) {
+    seekCurrent(Number(input.value)/1000*seekableDuration());
     return;
   }
   if(input.id!=='taste-affinity' || data.wave.affinity===Number(input.value))return;
@@ -3584,9 +3690,14 @@ document.addEventListener('change',event=>{
     replenish(playback.automatic);
   } else prepareUpcomingWave();
 });
+document.addEventListener('pointerup',event=>{
+  if(seekGesture?.pointer!==event.pointerId)return;
+  positionSeekPointer(event);
+  finishSeek(event.target);
+});
 document.addEventListener('pointercancel',event=>{
-  if(youtubeSeek?.input!==event.target)return;
-  youtubeSeek=null;
+  if(seekGesture?.input!==event.target)return;
+  seekGesture=null;
   refreshPlayer();
 });
 document.addEventListener('keydown',event => {
@@ -3713,18 +3824,36 @@ $$('[data-track-swipe]').forEach(element=>bindTrackSwipe(element,async direction
 }));
 if(mediaSession) {
   const handlers={
-    play:()=>{if(!audio.state.isPlaying&&!audio.state.buffering)togglePlay();},
+    play:()=>{
+      if(playback.loading)return;
+      if(audio.state.mode)audio.resume();
+      else togglePlay();
+    },
     pause:()=>{if(playback.loading)stopPlayback();else audio.pause();},
-    nexttrack:()=>advance(1,{automatic:true,mediaControl:true}),
-    previoustrack:()=>advance(-1,{automatic:true,mediaControl:true}),
-    ...(appleMobile?{}:{
-      seekbackward:({seekOffset=10})=>audio.seek(audio.state.time-seekOffset),
-      seekforward:({seekOffset=10})=>audio.seek(audio.state.time+seekOffset)
-    }),
-    seekto:({seekTime})=>{if(Number.isFinite(seekTime))audio.seek(seekTime);}
+    nexttrack:()=>advance(1,{automatic:document.hidden || !appleMobile,mediaControl:true}),
+    previoustrack:()=>advance(-1,{automatic:document.hidden || !appleMobile,mediaControl:true}),
+    seekto:({seekTime})=>seekCurrent(seekTime)
   };
-  for(const [action,handler] of Object.entries(handlers)) {
-    try {mediaSession.setActionHandler(action,handler);} catch {}
+  if(!appleMobile) {
+    handlers.seekbackward=({seekOffset=10})=>seekCurrent(audio.state.time-seekOffset);
+    handlers.seekforward=({seekOffset=10})=>seekCurrent(audio.state.time+seekOffset);
+  }
+  const bindMediaActions=()=>{
+    for(const [action,handler] of Object.entries(handlers)) {
+      try {mediaSession.setActionHandler(action,handler);} catch {}
+    }
+  };
+  bindMediaActions();
+  if(appleMobile) {
+    const restoreNativeActions=()=>{
+      if(!['direct','sc-direct','local'].includes(audio.state.mode) ||
+        !primaryAudio.currentSrc || primaryAudio.readyState<2 || primaryAudio.ended)return;
+      // WebKit can create (or recreate) its Now Playing listener after page startup.
+      bindMediaActions();
+    };
+    primaryAudio.addEventListener('playing',restoreNativeActions);
+    document.addEventListener('visibilitychange',restoreNativeActions);
+    window.addEventListener('pageshow',restoreNativeActions);
   }
 }
 // Приложение Seele для Windows: кнопки в трее управляют плеером; приложение запоминает профиль и язык,

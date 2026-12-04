@@ -938,8 +938,9 @@ async function soundCloudAudio(link,downloadSignal) {
         options.signal=AbortSignal.any([options.signal,downloadSignal]);
         options.redirect='manual';
         for(let hop=0;hop<4;hop++) {
-          if(url.protocol!=='https:' || url.username || url.password || url.port ||
-            (url.origin!=='https://api-v2.soundcloud.com' && !/(^|\.)sndcdn\.com$/.test(url.hostname)))throw new Error('invalid_audio_host');
+          const trustedHost=url.hostname==='api-v2.soundcloud.com' ||
+            url.hostname==='playback.media-streaming.soundcloud.cloud' || /(^|\.)sndcdn\.com$/.test(url.hostname);
+          if(url.protocol!=='https:' || url.username || url.password || url.port || !trustedHost)throw new Error('invalid_audio_host');
           const response=await fetch(url.href,options);
           if(![301,302,303,307,308].includes(response.status))return response;
           await response.body?.cancel();

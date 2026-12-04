@@ -84,7 +84,7 @@ test('SoundCloud keeps its HLS format and offers progressive playback on fallbac
 });
 
 test('SoundCloud download accepts complete audio and rejects previews and foreign hosts', async t => {
-  let policy='ALLOW', location='https://cf-media.sndcdn.com/song.mp3';
+  let policy='ALLOW', location='https://playback.media-streaming.soundcloud.cloud/song.mp3';
   const upstream=t.mock.method(globalThis,'fetch',async target=>{
     const url=new URL(target);
     if(url.pathname==='/resolve')return Response.json({kind:'track',policy,duration:180000,
@@ -101,13 +101,13 @@ test('SoundCloud download accepts complete audio and rejects previews and foreig
   policy='SNIP';
   assert.equal((await download()).status,404);
   policy='ALLOW';
-  location='https://unrelated.example/song.mp3';
+  location='https://playback.media-streaming.soundcloud.cloud.unrelated.example/song.mp3';
   assert.equal((await download()).status,404);
   assert.ok(!upstream.mock.calls.some(call=>String(call.arguments[0])===location));
 });
 
 test('SoundCloud download follows media redirects and falls back to complete AAC', async t => {
-  const cdn='https://cf-media.sndcdn.com';
+  const cdn='https://playback.media-streaming.soundcloud.cloud';
   let seconds=180;
   t.mock.method(globalThis,'fetch',async target=>{
     const url=new URL(target);
