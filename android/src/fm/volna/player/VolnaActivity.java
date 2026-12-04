@@ -58,6 +58,7 @@ public final class VolnaActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        SeeleUpdates.attach(this);
         web = new KeepAliveWebView(this);
         web.setBackgroundColor(Color.rgb(8, 8, 8));
         web.getSettings().setJavaScriptEnabled(true);

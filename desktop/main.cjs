@@ -207,7 +207,9 @@ function refreshTray() {
       click: item => { settings.closeToTray = item.checked; saveSettings(); } },
     { label: translate('DNS для России (Comss.one)'), type: 'checkbox', checked: settings.dns,
       click: item => { settings.dns = item.checked; saveSettings(); applyDns(); openSite(); } },
-    { label: translate('Проверить обновления'), click: () => checkUpdates(true) },
+    updateReady
+      ? { label: translate('Установить обновление и перезапустить'), click: () => updater.quitAndInstall(false, true) }
+      : { label: translate('Проверить обновления'), click: () => checkUpdates(true) },
     { type: 'separator' },
     { label: translate('Выход'), click: () => { quitting = true; app.quit(); } }
   ]));
@@ -215,22 +217,40 @@ function refreshTray() {
 
 // ---------- Автообновление: новые версии берутся из релизов GitHub (Fryzzlik/Seele-Music) ----------
 let updater = null;
+let updateReady = false;
+let updateCheck = null;
+function notifyUpdate(body, title = 'Seele') {
+  if (!Notification.isSupported()) return;
+  const notice = new Notification({title,body,icon:iconPath});
+  notice.show();
+  return notice;
+}
 function checkUpdates(manual = false) {
-  if (!app.isPackaged) return;
+  if (!app.isPackaged || updateReady) return;
   try {
-    updater ??= require('electron-updater').autoUpdater;
-    updater.autoDownload = true;
-    updater.autoInstallOnAppQuit = true;
-    updater.removeAllListeners();
-    updater.on('update-downloaded', info => {
-      if (Notification.isSupported()) new Notification({ title: translate('Обновление Seele готово') + ' · ' + info.version,
-        body: translate('Установится, когда вы закроете Seele через «Выход» в трее.'), icon: iconPath }).show();
-    });
-    if (manual) updater.once('update-not-available', () => {
-      if (Notification.isSupported()) new Notification({ title: 'Seele', body: translate('У вас последняя версия') + ' · ' + app.getVersion(), icon: iconPath }).show();
-    });
-    updater.checkForUpdates().catch(() => {});
-  } catch {}
+    if (!updater) {
+      updater = require('electron-updater').autoUpdater;
+      updater.autoDownload = true;
+      updater.autoInstallOnAppQuit = true;
+      updater.on('error', error => console.warn('Seele updater:', error.message));
+      updater.on('update-downloaded', info => {
+        updateReady = true;
+        refreshTray();
+        const notice = notifyUpdate(translate('Установится, когда вы закроете Seele через «Выход» в трее.'),
+          translate('Обновление Seele готово') + ' · ' + info.version);
+        notice?.on('click',showWindow);
+      });
+    }
+    updateCheck ??= updater.checkForUpdates().finally(() => { updateCheck = null; });
+    if (manual) {
+      updateCheck.then(result => {
+        if (!result?.isUpdateAvailable) notifyUpdate(translate('У вас последняя версия') + ' · ' + app.getVersion());
+      }).catch(() => notifyUpdate(translate('Не удалось проверить обновления.')));
+    } else updateCheck.catch(() => {});
+  } catch (error) {
+    console.warn('Seele updater:', error.message);
+    if (manual) notifyUpdate(translate('Не удалось проверить обновления.'));
+  }
 }
 
 // ---------- Связь со страницей (preload.cjs) ----------
