@@ -11,6 +11,9 @@
 - `drizzle/` — миграции базы D1.
 - `translations.psv` — переводы `русский|english|deutsch`.
 - `android/` — исходники Android-приложения.
+- [`android/upgrade-legacy/`](android/upgrade-legacy/) — исходники обновляемой части Android 4.7 и сборка на базе опубликованного APK.
+- `desktop/` — приложение Windows и автообновление из GitHub Releases.
+- `ios/` — исходники экспериментального iOS-плеера с офлайн-библиотекой.
 - `tests/` — тесты (`node tests/<имя>.mjs`).
 
 ## Запуск

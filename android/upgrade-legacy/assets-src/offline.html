@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Seele — нет связи</title>
+<style>
+  html,body{margin:0;min-height:100%;background:#080808;color:#f6f4ff;font:16px/1.5 system-ui,sans-serif}
+  main{min-height:100vh;display:grid;place-items:center;padding:22px;box-sizing:border-box}
+  .card{width:100%;max-width:420px;background:#141414;border:1px solid #262626;border-radius:20px;padding:24px;box-sizing:border-box}
+  h1{margin:0 0 8px;font-size:22px}
+  p{color:#a8a8b3;margin:0 0 18px;font-size:15px}
+  .buttons{display:grid;gap:10px}
+  button{font:inherit;padding:13px 16px;border-radius:999px;border:1px solid #333;background:transparent;color:#f6f4ff;text-align:left}
+  button.main{background:#f6f4ff;color:#080808;border-color:#f6f4ff;font-weight:600;text-align:center}
+  small{display:block;color:#a8a8b3;font-size:13px;margin-top:2px}
+  .foot{margin-top:16px;font-size:13px;color:#8a8a96}
+  #done{display:none;color:#a78bff;margin-top:12px;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <h1>Нет связи с Seele</h1>
+    <p id="why">Сайт не открылся. Проверь интернет — или выбери, что сделать.</p>
+    <div class="buttons">
+      <button class="main" id="retry">Повторить</button>
+      <button id="offline">Открыть без интернета<small>Играют «Мои файлы» — своя музыка с телефона</small></button>
+      <button id="dns">Включить DNS для России<small>Скопирую адрес и открою настройки сети: вставь его в «Частный DNS»</small></button>
+    </div>
+    <div id="done">Скопировано: dns.comss.one. Вставь в «Частный DNS» → «Имя хоста», вернись и нажми «Повторить».</div>
+    <div class="foot">Состояние серверов: status.seele-music.cc · Помощь: @seele_manager в Telegram</div>
+  </div>
+</main>
+<script>
+  var app = window.SeeleNative;
+  if ('%REASON%' === 'timeout') document.getElementById('why').textContent = 'Сайт слишком долго не отвечает. Проверь интернет — или выбери, что сделать.';
+  document.getElementById('retry').onclick = function () { app && app.retry(); };
+  document.getElementById('offline').onclick = function () { app && app.openOffline(); };
+  document.getElementById('dns').onclick = function () {
+    if (app && app.openDnsSettings('dns.comss.one')) document.getElementById('done').style.display = 'block';
+  };
+  // Пока экран открыт, тихо пробуем снова каждые 30 секунд.
+  setTimeout(function () { app && app.retry(); }, 30000);
+</script>
+</body>
+</html>
