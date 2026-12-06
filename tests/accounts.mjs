@@ -26,6 +26,48 @@ const mail=registrationMailFixture(env);
 const register=details=>mail.register(post,details);
 
 test('codes are gone', async()=>{assert.equal((await post('/api/access/login',{code:'1234'})).status,410);});
+test('optional email codes protect password and Google sign-in and require confirmation to disable',async()=>{
+  const path='/api/auth/two-step';
+  const details={email:'two-step@example.test',password:'test-password-123',handle:'two_step_user'};
+  const cookie=cookieOf(await register(details));
+  const change=(cookie,body)=>handler.fetch(new Request(origin+path,{
+    method:'POST',headers:{Origin:origin,Cookie:cookie,'Content-Type':'application/json'},body:JSON.stringify(body)
+  }),env);
+  assert.equal((await get(path)).status,401);
+  assert.deepEqual(await (await get(path,cookie)).json(),{enabled:false,available:true});
+  const start=await change(cookie,{enabled:true});
+  assert.equal(start.status,202);
+  const activation={challenge:(await start.json()).challenge,code:mail.inbox.get(details.email)};
+  assert.equal((await post('/api/auth/login/code',activation)).status,400);
+  assert.deepEqual(await (await get(path,cookie)).json(),{enabled:false,available:true});
+  assert.equal((await (await change(cookie,{enabled:true,...activation})).json()).enabled,true);
+  const login=await post('/api/auth/login',details);
+  assert.equal(login.status,202);
+  assert.equal(login.headers.get('Set-Cookie'),null);
+  const verification={challenge:(await login.json()).challenge,code:mail.inbox.get(details.email)};
+  assert.equal((await change(cookie,{enabled:false,...verification})).status,400);
+  assert.equal((await post('/api/auth/login/code',{...verification,code:verification.code==='111111'?'222222':'111111'})).status,400);
+  const results=await Promise.all([post('/api/auth/login/code',verification),post('/api/auth/login/code',verification)]);
+  assert.deepEqual(results.map(response=>response.status).sort(),[200,400]);
+  assert.ok(results.find(response=>response.status===200).headers.get('Set-Cookie'));
+  const disable=await change(cookie,{enabled:false});
+  assert.equal(disable.status,202);
+  assert.deepEqual(await (await get(path,cookie)).json(),{enabled:true,available:true});
+  assert.equal((await (await change(cookie,{enabled:false,challenge:(await disable.json()).challenge,code:mail.inbox.get(details.email)})).json()).enabled,false);
+  assert.ok((await post('/api/auth/login',details)).headers.get('Set-Cookie'));
+
+  const googleEmail='google-two-step@example.test';
+  const google=async()=>post('/api/auth/google',{credential:await googleToken({sub:'google-two-step',email:googleEmail,email_verified:true})});
+  const googleCookie=cookieOf(await google());
+  const googleStart=await change(googleCookie,{enabled:true});
+  assert.equal(googleStart.status,202);
+  assert.equal((await change(googleCookie,{enabled:true,challenge:(await googleStart.json()).challenge,code:mail.inbox.get(googleEmail)})).status,200);
+  const googleLogin=await google();
+  assert.equal(googleLogin.status,202);
+  assert.equal(googleLogin.headers.get('Set-Cookie'),null);
+  const googleProof={challenge:(await googleLogin.json()).challenge,code:mail.inbox.get(googleEmail)};
+  assert.ok((await post('/api/auth/login/code',googleProof)).headers.get('Set-Cookie'));
+});
 test('email codes gate registration, expire, and limit guesses and resends',async()=>{
   const details={email:'otp@example.test',password:'example-password-123',handle:'verify_me'};
   const submit=extra=>post('/api/auth/register',{...details,...extra});

@@ -54,7 +54,7 @@ async function openSession(db,accountId) {
   return {'Set-Cookie':rememberSession(token,sessionLifetime/1000)};
 }
 async function memberState(db,id) {
-  return db.prepare('SELECT id,disabled_at AS disabledAt FROM volna_members WHERE id=?').bind(id).first();
+  return db.prepare('SELECT id,email,disabled_at AS disabledAt,email_two_step AS emailTwoStep FROM volna_members WHERE id=?').bind(id).first();
 }
 async function createMember(db,{name,email}) {
   const id='member:'+crypto.randomUUID();
@@ -62,8 +62,8 @@ async function createMember(db,{name,email}) {
     .bind(id,(name||email.split('@')[0]||'Слушатель').slice(0,80),Date.now(),email||null).run();
   return id;
 }
-async function signedIn(db,accountId) {
-  const member=await memberState(db,accountId);
+async function signedIn(db,accountId,member=null) {
+  member??=await memberState(db,accountId);
   if(!member)return accessReply({error:'account_missing'},404);
   if(member.disabledAt!==null)return accessReply({error:'member_disabled'},403);
   return accessReply({ok:true,next:'/'},200,await openSession(db,accountId));
@@ -77,23 +77,35 @@ const registrationMail={
   en:['Seele verification code','Your Seele registration code: ','The code expires in 10 minutes. If you did not sign up, ignore this email.'],
   de:['Seele-Bestätigungscode','Dein Registrierungscode für Seele: ','Der Code ist 10 Minuten gültig. Wenn du dich nicht registriert hast, ignoriere diese E-Mail.']
 };
+const twoStepMail={
+  ru:['Код безопасности Seele','Код безопасности: ','Код действует 10 минут. Если ты не запрашивал код, проигнорируй письмо.'],
+  en:['Seele security code','Your security code: ','The code expires in 10 minutes. If you did not request it, ignore this email.'],
+  de:['Seele-Sicherheitscode','Dein Sicherheitscode: ','Der Code ist 10 Minuten gültig. Wenn du ihn nicht angefordert hast, ignoriere diese E-Mail.']
+};
+const mailReady=env=>Boolean(env.RESEND_API_KEY && env.SEELE_VERIFICATION_FROM && env.SEELE_REGISTRATION_CODE_KEY);
+const emailCodeKey=env=>crypto.subtle.importKey('raw',authEncoder.encode(env.SEELE_REGISTRATION_CODE_KEY),
+  {name:'HMAC',hash:'SHA-256'},false,['sign']);
+const validEmailChallenge=({challenge,code})=>typeof challenge==='string' && /^[a-f0-9-]{36}$/.test(challenge) &&
+  typeof code==='string' && /^\d{6}$/.test(code);
 async function registrationDigest(key,value) {
   return b64url(await crypto.subtle.sign('HMAC',key,authEncoder.encode(value)));
 }
-async function sendRegistrationCode(env,request,email,code,challenge) {
-  const [subject,intro,note]=registrationMail[selectedLanguage(request)]||registrationMail.ru;
+async function sendEmailCode(env,request,email,code,challenge,mail=registrationMail) {
+  const [subject,intro,note]=mail[selectedLanguage(request)]||mail.ru;
   const response=await fetch('https://api.resend.com/emails',{
     method:'POST',signal:AbortSignal.timeout(8000),
-    headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'seele-register-'+challenge},
+    headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'seele-code-'+challenge},
     body:JSON.stringify({from:env.SEELE_VERIFICATION_FROM,to:[email],subject,text:intro+code+'\n\n'+note})
   });
   return response.ok;
 }
-async function startRegistrationCode(db,env,request,key,email,emailKey,now) {
-  const challenge=crypto.randomUUID();
+function newEmailCode() {
   const number=new Uint32Array(1);
   do {crypto.getRandomValues(number);} while(number[0]>=4294000000);
-  const code=String(number[0]%1000000).padStart(6,'0');
+  return String(number[0]%1000000).padStart(6,'0');
+}
+async function startRegistrationCode(db,env,request,key,email,emailKey,now) {
+  const challenge=crypto.randomUUID(),code=newEmailCode();
   const digest=await registrationDigest(key,challenge+':'+code);
   const [,saved]=await db.batch([
     db.prepare('DELETE FROM volna_registration_codes WHERE expires_at<=?').bind(now),
@@ -104,7 +116,7 @@ async function startRegistrationCode(db,env,request,key,email,emailKey,now) {
       .bind(emailKey,challenge,digest,now+registrationCodeLifetime,now+registrationResendDelay,now)
   ]);
   if(!saved.results.length)return accessReply({error:'code_send_wait'},429);
-  if(!await sendRegistrationCode(env,request,email,code,challenge).catch(()=>false)) {
+  if(!await sendEmailCode(env,request,email,code,challenge).catch(()=>false)) {
     await db.prepare('UPDATE volna_registration_codes SET attempts=? WHERE email_key=? AND challenge=?')
       .bind(registrationMaxAttempts,emailKey,challenge).run();
     return accessReply({error:'mail_unavailable'},503);
@@ -131,15 +143,12 @@ async function registerWithPassword(request,url,env) {
   if(taken)return accessReply({error:'email_taken'},409);
   if(handle && await db.prepare('SELECT 1 FROM volna_listener_profiles WHERE handle=?').bind(handle).first())
     return accessReply({error:'handle_taken'},422);
-  if(!env.RESEND_API_KEY || !env.SEELE_VERIFICATION_FROM || !env.SEELE_REGISTRATION_CODE_KEY)
-    return accessReply({error:'mail_unavailable'},503);
-  const key=await crypto.subtle.importKey('raw',authEncoder.encode(env.SEELE_REGISTRATION_CODE_KEY),
-    {name:'HMAC',hash:'SHA-256'},false,['sign']);
+  if(!mailReady(env))return accessReply({error:'mail_unavailable'},503);
+  const key=await emailCodeKey(env);
   const emailKey=await registrationDigest(key,'email:'+email);
   if(body.challenge===undefined && body.code===undefined)return startRegistrationCode(db,env,request,key,email,emailKey,now);
   const {challenge,code}=body;
-  if(typeof challenge!=='string' || !/^[a-f0-9-]{36}$/.test(challenge) || typeof code!=='string' || !/^\d{6}$/.test(code))
-    return accessReply({error:'invalid_code'},400);
+  if(!validEmailChallenge(body))return accessReply({error:'invalid_code'},400);
   const digest=await registrationDigest(key,challenge+':'+code);
   const verified=await db.prepare('UPDATE volna_registration_codes SET attempts=CASE WHEN digest=? THEN ? ELSE attempts+1 END '+
     'WHERE email_key=? AND challenge=? AND expires_at>? AND attempts<? RETURNING digest=? AS verified')
@@ -175,7 +184,7 @@ async function loginWithPassword(request,url,env) {
   }
   if(!sameText(await passwordHash(password,row.salt,row.iterations),row.hash))
     return accessReply({error:'wrong_password'},400);
-  return signedIn(db,row.id);
+  return startMemberLogin(request,env,row.id,true);
 }
 async function loginWithGoogle(request,url,env) {
   if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
@@ -197,7 +206,76 @@ async function loginWithGoogle(request,url,env) {
     await db.prepare("INSERT INTO volna_identities (provider,subject,account_id,email,created_at) VALUES ('google',?,?,?,?)")
       .bind(claims.sub,id,email||null,now).run();
   }
-  return signedIn(db,id);
+  return startMemberLogin(request,env,id);
+}
+async function startMemberLogin(request,env,id,rateChecked=false) {
+  const member=await memberState(env.DB,id);
+  if(!member?.emailTwoStep || member.disabledAt!==null)return signedIn(env.DB,id,member);
+  if(!rateChecked && !await loginAllowed(env.DB,request,Date.now()))return accessReply({error:'try_later'},429);
+  return issueTwoStepCode(request,env,member,'login');
+}
+async function issueTwoStepCode(request,env,member,purpose) {
+  if(!mailReady(env))return accessReply({error:'mail_unavailable'},503);
+  if(!validEmail(member.email||''))return accessReply({error:'invalid_email'},400);
+  const now=Date.now(),challenge=crypto.randomUUID(),code=newEmailCode();
+  const digest=await registrationDigest(await emailCodeKey(env),challenge+':'+code+':'+member.email);
+  const db=env.DB;
+  const [,saved]=await db.batch([
+    db.prepare('DELETE FROM volna_two_step_codes WHERE expires_at<=?').bind(now),
+    db.prepare('INSERT INTO volna_two_step_codes (account_id,purpose,challenge,digest,expires_at,resend_at) VALUES (?,?,?,?,?,?) '+
+      'ON CONFLICT(account_id,purpose) DO UPDATE SET challenge=excluded.challenge,digest=excluded.digest,'+
+      'expires_at=excluded.expires_at,resend_at=excluded.resend_at,attempts=0 '+
+      'WHERE volna_two_step_codes.resend_at<=? RETURNING challenge')
+      .bind(member.id,purpose,challenge,digest,now+registrationCodeLifetime,now+registrationResendDelay,now)
+  ]);
+  if(!saved.results.length)return accessReply({error:'code_send_wait'},429);
+  if(!await sendEmailCode(env,request,member.email,code,challenge,twoStepMail).catch(()=>false)) {
+    await db.prepare('UPDATE volna_two_step_codes SET attempts=? WHERE challenge=?').bind(registrationMaxAttempts,challenge).run();
+    return accessReply({error:'mail_unavailable'},503);
+  }
+  return accessReply({challenge,resendAfter:registrationResendDelay/1000},202);
+}
+async function verifyTwoStepCode(env,member,purpose,{challenge,code}) {
+  const digest=await registrationDigest(await emailCodeKey(env),challenge+':'+code+':'+member.email);
+  const result=await env.DB.prepare('UPDATE volna_two_step_codes SET attempts=CASE WHEN digest=? THEN ? ELSE attempts+1 END '+
+    'WHERE account_id=? AND purpose=? AND challenge=? AND expires_at>? AND attempts<? RETURNING digest=? AS verified')
+    .bind(digest,registrationMaxAttempts,member.id,purpose,challenge,Date.now(),registrationMaxAttempts,digest).first();
+  return Boolean(result?.verified);
+}
+async function finishTwoStepLogin(request,url,env) {
+  if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
+  const body=await accessInput(request,url);
+  if(!body || !validEmailChallenge(body))return accessReply({error:'invalid_code'},400);
+  if(!mailReady(env))return accessReply({error:'mail_unavailable'},503);
+  if(!await loginAllowed(env.DB,request,Date.now()))return accessReply({error:'try_later'},429);
+  const member=await env.DB.prepare('SELECT m.id,m.email,m.disabled_at AS disabledAt FROM volna_two_step_codes c '+
+    "JOIN volna_members m ON m.id=c.account_id WHERE c.challenge=? AND c.purpose='login' AND m.email_two_step=1")
+    .bind(body.challenge).first();
+  if(!member || member.disabledAt!==null || !await verifyTwoStepCode(env,member,'login',body))
+    return accessReply({error:'invalid_code'},400);
+  return signedIn(env.DB,member.id);
+}
+async function emailTwoStepSettings(request,url,env,account) {
+  const member=await memberState(env.DB,account.id);
+  if(!member || member.disabledAt!==null)return accessReply({error:'sign_in_required'},401);
+  const state={enabled:Boolean(member.emailTwoStep),available:validEmail(member.email||'') && mailReady(env)};
+  if(request.method==='GET')return accessReply(state);
+  if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
+  const body=await accessInput(request,url);
+  if(!body || typeof body.enabled!=='boolean')return accessReply({error:'invalid_request'},400);
+  if(body.enabled===state.enabled)return accessReply(state);
+  if(!state.available)return accessReply({error:'mail_unavailable'},503);
+  if(!await loginAllowed(env.DB,request,Date.now()))return accessReply({error:'try_later'},429);
+  const purpose=body.enabled?'enable':'disable';
+  if(body.challenge===undefined && body.code===undefined)return issueTwoStepCode(request,env,member,purpose);
+  if(!validEmailChallenge(body) || !await verifyTwoStepCode(env,member,purpose,body))
+    return accessReply({error:'invalid_code'},400);
+  await env.DB.batch([
+    env.DB.prepare('UPDATE volna_members SET email_two_step=? WHERE id=? AND email=? AND disabled_at IS NULL')
+      .bind(Number(body.enabled),member.id,member.email),
+    env.DB.prepare('DELETE FROM volna_two_step_codes WHERE account_id=?').bind(member.id)
+  ]);
+  return accessReply({enabled:body.enabled,available:true});
 }
 // Old clients can still submit the former confirmation screen.
 async function finishMusicOnboarding(request,url,account) {

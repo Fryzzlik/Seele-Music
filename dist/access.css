@@ -101,7 +101,8 @@ dialog::backdrop { background: #000c; }
 p b{color:var(--text)}
 .app-pair{margin-bottom:6px}
 .app-pair h1{margin-bottom:4px}
-.google-app-button{width:100%}
+.google-app-button{display:flex;align-items:center;justify-content:center;gap:10px;width:100%}
+.google-app-button svg{flex:none}
 .legal-links{text-align:center;font-size:.82rem;margin-top:16px}
 .legal-links a{color:var(--muted)}
 .legal-page .access-card p{margin-top:.8rem}

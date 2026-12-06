@@ -1140,3 +1140,14 @@ Seele — нет связи|Seele — offline|Seele — offline
 Введи шесть цифр из письма.|Enter the six digits from the email.|Gib die sechs Ziffern aus der E-Mail ein.
 Подожди минуту перед повторной отправкой кода.|Wait one minute before requesting another code.|Warte eine Minute, bevor du einen neuen Code anforderst.
 Не удалось отправить код. Попробуй позже.|Could not send the code. Try again later.|Der Code konnte nicht gesendet werden. Versuche es später erneut.
+Двухэтапный вход|Two-step sign-in|Anmeldung in zwei Schritten
+При входе Seele будет запрашивать код из письма.|Seele will ask for an email code when you sign in.|Seele fragt bei der Anmeldung nach einem Code aus deiner E-Mail.
+Включить двухэтапный вход|Enable two-step sign-in|Anmeldung in zwei Schritten aktivieren
+Выключить двухэтапный вход|Disable two-step sign-in|Anmeldung in zwei Schritten deaktivieren
+Двухэтапный вход включён.|Two-step sign-in is enabled.|Die Anmeldung in zwei Schritten ist aktiviert.
+Двухэтапный вход выключен.|Two-step sign-in is disabled.|Die Anmeldung in zwei Schritten ist deaktiviert.
+Двухэтапный вход сейчас недоступен для этого аккаунта.|Two-step sign-in is currently unavailable for this account.|Die Anmeldung in zwei Schritten ist für dieses Konto derzeit nicht verfügbar.
+Не удалось обновить настройки входа.|Could not update sign-in settings.|Die Anmeldeeinstellungen konnten nicht aktualisiert werden.
+Начать вход заново|Start sign-in again|Anmeldung neu starten
+Подтвердить вход|Confirm sign-in|Anmeldung bestätigen
+Подтвердить|Confirm|Bestätigen

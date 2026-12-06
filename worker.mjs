@@ -42,6 +42,7 @@ export default {
       if(path==='/api/auth/register')return await registerWithPassword(request,url,env);
       if(path==='/api/auth/login')return await loginWithPassword(request,url,env);
       if(path==='/api/auth/google')return await loginWithGoogle(request,url,env);
+      if(path==='/api/auth/login/code')return await finishTwoStepLogin(request,url,env);
       if(path==='/api/auth/pair/redeem')return await redeemAppPair(request,url,env);
       if(readMethods.has(request.method) && (path==='/privacy' || path==='/terms'))return legalPage(path.slice(1),language);
       if(path==='/api/premium/webhook')return await premiumWebhook(request,env);
@@ -55,6 +56,7 @@ export default {
       if(path==='/api/account/likes')return await accountLikes(request,url,env?.DB,account);
       if(path.startsWith('/api/')) {
         if(!account)return accessReply({error:'sign_in_required'},401);
+        if(path==='/api/auth/two-step')return await emailTwoStepSettings(request,url,env,account);
         if(path==='/api/admin/creator-badge')return await setCreatorBadge(request,url,env,account);
         if(path.startsWith('/api/community/'))return await communityApi(request,url,env.DB,account);
         if(path==='/api/devices/socket')return await deviceSocket(request,url,env,account);

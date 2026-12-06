@@ -2,7 +2,7 @@ import catalog from './catalog.js?v=2';
 import {createLikesSync} from './likes-sync.js?v=28';
 import {tasteProfile,wavePlan,orderWave,waveModes,waveLanguage,trackLanguage,artistOf,matchesWave,waveMoodEvidence} from './taste.js?v=11';
 import {previewBpm} from './wave-tempo.js';
-import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets} from './design.js?v=23';
+import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets} from './design.js?v=24';
 import {startVisualizer} from './visual.js?v=8';
 import {bindVisualRotation,phoneViewport} from './drag.js?v=4';
 import {searchTypes,groupedTracks,recentQuery} from './phone.js?v=9';
@@ -24,7 +24,7 @@ import {creatorBadge} from './premium-ui.js?v=22';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
 import {canDownload,createAutoDownloads,downloadTrack} from './downloads.js?v=16';
 import {playlistCoverStorage} from './playlist-covers.js?v=1';
-import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save, browserProfile, playlistLimit, trackLimit} from './ui.js?v=41';
+import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save, browserProfile, playlistLimit, trackLimit} from './ui.js?v=42';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -353,22 +353,30 @@ function recents() {
   loadPhoneFeed();
 }
 async function loadCommunityFeed() {
-  if(offlineMode || navigator.onLine===false || Date.now()<communityFeedRetry)return;
+  if(offlineMode || navigator.onLine===false || Date.now()<communityFeedRetry ||
+    !data.style.communityTracks && !data.style.communityPlaylists)return;
   communityFeedRetry=Date.now()+5*60000;
   try {
     const {tracks,playlists}=await communityRequest('discovery',{signal:AbortSignal.timeout(8000)});
+    playScopes.communityHome=tracks;
     const sections=[
       ['Треки сообщества','tracks',tracks.map(track=>libraryCard(track.title,track.artist,'music',track,
-        'data-view="published-track" data-id="'+esc(playerRoute(track.url).id)+'"'))],
+        'data-action="track" data-scope="communityHome" data-id="'+storeTrack(track)+'"'))],
       ['Плейлисты сообщества','playlists',playlists.map(playlist=>libraryCard(playlist.title,playlist.count+' треков','folder',null,
         'data-view="published-playlist" data-id="'+esc(playerRoute(playlist.url).id)+'"'))]
     ];
     $('#community-home').innerHTML=sections.filter(([, ,cards])=>cards.length).map(([title,type,cards])=>
-      '<section class="catalog-section"><header><h2>'+title+'</h2>'+
+      '<section class="catalog-section" data-community-section="'+type+'"><header><h2>'+title+'</h2>'+
       '<button class="text-button" data-action="browse-community" data-value="'+type+'">Смотреть все</button></header>'+
       '<div class="library-grid community-grid">'+cards.join('')+'</div></section>').join('');
+    updateCommunityVisibility();
   } catch {
     communityFeedRetry=Date.now()+30000;
+  }
+}
+function updateCommunityVisibility() {
+  for(const section of $('#community-home').children) {
+    section.hidden=section.dataset.communitySection==='tracks'?!data.style.communityTracks:!data.style.communityPlaylists;
   }
 }
 function drawPhoneFeed() {
@@ -923,10 +931,75 @@ function renderSettings() {
   page.innerHTML = head('Настройки','Настрой фон, визуализатор, плеер и расположение элементов.',btn('Вайб-режим','vibe','maximize',true)) +
     '<div class="settings-stack"><section class="setting">'+languagePicker('Язык интерфейса')+'</section>'+
     '<section class="setting account-setting"><h2>Аккаунт</h2><div class="listener-nav">'+
-    '<button class="outline-button" data-view="profile">'+icon('person')+'Мой профиль</button></div></section>'+
+    '<button class="outline-button" data-view="profile">'+icon('person')+'Мой профиль</button></div>'+
+    (offlineMode?'':'<div id="email-two-step" hidden><h3>Двухэтапный вход</h3>'+
+      '<p class="studio-note">При входе Seele будет запрашивать код из письма.</p><button class="outline-button" type="button"></button>'+
+      '<p class="page-status" role="status" hidden></p></div>')+'</section>'+
     discordSection()+dnsSection()+
     designControls(data,{esc,icon,chip,btn,themes,visualNames,premium:premiumActive})+'</div>';
   if(window.seeleDesktop?.discordSettings)bindDiscordSettings();
+  if(!offlineMode)bindEmailTwoStep();
+}
+async function twoStepRequest(body) {
+  const options=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{};
+  const response=await fetch('/api/auth/two-step',{...options,cache:'no-store',signal:AbortSignal.timeout(12000)});
+  const result=await response.json();
+  if(response.ok)return result;
+  const errors={
+    invalid_code:'Код неверный или больше не действует.',
+    code_send_wait:'Подожди минуту перед повторной отправкой кода.',
+    try_later:'Слишком много попыток. Попробуй позже.'
+  };
+  throw new Error(errors[result.error]||'Не удалось обновить настройки входа.');
+}
+async function bindEmailTwoStep() {
+  const box=$('#email-two-step'),button=box.querySelector('button'),status=box.querySelector('[role="status"]');
+  let state;
+  const update=()=>{
+    box.hidden=false;
+    button.textContent=state.enabled?'Выключить двухэтапный вход':'Включить двухэтапный вход';
+    button.disabled=!state.available;
+    status.hidden=state.available;
+    status.textContent=state.available?'':'Двухэтапный вход сейчас недоступен для этого аккаунта.';
+  };
+  try {state=await twoStepRequest();}
+  catch {state={enabled:false,available:false};}
+  if(!box.isConnected)return;
+  update();
+  button.addEventListener('click',async()=>{
+    const enabled=!state.enabled;
+    button.disabled=true;
+    status.hidden=true;
+    try {
+      const start=await twoStepRequest({enabled});
+      if(!box.isConnected)return;
+      if(!start.challenge){state=start;update();return;}
+      modal(button.textContent,'<form id="two-step-form" class="dialog-list">'+
+        '<p>Проверь почту. Код действует 10 минут.</p>'+
+        '<label>Код из письма<input class="field" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>'+
+        '<p class="page-status" role="status" hidden></p><button class="primary-button">Подтвердить</button></form>');
+      const form=$('#two-step-form'),field=form.elements.code,confirm=form.querySelector('button'),error=form.querySelector('[role="status"]');
+      field.focus();
+      form.addEventListener('submit',async event=>{
+        event.preventDefault();
+        if(confirm.disabled)return;
+        confirm.disabled=true;
+        error.hidden=true;
+        try {
+          state=await twoStepRequest({enabled,challenge:start.challenge,code:field.value});
+          update();
+          if(form.isConnected && dialog.open)dialog.close();
+          toast(state.enabled?'Двухэтапный вход включён.':'Двухэтапный вход выключен.');
+        } catch(failure) {
+          error.textContent=failure.message;
+          error.hidden=false;
+        } finally {confirm.disabled=false;}
+      });
+    } catch(error) {
+      status.textContent=error.message;
+      status.hidden=false;
+    } finally {button.disabled=!state.available;}
+  });
 }
 function discordSection() {
   if(!window.seeleDesktop?.discordSettings)return '';
@@ -1054,6 +1127,7 @@ function theme() {
   $('#home-greeting').textContent = time < 6 ? 'Доброй ночи' : time < 12 ? 'Доброе утро' : time < 18 ? 'Добрый день' : 'Добрый вечер';
   $('#mix-section').hidden = !style.mixes;
   $('#home-history').hidden = !style.history;
+  updateCommunityVisibility();
   $('#vibe-clock').hidden = style.clock === 'off';
   updateCoverBackdrop();
 }

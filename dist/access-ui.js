@@ -62,11 +62,15 @@ const passwordForm=$('password-auth');
 if(passwordForm) {
   const submit=passwordForm.querySelector('button[type=submit]');
   const resend=$('auth-resend'),code=$('auth-code'),status=$('auth-code-status');
+  const back=$('auth-change-email');
   let pending=null, resendTimer;
   const updateStage=()=>{
     $('auth-credentials').hidden=!!pending;
     $('auth-verification').hidden=!pending;
-    submit.textContent=pending?'Подтвердить почту':passwordForm.dataset.mode==='register'?'Получить код':'Войти';
+    const loginCode=pending?.login===true;
+    resend.hidden=loginCode;
+    back.textContent=loginCode?'Начать вход заново':'Изменить почту';
+    submit.textContent=pending?(loginCode?'Подтвердить вход':'Подтвердить почту'):passwordForm.dataset.mode==='register'?'Получить код':'Войти';
   };
   const clearVerification=()=>{
     pending=null;
@@ -90,7 +94,7 @@ if(passwordForm) {
     clearVerification();
   };
   document.querySelectorAll('[data-auth-tab]').forEach(tab=>tab.addEventListener('click',()=>setMode(tab.dataset.authTab)));
-  $('auth-change-email').addEventListener('click',()=>{
+  back.addEventListener('click',()=>{
     if(submit.disabled)return;
     clearVerification();
     $('auth-email').focus();
@@ -108,7 +112,7 @@ if(passwordForm) {
     code.focus();
   }
   resend.addEventListener('click',async()=>{
-    if(!pending || submit.disabled)return;
+    if(!pending?.details || submit.disabled)return;
     submit.disabled=resend.disabled=true;
     message($('login-error'));
     try {await requestCode(pending.details);}
@@ -125,14 +129,18 @@ if(passwordForm) {
     message($('login-error'));
     try {
       if(register && !pending){await requestCode(credentials());return;}
-      if(register && !/^\d{6}$/.test(code.value.trim())){
+      if(pending && !/^\d{6}$/.test(code.value.trim())){
         message($('login-error'),'Введи шесть цифр из письма.',true);
         code.focus();return;
       }
-      const result=register?
-        await api('/api/auth/register',{...pending.details,challenge:pending.challenge,code:code.value.trim()},false):
-        await api('/api/auth/login',{email:$('auth-email').value,password:$('auth-password').value});
-      afterLogin(result);
+      if(pending) {
+        const proof={challenge:pending.challenge,code:code.value.trim()};
+        const result=pending.login?await api('/api/auth/login/code',proof,false):
+          await api('/api/auth/register',{...pending.details,...proof},false);
+        afterLogin(result);
+      } else {
+        finishFirstStep(await api('/api/auth/login',{email:$('auth-email').value,password:$('auth-password').value},false));
+      }
     } catch(error) {
       message($('login-error'),errorText(error),true);
     } finally {submit.disabled=false;}
@@ -146,6 +154,16 @@ if(passwordForm) {
     if(pairing)location.replace('/login?app_pair='+pair);
     else location.replace(playerReturn(params.get('next')) || result.next || '/');
   };
+  function finishFirstStep(result) {
+    if(!result.challenge){afterLogin(result);return;}
+    clearTimeout(resendTimer);
+    pending={login:true,challenge:result.challenge};
+    code.value='';
+    $('auth-password').value='';
+    status.textContent='Проверь почту. Код действует 10 минут.';
+    updateStage();
+    code.focus();
+  }
   if(pairing) {
     $('app-pair').hidden=false;
     document.querySelector('.login-title').hidden=true;
@@ -186,7 +204,12 @@ if(passwordForm) {
       const button=document.createElement('button');
       button.type='button';
       button.className='access-primary google-app-button';
-      button.textContent='Войти через Google';
+      button.innerHTML='<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true" focusable="false">'+
+        '<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>'+
+        '<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>'+
+        '<path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>'+
+        '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>'+
+        '</svg><span>Войти через Google</span>';
       button.addEventListener('click',()=>{
         const code=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');
         sessionStorage.setItem('ongaku-pair',code);
@@ -207,7 +230,7 @@ if(passwordForm) {
       google.accounts.id.initialize({client_id:config.google,ux_mode:'popup',callback:async({credential})=>{
         message($('login-error'));
         try {
-          afterLogin(await api('/api/auth/google',{credential}));
+          finishFirstStep(await api('/api/auth/google',{credential},false));
         } catch(error) {message($('login-error'),errorText(error),true);}
       }});
       $('google-area').hidden=false;

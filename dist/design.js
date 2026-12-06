@@ -15,13 +15,13 @@ export const styleDefaults = {
   background:'forest',wallpaper:'',shade:57,blur:1,saturation:0,transparency:25,visualColor:'',
   accent:'',layout:'dock',density:'cozy',font:'onest',artwork:'halftone',
   align:'left',scale:'normal',player:'glass',clock:'minimal',visualScale:100,dockTransparency:0,playerTransparency:0,glassBlur:22,
-  speed:100,animate:true,grain:true,greeting:true,mobileBackdrop:false,mixes:true,history:true,glass:false,presets:[],
+  speed:100,animate:true,grain:true,greeting:true,mobileBackdrop:false,mixes:true,history:true,communityTracks:true,communityPlaylists:true,glass:false,presets:[],
   playerColor:'',playerColor2:'',playerGlow:false,
   paintOn:false,paintBackdrop:true,paintBg:'#0d0b24',paintPanel:'#1a1640',paintDock:'#221c52',paintText:'#f3f0ff',paintAccent:'#8c7dff',paintAccent2:'#ff6ad5'
 };
 // dockTransparency / playerTransparency — бесплатные: 0% = как раньше, 100% = полностью прозрачные.
 const numeric = {shade:[18,92],blur:[0,22],saturation:[0,135],transparency:[0,90],visualScale:[60,150],speed:[20,180],dockTransparency:[0,100],playerTransparency:[0,100],glassBlur:[0,40]};
-const switches = ['animate','grain','greeting','mobileBackdrop','mixes','history','playerGlow','paintOn','paintBackdrop','glass'];
+const switches = ['animate','grain','greeting','mobileBackdrop','mixes','history','communityTracks','communityPlaylists','playerGlow','paintOn','paintBackdrop','glass'];
 export function checkedStyle(value, includePresets = true) {
   const raw = value && typeof value === 'object' ? value : {};
   const style = {...styleDefaults,visualRotation:visualRotations(raw.visualRotation)};
@@ -136,7 +136,8 @@ export function designControls(data,{esc,icon,chip,btn,themes,visualNames,premiu
       '<span class="toggle'+(style.glass?' on':'')+'" aria-hidden="true"></span></button>'+
       '<div class="studio-columns studio-sliders">'+(style.glass?slider('glassBlur'):'')+slider('dockTransparency')+slider('playerTransparency')+'</div>'+
       (style.glass?'<p class="studio-note">Насколько прозрачное стекло — ползунок «Прозрачность панелей» в «Цвет и фон».</p>':'')) +
-    panel('studio-home','Главный экран','wave',sw('greeting','Приветствие по времени суток')+sw('mixes','Карточки подборок')+sw('history','Недавнее на главной')) +
+    panel('studio-home','Главный экран','wave',sw('greeting','Приветствие по времени суток')+sw('mixes','Карточки подборок')+sw('history','Недавнее на главной')+
+      sw('communityTracks','Треки сообщества')+sw('communityPlaylists','Плейлисты сообщества')) +
     panel('studio-looks','Готовые стили','sparkles','<div class="look-grid">'+lookButtons+'</div><div class="page-actions studio-actions">'+saved+btn('Сохранить мой стиль','save-look','plus')+'</div>') +
     panel('studio-accent','Акцент','sparkles','<p class="studio-note">'+(premium?'Все акценты открыты.':'Аврора, Лунный лёд, Неоновый фиолетовый и Spotify Green — бесплатно. Остальные и свой цвет — с Premium ✦.')+'</p>'+
       '<div class="chips">'+palette+'</div><label class="color-picker">Свой цвет ✦<input id="custom-accent" type="color" value="'+esc(style.accent || themes[data.theme].accent)+'"></label>') +
