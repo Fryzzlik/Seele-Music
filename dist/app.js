@@ -24,7 +24,7 @@ import {creatorBadge} from './premium-ui.js?v=22';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
 import {canDownload,createAutoDownloads,downloadTrack} from './downloads.js?v=16';
 import {playlistCoverStorage} from './playlist-covers.js?v=1';
-import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save, browserProfile, playlistLimit, trackLimit} from './ui.js?v=42';
+import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save, browserProfile, playlistLimit, trackLimit} from './ui.js?v=43';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -365,10 +365,14 @@ async function loadCommunityFeed() {
       ['Плейлисты сообщества','playlists',playlists.map(playlist=>libraryCard(playlist.title,playlist.count+' треков','folder',null,
         'data-view="published-playlist" data-id="'+esc(playerRoute(playlist.url).id)+'"'))]
     ];
-    $('#community-home').innerHTML=sections.filter(([, ,cards])=>cards.length).map(([title,type,cards])=>
-      '<section class="catalog-section" data-community-section="'+type+'"><header><h2>'+title+'</h2>'+
-      '<button class="text-button" data-action="browse-community" data-value="'+type+'">Смотреть все</button></header>'+
-      '<div class="library-grid community-grid">'+cards.join('')+'</div></section>').join('');
+    $('#community-home').innerHTML=sections.filter(([, ,cards])=>cards.length).map(([title,type,cards])=>{
+      const collapsed=data.communityCollapsed[type], id='community-cards-'+type;
+      return '<section class="catalog-section" data-community-section="'+type+'"><header><h2>'+
+        '<button type="button" class="community-heading" data-action="toggle-community-section" data-value="'+type+
+        '" aria-expanded="'+!collapsed+'" aria-controls="'+id+'">'+title+icon('chevron-right')+'</button></h2>'+
+        '<button class="text-button" data-action="browse-community" data-value="'+type+'">Смотреть все</button></header>'+
+        '<div class="library-grid community-grid" id="'+id+'"'+(collapsed?' hidden':'')+'>'+cards.join('')+'</div></section>';
+    }).join('');
     updateCommunityVisibility();
   } catch {
     communityFeedRetry=Date.now()+30000;
@@ -4033,6 +4037,14 @@ document.addEventListener('click',async event => {
     case 'new-playlist':newPlaylist();break;
     case 'upload-own-track':if(!offlineMode)openTrackUpload();break;
     case 'my-uploads':if(dialog.open)dialog.close();go('uploads');break;
+    case 'toggle-community-section': {
+      if(!Object.hasOwn(data.communityCollapsed,value))break;
+      const collapsed=data.communityCollapsed[value]=!data.communityCollapsed[value];
+      control.setAttribute('aria-expanded',String(!collapsed));
+      document.getElementById(control.getAttribute('aria-controls')).hidden=collapsed;
+      save(data);
+      break;
+    }
     case 'browse-community':
       data.source='seele';$('#source').value='seele';phoneSource();
       search.type=['tracks','playlists'].includes(value)?value:'all';

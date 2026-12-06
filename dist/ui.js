@@ -144,6 +144,7 @@ export function checkedData(raw = {}) {
     likedPlaylists:(Array.isArray(safe.likedPlaylists)?safe.likedPlaylists:[]).filter(p=>
       typeof p?.url==='string' && p.url.length<=1400 && typeof p.name==='string').slice(0,150)
       .map(p=>({url:p.url,name:p.name.slice(0,120)})),
+    communityCollapsed:{tracks:bool(safe.communityCollapsed?.tracks),playlists:bool(safe.communityCollapsed?.playlists)},
     wave:{
       mood:Object.hasOwn(legends.mood.choices,safe.wave?.mood) ? safe.wave.mood : 'chill',
       taste:Object.hasOwn(legends.taste.choices,safe.wave?.taste) ? safe.wave.taste : 'fresh',
