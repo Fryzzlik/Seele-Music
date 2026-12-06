@@ -3,7 +3,7 @@ import {json, normalize, supportedTrack} from './music.js?v=13';
 export const blankCatalog = () => ({tracks:[],artists:[],playlists:[],albums:[]});
 export const entityLabels={artists:'Исполнители',playlists:'Плейлисты',albums:'Альбомы'};
 const memo = new Map();
-const sources=['spotify','soundcloud','youtube'];
+const sources=['spotify','soundcloud','youtube','seele'];
 
 const noise = /\b(?:official(?: music)? video|official audio|lyric video|lyrics|visualizer|hd|4k)\b|официальное видео|официальный клип/gi;
 function comparable(t) {
@@ -22,6 +22,7 @@ function songTitle(track) {
   return title;
 }
 function worksKey(track) {
+  if(track.platform==='seele')return '';
   let artist=credits(track.artist);
   let title=songTitle(track);
   if(['soundcloud','youtube'].includes(track.platform)) {
@@ -89,32 +90,57 @@ export function combineSearch(results,query) {
   }
   return all;
 }
-function store(key,value) {
+function store(key,value,ttl=150000) {
   if(memo.size>=95)memo.delete(memo.keys().next().value);
-  memo.set(key,{value,until:Date.now()+150000});
+  memo.set(key,{value,until:Date.now()+ttl});
   return value;
 }
 const has = list=>!!list?.length;
 function filled(value){return Object.values(value).some(has);}
 function softQuery(query){return query.replace(/\s+[-–—]\s+/g,' ').replace(/[«»“”"]/g,'').replace(/\s+/g,' ').trim();}
+const memoKey=(source,type,query)=>[source,type,query.toLocaleLowerCase('ru')].join('|');
+function searchResults(payload,source,key) {
+  const found=blankCatalog();
+  for(const name of Object.keys(found)) {
+    if(Array.isArray(payload?.[name]))found[name]=name==='tracks'
+      ? payload[name].map(supportedTrack).filter(Boolean)
+      : payload[name].filter(item=>sources.includes(item.platform));
+  }
+  return source==='seele'?found:store(key,found,filled(found)?150000:12000);
+}
 export async function searchCatalog(source,type,query,signal) {
   if(!sources.includes(source))return blankCatalog();
-  const key=[source,type,query.toLocaleLowerCase('ru')].join('|');
+  const key=memoKey(source,type,query);
   const previous=memo.get(key);
   if(previous?.until>Date.now())return previous.value;
   const term=source==='spotify'?query:softQuery(query)||query;
-  const path='./api/search?'+new URLSearchParams({platform:source,type,q:term});
+  const path=(source==='seele'?'/api/community/search?':'./api/search?')+new URLSearchParams({platform:source,type,q:term});
   const payload=await json(path,signal,source==='spotify'?26000:11500);
-  const found=blankCatalog();
-  for(const key of Object.keys(found)) {
-    if(Array.isArray(payload[key]))found[key]=key==='tracks'
-      ? payload[key].map(supportedTrack).filter(Boolean)
-      : payload[key].filter(item=>sources.includes(item.platform));
+  return searchResults(payload,source,key);
+}
+export async function searchCatalogGroup(plan,type,query,signal) {
+  const results=new Map();
+  const pending=plan.filter(source=>{
+    const cached=memo.get(memoKey(source,type,query));
+    if(!cached || cached.until<=Date.now())return true;
+    results.set(source,cached.value);
+    return false;
+  });
+  if(pending.length===1) {
+    const source=pending[0];
+    results.set(source,await searchCatalog(source,type,query,signal).catch(()=>null));
+  } else if(pending.length>1) {
+    const path='/api/search?'+new URLSearchParams({sources:pending.join(','),type,q:softQuery(query)||query});
+    const payload=await json(path,signal,11500).catch(()=>null);
+    for(const source of pending) {
+      const value=payload?.results?.[source];
+      results.set(source,value?searchResults(value,source,memoKey(source,type,query)):null);
+    }
   }
-  return filled(found)?store(key,found):found;
+  return results;
 }
 export function searchPlan(source,type) {
-  if(source==='all')return type==='albums'?sources.slice(0,2):[...sources];
+  if(source==='all')return type==='albums'?sources.slice(0,2):type==='artists'?sources.slice(0,3):[...sources];
   return sources.includes(source)?[source]:[];
 }
 export function searchQuery(query) {

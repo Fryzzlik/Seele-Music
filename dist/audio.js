@@ -32,7 +32,13 @@ function warmProvider(kind) {
 const frequencies = [60,250,1000,4000,12000];
 const mediaUrl = source => typeof source==='string' ? source : source?.url;
 const nativeDesktopUrl = source => /^seele-audio:\/\/media\/stream\/[a-f0-9]{48}\/[a-f0-9]{40}$/.test(mediaUrl(source)||'');
-const remoteMedia = source => urlValue(mediaUrl(source)) || nativeDesktopUrl(source);
+const communityMedia = source => {
+  try {
+    const url=new URL(mediaUrl(source));
+    return url.origin===location.origin && /^\/api\/community\/tracks\/[a-f0-9-]{36}\/audio$/.test(url.pathname);
+  } catch {return false;}
+};
+const remoteMedia = source => urlValue(mediaUrl(source)) || nativeDesktopUrl(source) || communityMedia(source);
 const nativeHls = element => !!element.canPlayType?.('application/vnd.apple.mpegurl');
 let hlsLibrary;
 function loadHls() {
@@ -477,7 +483,7 @@ export function createAudio(elements, callbacks) {
   async function playMedia(urls, kind, {backupOnBlock=false,signal,track,startLimit}={}) {
     if (!nativeModes.has(kind) || !urls.length || signal?.aborted) return false;
     // Свои файлы играет сам WebView: нативный плеер Android не видит адреса blob: этой страницы.
-    const progressive=urls.filter(source=>!source?.hls).map(mediaUrl);
+    const progressive=urls.filter(source=>!source?.hls && !communityMedia(source)).map(mediaUrl);
     if(kind!=='local' && progressive.length && track?.id && android?.available() && await playOnAndroid(progressive,kind,track,signal))return !signal?.aborted;
     if(signal?.aborted)return false;
     const deadline=performance.now()+(startLimit??(urls[0]?.hls?7000:4800));
@@ -594,6 +600,7 @@ export function createAudio(elements, callbacks) {
       position();
     }));
     element.addEventListener('loadedmetadata',active(position));
+    element.addEventListener('durationchange',active(position));
     element.addEventListener('canplay',active(()=>{if(pendingSeek!==null)position();}));
     element.addEventListener('playing',active(()=>{
       if(audio.paused || holding)return;

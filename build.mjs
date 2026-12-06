@@ -72,6 +72,8 @@ const localization = await readFile(new URL('./localization.mjs',import.meta.url
 const blob = 'const bundled = ' + JSON.stringify(assets) + ';\n';
 const worker = [
   provider,account,access,pages,listeners,localization,blob,
+  await readFile(new URL('./community.mjs',import.meta.url),'utf8'),
+  (await readFile(new URL('./dist/routes.js',import.meta.url),'utf8')).replace(/^export /gm,''),
   'const localized='+JSON.stringify(localized)+';\nconst translations='+JSON.stringify(translations)+';',
   await readFile(new URL('./premium.mjs',import.meta.url),'utf8'),
   await readFile(new URL('./devices.mjs',import.meta.url),'utf8'),

@@ -8,6 +8,7 @@ const accountLinks = new Set(['url','preview','apple','spotify','soundcloud','co
 const accountNormalize = value => String(value??'').trim().slice(0,220).toLowerCase().normalize('NFKD')
   .replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 function storedTrackKey(track) {
+  if(track.platform==='seele' && /^seele:[a-f0-9-]{36}$/.test(track.id))return track.id;
   const title=accountNormalize(track.title);
   return title ? title+'|'+accountNormalize(track.artist) : track.id || '';
 }
@@ -19,6 +20,8 @@ function storedTrack(value) {
     if(typeof raw!=='string')continue;
     if(!accountLinks.has(key)) result[key]=raw.slice(0,1100);
     else if(key==='cover' && /^\.\/assets\/cover-[0-4]\.jpg$/.test(raw))result[key]=raw;
+    else if(key==='cover' && value.platform==='seele' && /^\/api\/community\/tracks\/[a-f0-9-]{36}\/cover\?v=\d+$/.test(raw))result[key]=raw;
+    else if(key==='url' && value.platform==='seele' && /^\/tracks\/[a-f0-9-]{36}$/.test(raw))result[key]=raw;
     else if(raw.length<=1400) {
       try { const url=new URL(raw); if(url.protocol==='https:' && !url.username && !url.password)result[key]=url.href; } catch {}
     }

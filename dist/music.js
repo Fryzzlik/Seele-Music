@@ -1,5 +1,5 @@
 export const platforms = {
-  all: 'Везде', youtube: 'YouTube Music', soundcloud: 'SoundCloud', spotify: 'Spotify'
+  all: 'Везде', youtube: 'YouTube Music', soundcloud: 'SoundCloud', spotify: 'Spotify', seele: 'Seele'
 };
 const instances = [
   {kind:'piped',url:'https://pipedapi.kavin.rocks'},
@@ -14,6 +14,7 @@ const clip = value => String(value ?? '').trim().slice(0,220);
 const videoId = /^[\w-]{11}$/;
 export const normalize = value => clip(value).toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export const trackKey = track => {
+  if(track?.platform==='seele' && track.id?.startsWith('seele:'))return track.id;
   const title = normalize(track?.title);
   const artist = normalize(track?.artist);
   return title ? title + '|' + artist : track?.id || '';
@@ -69,6 +70,7 @@ function retiredMusicUrl(value) {
 }
 export function supportedTrack(track) {
   if (!track) return null;
+  if(track.platform==='seele')return track.playPlatform && track.playPlatform!=='seele'?{...track,playPlatform:'seele'}:track;
   const retiredSource = track.platform === 'apple' || track.id?.startsWith('apple:') || retiredMusicUrl(track.url);
   const retiredCover = retiredMusicUrl(track.cover);
   const retiredPreview = retiredMusicUrl(track.preview);

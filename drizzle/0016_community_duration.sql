@@ -1,0 +1,1 @@
+ALTER TABLE seele_uploads ADD COLUMN duration REAL NOT NULL DEFAULT 0;

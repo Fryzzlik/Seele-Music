@@ -49,13 +49,15 @@ async function listenerSnapshot(db,account,ownerId,includeRank=true) {
   const row=await listenerView(db).prepare(
     'SELECT nickname,avatar_key,listening_ms,handle,bio,banner_key,pinned_json,style_json FROM volna_listener_profiles WHERE account_id=?'
   ).bind(account.id).first();
-  const [premium,ranking]=await Promise.all([
+  const [premium,ranking,popular]=await Promise.all([
     premiumState(db,account.id),
-    includeRank?listenerRank(db,account.id,ownerId,row?.listening_ms||0).catch(()=>({rank:null,ranked:0})):null
+    includeRank?listenerRank(db,account.id,ownerId,row?.listening_ms||0).catch(()=>({rank:null,ranked:0})):null,
+    popularCreators(db,[account.id])
   ]);
   return accessReply({
     accountId:account.id,
     admin:account.admin,
+    seeleFounder:account.id===ownerId,
     nickname:row?.nickname || account.name?.slice(0,40) || 'Владелец',
     avatar:avatarLink(row?.avatar_key),
     listeningMs:row?.listening_ms || 0,
@@ -65,6 +67,7 @@ async function listenerSnapshot(db,account,ownerId,includeRank=true) {
     pinned:pinnedTracks(row?.pinned_json),
     ...ranking,
     premium:premium.active,
+    ...creatorBadgeState(popular,account.id),
     premiumUntil:premium.until,
     style:parseStyle(row?.style_json),
     serverTime:Date.now()
@@ -224,10 +227,12 @@ async function listenerRanking(request,url,db,account,ownerId) {
     'WHERE p.listening_ms>0 AND (p.account_id=? OR (m.id IS NOT NULL AND m.disabled_at IS NULL))) '+
     'SELECT * FROM ranked WHERE position<=50 OR account_id=? ORDER BY position'
   ).bind('Владелец',ownerId||'',account.id).all();
-  const premium=await premiumSet(db,rows.results.map(row=>row.account_id));
+  const ids=rows.results.map(row=>row.account_id);
+  const [premium,popular]=await Promise.all([premiumSet(db,ids),popularCreators(db,ids)]);
   const map=async row=>({position:row.position,nickname:row.nickname,avatar:avatarLink(row.avatar_key),
+    seeleFounder:row.account_id===ownerId,
     listeningMs:row.listening_ms,self:row.account_id===account.id,key:await personKey(row),premium:premium.has(row.account_id),
-    style:premium.has(row.account_id)?parseStyle(row.style_json):null});
+    ...creatorBadgeState(popular,row.account_id),style:premium.has(row.account_id)?parseStyle(row.style_json):null});
   return accessReply({
     leaders:await Promise.all(rows.results.filter(row=>row.position<=50).map(map)),
     own:rows.results.find(row=>row.account_id===account.id)?.position||null
@@ -282,9 +287,10 @@ async function searchPeople(request,url,db,ownerId) {
     return 9;
   };
   const found=(rows.results||[]).map(row=>[rank(row),row]).filter(([score])=>score<9).sort((x,y)=>x[0]-y[0]).slice(0,20);
-  const premium=await premiumSet(db,found.map(([,row])=>row.account_id));
+  const ids=found.map(([,row])=>row.account_id);
+  const [premium,popular]=await Promise.all([premiumSet(db,ids),popularCreators(db,ids)]);
   const people=await Promise.all(found.map(async ([,row])=>({...await personCard(row),premium:premium.has(row.account_id),
-    style:premium.has(row.account_id)?parseStyle(row.style_json):null})));
+    ...creatorBadgeState(popular,row.account_id),style:premium.has(row.account_id)?parseStyle(row.style_json):null})));
   return accessReply({people});
 }
 async function personProfile(request,url,db,account,ownerId) {
@@ -313,7 +319,9 @@ async function personProfile(request,url,db,account,ownerId) {
     'LEFT JOIN volna_listener_profiles p ON p.account_id=a.id'
   ).bind('Владелец',accountId,accountId,accountId,ownerId||'',accountId).first();
   if(!row)return accessReply({error:'not_found'},404);
+  const popular=await popularCreators(db,[row.account_id]);
   return accessReply({...await personCard(row),banner:bannerLink(row.banner_key),pinned:pinnedTracks(row.pinned_json),
+    seeleFounder:row.account_id===ownerId,
     listeningMs:row.listening_ms||0,self:row.account_id===account.id,...await listenerRank(db,row.account_id,ownerId,row.listening_ms||0),
-    ...await premiumLook(db,row.account_id,!!account?.admin)});
+    ...creatorBadgeState(popular,row.account_id),...await premiumLook(db,row.account_id,!!account?.admin)});
 }

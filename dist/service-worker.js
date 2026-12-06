@@ -1,3 +1,5 @@
+import {playerRoute} from './routes.js?v=3';
+
 const offlineCache='seele-connection-page-v1';
 const offlinePage='/offline.html';
 
@@ -20,7 +22,7 @@ self.addEventListener('message',event=>{
 self.addEventListener('fetch',event=>{
   const url=new URL(event.request.url);
   if(event.request.method!=='GET' || event.request.mode!=='navigate' || url.origin!==self.location.origin ||
-    !['/','/login','/connect'].includes(url.pathname))return;
+    !(playerRoute(url.pathname) || ['/login','/connect'].includes(url.pathname)))return;
   event.respondWith(fetch(event.request).catch(async()=>{
     const cache=await caches.open(offlineCache);
     return await cache.match(offlinePage) || Response.error();

@@ -1,5 +1,6 @@
-import {alternateAudioTrack,bestMatch,directAudio,normalize,providerSearch,readLink,trackKey,trackQuery,youtubeSearch} from './music.js?v=14';
-import {savedDownload,saveDownloadedCover,saveDownloadedTrack} from './local-files.js?v=6';
+import {alternateAudioTrack,bestMatch,directAudio,normalize,providerSearch,readLink,trackKey,trackQuery,youtubeSearch} from './music.js?v=17';
+import {communityAudioUrl,isCommunityCover} from './community.js?v=2';
+import {savedDownload,saveDownloadedCover,saveDownloadedTrack} from './local-files.js?v=7';
 
 const maxBytes=48*1024*1024;
 // The same recordings may be listed under a different artist or uploader.
@@ -24,7 +25,8 @@ function knownDownloadAlternates(track) {
       soundcloud:item.soundcloud?'https://soundcloud.com/'+item.soundcloud:undefined}));
 }
 
-export const canDownload=track=>!!track && track.platform!=='file' && (downloadSources(track).length>0 || !!(track.title && track.artist));
+export const canDownload=track=>!!track && (track.platform==='seele'?!!communityAudioUrl(track):
+  track.platform!=='file' && (downloadSources(track).length>0 || !!(track.title && track.artist)));
 
 async function findDownloadSources(track,signal) {
   const selected=alternateAudioTrack(track);
@@ -101,6 +103,8 @@ async function fetchMedia(url,signal,{timeout,limit,types,headers}) {
 
 async function downloadCover(track,source,signal) {
   const candidates=new Set([track.cover,source?.cover,source?.video && 'https://i.ytimg.com/vi/'+source.video+'/hqdefault.jpg']);
+  const communityUrl=communityAudioUrl(track);
+  if(communityUrl)candidates.add(communityUrl.replace(/\/audio$/,'/cover'));
   const deadline=AbortSignal.any([signal,AbortSignal.timeout(8000)]);
   for(const candidate of candidates) {
     if(deadline.aborted)break;
@@ -108,7 +112,7 @@ async function downloadCover(track,source,signal) {
     let url;
     try {url=new URL(candidate,location.href);} catch {continue;}
     if(url.origin===location.origin) {
-      if(!/^\/assets\/cover-[0-4]\.jpg$/.test(url.pathname))continue;
+      if(!/^\/assets\/cover-[0-4]\.jpg$/.test(url.pathname) && !(communityUrl && isCommunityCover(url.pathname+url.search)))continue;
     } else {
       if(url.protocol!=='https:' || url.username || url.password)continue;
       url='/api/cover?'+new URLSearchParams({u:url.href});
@@ -161,6 +165,7 @@ export async function downloadTrack(track,signal) {
     return saveDownloadedTrack(track,key,audio.blob,await downloadCover(track,source,signal),signal,
       (url.startsWith('./api/soundcloud/download?') || url.startsWith('/__seele_native_audio__/'))?audio.duration:0);
   }
+  if(track.platform==='seele')return await save(communityAudioUrl(track))?'downloaded':'unavailable';
   if(await trySources(sources) || await trySources(knownDownloadAlternates(track)) || await trySources(await findDownloadSources(track,signal)))return 'downloaded';
   signal.throwIfAborted();
   return 'unavailable';
@@ -212,7 +217,7 @@ export function createAutoDownloads({getLikes,storageKey,ready,onSaved}) {
     const key=trackKey(track), controller=new AbortController();
     const job=downloadTrack(track,controller.signal).then(result=>{
       if(result==='unavailable') {
-        retries.set(key,Date.now()+3*60*60*1000);
+        retries.set(key,Date.now()+86400000);
         saveRetries();
       } else {
         if(retries.delete(key))saveRetries();

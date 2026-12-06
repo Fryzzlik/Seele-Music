@@ -151,3 +151,19 @@
     touch-action: none;
   }
 }
+.track-controls{align-items:center;gap:4px}
+.track-controls .track-playlist{color:var(--bright);flex:none}
+.track-playlist span{display:none}
+.track-time{white-space:nowrap;font-variant-numeric:tabular-nums}
+.playlist-picker-track{color:var(--muted);overflow-wrap:anywhere;margin:0 0 12px}
+.playlist-picker{display:grid;gap:5px;max-height:min(45vh,360px);overflow:auto}
+.playlist-picker:not(:empty){margin-bottom:14px}
+.playlist-picker .sheet-text{overflow-wrap:anywhere}
+.playlist-picker .sheet-row:disabled{opacity:.6;cursor:default}
+@media(min-width:950px){
+  .track-controls .track-playlist{display:inline-flex;width:auto;padding-inline:8px;gap:6px;white-space:nowrap}
+  .track-playlist span{display:inline;font-size:.75rem}
+}
+@media(max-width:640px){
+  .page .track-controls{gap:2px}
+}

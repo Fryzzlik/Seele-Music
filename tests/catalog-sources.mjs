@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import catalog from '../dist/catalog.js';
-import {blankCatalog, combineSearch, searchCatalog, searchPlan} from '../dist/catalog-search.js';
+import {blankCatalog, combineSearch, searchCatalog, searchCatalogGroup, searchPlan} from '../dist/catalog-search.js';
 import {readLink, supportedTrack} from '../dist/music.js';
 import {api} from '../providers.mjs';
 import worker from '../dist/server/index.js';
@@ -15,6 +15,21 @@ const retired = {
 };
 const alternate = 'https://soundcloud.com/artist/song';
 
+test('one catalog request carries multiple sources and retains successful results on a partial failure',async t=>{
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async target=>{
+    calls.push(new URL(target,'https://seele.example'));
+    return Response.json({results:{soundcloud:{tracks:[]},youtube:null,seele:{tracks:[]}}});
+  });
+  const result=await searchCatalogGroup(['soundcloud','youtube','seele'],'tracks','Grouped fixture');
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].searchParams.get('sources'),'soundcloud,youtube,seele');
+  assert.deepEqual(result.get('soundcloud'),blankCatalog());
+  assert.deepEqual(result.get('seele'),blankCatalog());
+  assert.equal(result.get('youtube'),null);
+  assert.deepEqual(await searchCatalog('soundcloud','tracks','Grouped fixture'),blankCatalog());
+  assert.equal(calls.length,1);
+});
 test('old iTunes records need a supported track link to appear in the library', () => {
   assert.equal(supportedTrack(retired),null);
   assert.equal(supportedTrack({...retired,soundcloud:'https://soundcloud.com/artist/sets/songs'}),null);
@@ -34,7 +49,7 @@ test('iTunes metadata drops out of otherwise supported tracks', () => {
 });
 
 test('search plans and starter tracks use supported providers', async () => {
-  assert.deepEqual(searchPlan('all','tracks'),['spotify','soundcloud','youtube']);
+  assert.deepEqual(searchPlan('all','tracks'),['spotify','soundcloud','youtube','seele']);
   assert.deepEqual(searchPlan('all','albums'),['spotify','soundcloud']);
   assert.deepEqual(searchPlan('apple','tracks'),[]);
   assert.deepEqual(await searchCatalog('apple','tracks','Saved song'),blankCatalog());

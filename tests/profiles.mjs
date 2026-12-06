@@ -9,6 +9,7 @@ const call=(path,body)=>handler.fetch(new Request(origin+path,body?{method:'POST
 const jpeg=btoa(String.fromCharCode(0xff,0xd8,0xff,0xe0,1,2,3,4,5,6,0xff,0xd9));
 let me=await (await call('/api/profile')).json();
 assert.equal(me.handle,'');
+assert.equal(me.seeleFounder,true);
 let r=await call('/api/profile',{accountId:me.accountId,nickname:'Даниил',handle:'@Danii_25',bio:'Слушаю всё',banner:jpeg,
   pinned:[{id:'sc:1',title:'DINERO',artist:'MORGENSHTERN',url:'https://soundcloud.com/x/dinero'},{id:'bad'}]});
 assert.equal(r.status,200);
@@ -30,8 +31,19 @@ assert.deepEqual((await (await call('/api/people?q=даниил')).json()).peopl
 assert.equal((await (await call('/api/people?q=%25')).json()).people.length,0);
 const friend=await (await call('/api/people/lexa_beats')).json();
 assert.equal(friend.nickname,'Лёха'); assert.equal(friend.self,false);
+assert.equal(friend.seeleFounder,false);
 assert.equal((await call('/api/people/lexa_banned')).status,404);
 assert.equal((await (await call('/api/people/danii_25')).json()).self,true);
+const registration=await handler.fetch(new Request(origin+'/api/auth/register',{
+  method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
+  body:JSON.stringify({email:'viewer@example.test',password:'viewer-example-123',handle:'badge_viewer'})
+}),env);
+assert.equal(registration.status,200);
+const ownerAsMember=await (await handler.fetch(new Request(origin+'/api/people/danii_25',{
+  headers:{Cookie:registration.headers.get('Set-Cookie').split(';')[0]}
+}),env)).json();
+assert.equal(ownerAsMember.self,false);
+assert.equal(ownerAsMember.seeleFounder,true);
 assert.equal((await call('/api/profile',{accountId:me.accountId,nickname:'X',handle:''})).status,400);
 console.log('profiles ok');
 // Place in the ranking

@@ -30,8 +30,14 @@ export function cleanLook(style) {
 export function activeLook(person) {
   return person?.premium?cleanLook(person.style):null;
 }
+export function creatorBadge(person) {
+  if(!person?.popularCreator)return '';
+  const reason=person.manualCreatorBadge?'На волне · Выдан владельцем Seele':'На волне · 45 прослушиваний за месяц';
+  return '<span class="creator-badge" role="img" aria-label="На волне" title="'+reason+'"><span aria-hidden="true">✦</span></span>';
+}
 export function badge(person) {
-  return person?.premium?'<span class="premium-badge" role="img" aria-label="Premium" title="Seele Premium"></span>':'';
+  const badges=(person?.premium?'<span class="premium-badge" role="img" aria-label="Premium" title="Seele Premium"></span>':'')+creatorBadge(person);
+  return badges?'<span class="profile-badges">'+badges+'</span>':'';
 }
 export function colorVars(look) {
   return look?' style="--p1:'+look.colors[0]+';--p2:'+look.colors[1]+'"':'';

@@ -58,3 +58,7 @@ html{background:var(--bg);scrollbar-color:#585b62 var(--bg)}body{position:relati
   .selection .cards{grid-auto-flow:row;grid-auto-columns:auto;overflow:visible}
 }
 .mast-brand img.brand-icon,.dock-brand img.brand-icon{object-fit:cover;background:#000}
+.playlist-heading{display:flex;align-items:center;gap:clamp(10px,2vw,20px);min-width:0}
+.playlist-heading>div{min-width:0}
+.playlist-heading-cover{flex:0 0 auto;width:clamp(52px,12vw,112px)}
+.playlist-heading-cover[hidden]{display:none}

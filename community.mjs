@@ -1,0 +1,289 @@
+const communityId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const uploadChunkSize=512*1024;
+const uploadLimit=12*1024*1024;
+const communityReply=(body,status=200)=>Response.json(body,{status,headers:accountHeaders});
+const communityError=(error,status)=>communityReply({error},status);
+const communityText=(value,limit)=>typeof value==='string'?value.trim().slice(0,limit):'';
+const communityTrackFields='id,owner,title,artist,cover_version,duration';
+const communityDuration=value=>Number.isFinite(value) && value>0 && value<=18000?value:0;
+const communityCoverLimit=384*1024;
+const creatorPlaySlot=30*60*1000;
+const discoveryDay=86400000;
+const discoveryDays=30;
+const creatorBadgeThreshold=45;
+
+async function popularCreators(db,ids) {
+  const authors=[...new Set(ids)];
+  if(!authors.length)return new Map();
+  const now=new Date();
+  const monthStart=Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1)/creatorPlaySlot;
+  const {results}=await listenerView(db).prepare(
+    'WITH targets AS (SELECT value FROM json_each(?)), roles AS ('+
+    'SELECT author, 0 AS manual FROM seele_creator_plays WHERE slot>=? AND author IN (SELECT value FROM targets) '+
+    'GROUP BY author HAVING count(*)>=? UNION ALL '+
+    'SELECT author, 1 FROM seele_creator_badge_grants WHERE author IN (SELECT value FROM targets)) '+
+    'SELECT author,max(manual) AS manual FROM roles GROUP BY author'
+  ).bind(JSON.stringify(authors),monthStart,creatorBadgeThreshold).all();
+  return new Map(results.map(row=>[row.author,row.manual===1]));
+}
+function creatorBadgeState(popular,id) {
+  return {popularCreator:popular.has(id),manualCreatorBadge:popular.get(id)===true};
+}
+async function setCreatorBadge(request,url,env,account) {
+  if(!account?.admin)return communityError('forbidden',403);
+  if(request.method!=='POST')return communityError('method_not_allowed',405);
+  const body=await accessInput(request,url);
+  if(typeof body?.granted!=='boolean' || (body.person!==null &&
+    (typeof body.person!=='string' || !/^@?(?:[a-z0-9_][a-z0-9_.]{2,23}|~[0-9a-f]{16})$/i.test(body.person))))
+    return communityError('invalid_request',400);
+  const target=body.person===null?account.id:(await findPerson(env,body.person))?.account_id;
+  if(!target)return communityError('not_found',404);
+  if(body.granted)await env.DB.prepare('INSERT INTO seele_creator_badge_grants (author,granted_at) VALUES (?,?) ON CONFLICT DO NOTHING')
+    .bind(target,Date.now()).run();
+  else await env.DB.prepare('DELETE FROM seele_creator_badge_grants WHERE author=?').bind(target).run();
+  return communityReply(creatorBadgeState(await popularCreators(env.DB,[target]),target));
+}
+const communityTrack=(row,account)=>({id:'seele:'+row.id,platform:'seele',title:row.title,artist:row.artist,
+  url:'/tracks/'+row.id,own:row.owner===account.id,duration:row.duration,
+  ...(row.cover_version?{cover:'/api/community/tracks/'+row.id+'/cover?v='+row.cover_version}:{})});
+const communityPlaylist=(row,account)=>({id:'seele-playlist:'+row.id,platform:'seele',type:'playlist',
+  title:row.title,count:row.count,url:'/playlists/'+row.id,own:row.owner===account.id});
+
+async function communitySearch(db,params,account) {
+  const type=params.get('type')||'all';
+  const terms=accountNormalize(params.get('q')).split(' ').filter(Boolean).slice(0,8);
+  const predicate=terms.length?terms.map(()=> 'instr(terms,?)>0').join(' AND '):'1=1';
+  const [tracks,playlists]=await Promise.all([
+    ['tracks','all'].includes(type)?db.prepare('SELECT '+communityTrackFields+' FROM seele_uploads WHERE published=1 AND '+predicate+
+      ' ORDER BY created DESC LIMIT 40').bind(...terms).all():null,
+    ['playlists','all'].includes(type)?db.prepare('SELECT id,owner,title,count FROM seele_public_playlists WHERE '+predicate+
+      ' ORDER BY updated DESC LIMIT 30').bind(...terms).all():null
+  ]);
+  return communityReply({tracks:tracks?.results.map(row=>communityTrack(row,account))||[],
+    playlists:playlists?.results.map(row=>communityPlaylist(row,account))||[]});
+}
+
+async function communityDiscovery(db,account) {
+  const startDay=Math.floor(Date.now()/discoveryDay)-discoveryDays+1;
+  const [tracks,playlists]=await Promise.all([
+    db.prepare('WITH popularity AS (SELECT track,count(*) AS score FROM seele_creator_plays WHERE slot>=? GROUP BY track) '+
+      'SELECT u.id,u.owner,u.title,u.artist,u.cover_version,u.duration FROM seele_uploads u '+
+      'LEFT JOIN popularity p ON p.track=u.id WHERE u.published=1 ORDER BY coalesce(p.score,0) DESC,u.created DESC,u.id LIMIT 6')
+      .bind(startDay*discoveryDay/creatorPlaySlot).all(),
+    db.prepare('WITH popularity AS (SELECT playlist,count(*) AS score FROM seele_playlist_views WHERE day>=? GROUP BY playlist) '+
+      'SELECT l.id,l.owner,l.title,l.count FROM seele_public_playlists l LEFT JOIN popularity p ON p.playlist=l.id '+
+      'ORDER BY coalesce(p.score,0) DESC,l.updated DESC,l.id LIMIT 6').bind(startDay).all()
+  ]);
+  return communityReply({tracks:tracks.results.map(row=>communityTrack(row,account)),
+    playlists:playlists.results.map(row=>communityPlaylist(row,account))});
+}
+
+function communityRange(value,size) {
+  if(!value)return {start:0,end:size-1,partial:false};
+  const parts=/^bytes=(\d*)-(\d*)$/.exec(value);
+  if(!parts || (!parts[1]&&!parts[2]))return null;
+  const start=parts[1]?Number(parts[1]):Math.max(0,size-Number(parts[2]));
+  const end=parts[1]&&parts[2]?Math.min(size-1,Number(parts[2])):size-1;
+  return start<size && end>=start?{start,end,partial:true}:null;
+}
+
+function communityAudio(request,db,row) {
+  const range=communityRange(request.headers.get('Range'),row.size);
+  const headers=new Headers({...accountHeaders,'Content-Type':'audio/mpeg','Accept-Ranges':'bytes',
+    'Cross-Origin-Resource-Policy':'same-origin'});
+  if(!range) {
+    headers.set('Content-Range','bytes */'+row.size);
+    return new Response(null,{status:416,headers});
+  }
+  const {start,end,partial}=range;
+  headers.set('Content-Length',String(end-start+1));
+  if(partial)headers.set('Content-Range','bytes '+start+'-'+end+'/'+row.size);
+  let offset=start;
+  const body=request.method==='HEAD'?null:new ReadableStream({
+    async pull(controller) {
+      const part=Math.floor(offset/uploadChunkSize);
+      const skip=offset%uploadChunkSize;
+      const length=Math.min(uploadChunkSize-skip,end-offset+1);
+      try {
+        const chunk=await db.prepare('SELECT substr(audio,?,?) AS bytes FROM seele_upload_parts WHERE track=? AND part=?')
+          .bind(skip+1,length,row.id,part).first();
+        if(chunk?.bytes?.length!==length)throw new Error('Missing audio');
+        controller.enqueue(Uint8Array.from(chunk.bytes));
+        offset+=length;
+        if(offset>end)controller.close();
+      } catch(error) {controller.error(error);}
+    }
+  });
+  return new Response(body,{status:partial?206:200,headers});
+}
+
+async function uploadBytes(request,limit,exact=true) {
+  if(!request.body || Number(request.headers.get('Content-Length')||0)>limit)return null;
+  const out=new Uint8Array(limit);
+  const reader=request.body.getReader();
+  let offset=0;
+  try {
+    for(;;) {
+      const {done,value}=await reader.read();
+      if(done)return exact?(offset===limit?out:null):out.slice(0,offset);
+      if(offset+value.length>limit){await reader.cancel();return null;}
+      out.set(value,offset);
+      offset+=value.length;
+    }
+  } finally {reader.releaseLock();}
+}
+
+async function uploadStart(request,db,account) {
+  const input=await readAccountBody(request,4096).catch(()=>null);
+  const title=communityText(input?.title,120),artist=communityText(input?.artist,100),size=input?.size;
+  if(!title || !artist || !Number.isInteger(size) || size<4 || size>uploadLimit || input?.permission!==true)
+    return communityError('invalid_upload',400);
+  const now=Date.now(),id=crypto.randomUUID();
+  await db.prepare('DELETE FROM seele_uploads WHERE published=0 AND created<?').bind(now-3600000).run();
+  const inserted=await db.prepare('INSERT INTO seele_uploads (id,owner,title,artist,terms,size,created,duration) '+
+    'SELECT ?,?,?,?,?,?,?,? WHERE (SELECT coalesce(sum(size),0) FROM seele_uploads WHERE owner=?) + ? <= ? '+
+    'AND (SELECT coalesce(sum(size),0) FROM seele_uploads) + ? <= ? '+
+    'AND (SELECT count(*) FROM seele_uploads WHERE owner=?)<50 RETURNING id')
+    .bind(id,account.id,title,artist,accountNormalize(title+' '+artist),size,now,communityDuration(input.duration),account.id,size,36*1024*1024,size,
+      120*1024*1024,account.id).first();
+  return inserted?communityReply({id,chunkSize:uploadChunkSize},201):communityError('upload_quota',409);
+}
+
+async function communityUpload(request,db,account,id,action) {
+  const row=await db.prepare('SELECT * FROM seele_uploads WHERE id=?').bind(id).first();
+  if(!row)return communityError('not_found',404);
+  const method=request.method;
+  if(method==='POST' && action==='listen') {
+    if(!row.published)return communityError('not_found',404);
+    if(row.owner!==account.id)await db.prepare(
+      'INSERT INTO seele_creator_plays (track,listener,slot,author) '+
+      'SELECT id,?,?,owner FROM seele_uploads WHERE id=? AND published=1 ON CONFLICT DO NOTHING'
+    ).bind(account.id,Math.floor(Date.now()/creatorPlaySlot),id).run();
+    return new Response(null,{status:204,headers:accountHeaders});
+  }
+  if(readMethods.has(method)) {
+    if(!row.published)return communityError('not_found',404);
+    if(action==='audio')return communityAudio(request,db,row);
+    if(action==='cover') {
+      const cover=row.cover_version && await db.prepare('SELECT jpeg FROM seele_upload_covers WHERE track=?').bind(id).first();
+      if(!cover)return communityError('not_found',404);
+      return new Response(method==='HEAD'?null:Uint8Array.from(cover.jpeg),{headers:{...accountHeaders,
+        'Content-Type':'image/jpeg','Content-Length':String(cover.jpeg.length),'Cross-Origin-Resource-Policy':'same-origin'}});
+    }
+    if(!action)return communityReply({track:communityTrack(row,account)});
+  }
+  if(row.owner!==account.id && !(account.admin && method==='DELETE'))return communityError('forbidden',403);
+  if(method==='DELETE' && !action) {
+    await db.prepare('DELETE FROM seele_uploads WHERE id=?').bind(id).run();
+    return communityReply({ok:true});
+  }
+  if(method==='PUT' && action==='cover') {
+    const bytes=await uploadBytes(request,communityCoverLimit,false);
+    if(!bytes || bytes.length<6 || bytes[0]!==255 || bytes[1]!==216 || bytes[2]!==255 ||
+      bytes.at(-2)!==255 || bytes.at(-1)!==217)return communityError('invalid_cover',400);
+    await db.batch([
+      db.prepare('INSERT INTO seele_upload_covers(track,jpeg) VALUES (?,?) ON CONFLICT(track) DO UPDATE SET jpeg=excluded.jpeg')
+        .bind(id,bytes.buffer),
+      db.prepare('UPDATE seele_uploads SET cover_version=cover_version+1 WHERE id=?').bind(id)
+    ]);
+    const current=await db.prepare('SELECT '+communityTrackFields+' FROM seele_uploads WHERE id=?').bind(id).first();
+    return current?communityReply({track:communityTrack(current,account)}):communityError('not_found',404);
+  }
+  if(method==='PUT' && /^\d+$/.test(action) && !row.published) {
+    const part=Number(action),length=Math.min(uploadChunkSize,row.size-part*uploadChunkSize);
+    if(length<=0)return communityError('invalid_upload',400);
+    const bytes=await uploadBytes(request,length);
+    if(!bytes || part===0 && !(bytes[0]===73 && bytes[1]===68 && bytes[2]===51 ||
+      bytes[0]===255 && (bytes[1]&224)===224 && (bytes[1]&6)!==0))return communityError('invalid_audio',400);
+    await db.prepare('INSERT INTO seele_upload_parts (track,part,audio) SELECT ?,?,? '+
+      'WHERE EXISTS (SELECT 1 FROM seele_uploads WHERE id=? AND published=0) '+
+      'ON CONFLICT(track,part) DO UPDATE SET audio=excluded.audio')
+      .bind(id,part,bytes.buffer,id).run();
+    return communityReply({ok:true});
+  }
+  if(method==='POST' && action==='publish') {
+    const published=await db.prepare('UPDATE seele_uploads SET published=1 WHERE id=? AND '+
+      '(SELECT count(*) FROM seele_upload_parts WHERE track=?)=? RETURNING '+communityTrackFields)
+      .bind(id,id,Math.ceil(row.size/uploadChunkSize)).first();
+    return published?communityReply({track:communityTrack(published,account)}):communityError('incomplete_upload',409);
+  }
+  return communityError('method_not_allowed',405);
+}
+
+function communityPlaylistEntry(raw) {
+  const track=storedTrack(raw);
+  if(!track)return null;
+  if(track.platform==='seele') {
+    const id=track.id.startsWith('seele:')?track.id.slice(6):'';
+    return communityId.test(id)?{id,platform:'seele'}:null;
+  }
+  if(!['youtube','soundcloud','spotify'].includes(track.platform))return null;
+  const {preview,apple,playPlatform,cover,...clean}=track;
+  const hosts=new Set(['youtube.com','www.youtube.com','music.youtube.com','m.youtube.com','youtu.be',
+    'soundcloud.com','www.soundcloud.com','on.soundcloud.com','snd.sc','open.spotify.com']);
+  for(const key of ['url','spotify','soundcloud']) {
+    if(!clean[key])continue;
+    const url=new URL(clean[key]);
+    if(!hosts.has(url.hostname) || url.searchParams.has('secret_token') ||
+      /\/s-[a-zA-Z0-9]+\/?$/.test(url.pathname))delete clean[key];
+  }
+  return clean;
+}
+
+async function communityPlaylistRequest(request,db,account,id) {
+  const row=await db.prepare('SELECT * FROM seele_public_playlists WHERE id=?').bind(id).first();
+  if(readMethods.has(request.method)) {
+    if(!row)return communityError('not_found',404);
+    const tracks=JSON.parse(row.tracks);
+    const ids=[...new Set(tracks.filter(track=>track.platform==='seele').map(track=>track.id))];
+    const saved=ids.length?await db.prepare('SELECT '+communityTrackFields+' FROM seele_uploads WHERE published=1 AND id IN ('+
+      ids.map(()=>'?').join(',')+')').bind(...ids).all():null;
+    const resolved=new Map(saved?.results.map(row=>[row.id,communityTrack(row,account)]));
+    return communityReply({playlist:communityPlaylist(row,account),
+      tracks:tracks.flatMap(track=>track.platform!=='seele'?[track]:resolved.has(track.id)?[resolved.get(track.id)]:[])});
+  }
+  if(row && row.owner!==account.id && !(account.admin && request.method==='DELETE'))return communityError('forbidden',403);
+  if(request.method==='DELETE') {
+    if(row)await db.prepare('DELETE FROM seele_public_playlists WHERE id=?').bind(id).run();
+    return communityReply({ok:true});
+  }
+  if(request.method!=='PUT')return communityError('method_not_allowed',405);
+  const value=await readAccountBody(request,260000).catch(()=>null);
+  const title=communityText(value?.title,60);
+  if(!title || !Array.isArray(value.tracks) || value.tracks.length>80)return communityError('invalid_playlist',400);
+  const tracks=value.tracks.map(communityPlaylistEntry);
+  if(tracks.some(track=>!track))return communityError('invalid_playlist',400);
+  const saved=await db.prepare('INSERT INTO seele_public_playlists (id,owner,title,terms,tracks,count,updated) '+
+    'SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM seele_public_playlists WHERE id=? AND owner=?) OR '+
+    '(SELECT count(*) FROM seele_public_playlists WHERE owner=?)<30 '+
+    'ON CONFLICT(id) DO UPDATE SET title=excluded.title,terms=excluded.terms,tracks=excluded.tracks,'+
+    'count=excluded.count,updated=excluded.updated WHERE seele_public_playlists.owner=excluded.owner RETURNING id')
+    .bind(id,account.id,title,accountNormalize(title),JSON.stringify(tracks),tracks.length,Date.now(),id,account.id,account.id).first();
+  return saved?communityReply({playlist:communityPlaylist({id,owner:account.id,title,count:tracks.length},account)}):
+    communityError('playlist_quota',409);
+}
+
+async function communityApi(request,url,db,account) {
+  const method=request.method,path=url.pathname;
+  if(!readMethods.has(method) && request.headers.get('Origin')!==url.origin)return communityError('invalid_origin',403);
+  if(path==='/api/community/search' && readMethods.has(method))return communitySearch(db,url.searchParams,account);
+  if(path==='/api/community/discovery' && readMethods.has(method))return communityDiscovery(db,account);
+  if(path==='/api/community/tracks') {
+    if(method==='POST')return uploadStart(request,db,account);
+    if(readMethods.has(method)) {
+      const {results}=await db.prepare('SELECT '+communityTrackFields+' FROM seele_uploads WHERE owner=? AND published=1 ORDER BY created DESC')
+        .bind(account.id).all();
+      return communityReply({tracks:results.map(row=>communityTrack(row,account))});
+    }
+  }
+  const parts=/^\/api\/community\/(tracks|playlists)\/([^/]+)(?:\/([^/]+))?$/.exec(path);
+  if(!parts || !communityId.test(parts[2]))return communityError('not_found',404);
+  if(parts[1]==='playlists' && parts[3]==='view' && method==='POST') {
+    await db.prepare('INSERT INTO seele_playlist_views (day,playlist,listener) '+
+      'SELECT ?,id,? FROM seele_public_playlists WHERE id=? AND owner<>? ON CONFLICT DO NOTHING')
+      .bind(Math.floor(Date.now()/discoveryDay),account.id,parts[2],account.id).run();
+    return new Response(null,{status:204,headers:accountHeaders});
+  }
+  return parts[1]==='tracks'?communityUpload(request,db,account,parts[2],parts[3]||''):
+    parts[3]?communityError('not_found',404):communityPlaylistRequest(request,db,account,parts[2]);
+}

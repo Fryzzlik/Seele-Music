@@ -1,6 +1,6 @@
 const accessAssets=new Set([
   '/access.css','/access-ui.js','/compat.js','/assets/favicon.svg','/assets/icon-180.png','/assets/icon-192.png','/assets/icon-512.png',
-  '/manifest.webmanifest','/pwa.js','/service-worker.js','/offline.html','/language.js','/language.css'
+  '/manifest.webmanifest','/pwa.js','/service-worker.js','/offline.html','/language.js','/language.css','/routes.js'
 ]);
 const readMethods=new Set(['GET','HEAD']);
 
@@ -19,6 +19,7 @@ function serveVolnaAsset(request,name,account) {
   let body=request.method==='HEAD'?null:Uint8Array.from(atob(content),char=>char.charCodeAt(0));
   if(body && name==='/index.html' && !prefixed) {
     let html=new TextDecoder().decode(body);
+    html=html.replace('<head>','<head><base href="/">');
     if(account && !account.admin)html=html.replace('<meta charset="utf-8">','<meta charset="utf-8"><meta name="volna-profile" content="'+account.id+'">');
     // Styles and scripts come from the free static copy in the page's language.
     html=html.replace(/((?:href|src)=")\.\/([^"]+\.(?:css|js)(?:\?[^"]*)?")/g,'$1./_/'+language+'/$2');
@@ -54,6 +55,8 @@ export default {
       if(path==='/api/account/likes')return await accountLikes(request,url,env?.DB,account);
       if(path.startsWith('/api/')) {
         if(!account)return accessReply({error:'sign_in_required'},401);
+        if(path==='/api/admin/creator-badge')return await setCreatorBadge(request,url,env,account);
+        if(path.startsWith('/api/community/'))return await communityApi(request,url,env.DB,account);
         if(path==='/api/devices/socket')return await deviceSocket(request,url,env,account);
         if(path==='/api/premium')return await premiumStatus(request,env,account);
         if(path==='/api/premium/checkout')return await premiumCheckout(request,url,env,account);
@@ -70,6 +73,22 @@ export default {
         if(path==='/api/people')return await searchPeople(request,url,env.DB,env.VOLNA_OWNER_ID);
         if(path.startsWith('/api/people/'))return await personProfile(request,url,env.DB,account,env.VOLNA_OWNER_ID);
         if(!readMethods.has(request.method))return accessReply({error:'method_not_allowed'},405);
+        if(path==='/api/search' && url.searchParams.has('sources')) {
+          const sources=[...new Set(url.searchParams.get('sources').split(','))];
+          if(!sources.length || sources.some(source=>!['soundcloud','youtube','seele'].includes(source)))
+            return accessReply({error:'invalid_sources'},400);
+          const results=await Promise.all(sources.map(async source=>{
+            try {
+              const providerUrl=new URL(url);
+              providerUrl.searchParams.delete('sources');
+              providerUrl.searchParams.set('platform',source);
+              const response=source==='seele'?await communitySearch(env.DB,providerUrl.searchParams,account):
+                await api(request,providerUrl,env);
+              return [source,response.ok?await response.json():null];
+            } catch {return [source,null];}
+          }));
+          return accessReply({results:Object.fromEntries(results)});
+        }
         if(path==='/api/lyrics/ai')return await aiLyrics(request,url,env);
         const response=await api(request,url,env);
         const headers=new Headers(response.headers);
@@ -82,14 +101,17 @@ export default {
         return new Response(response.body,{status:response.status,headers});
       }
       if(!readMethods.has(request.method))return new Response('Method not allowed',{status:405,headers:accountHeaders});
-      if(path==='/login')return account && !url.searchParams.has('app_pair')?accessRedirect('/'):loginPage(language,!!account);
-      if(!account)return accessRedirect('/login');
+      if(path==='/wave' || path==='/wave/')return accessRedirect('/'+url.search);
+      const route=playerRoute(path);
+      if(path==='/login')return account && !url.searchParams.has('app_pair')?
+        accessRedirect(playerReturn(url.searchParams.get('next')) || '/'):loginPage(language,!!account);
+      if(!account)return accessRedirect(path!=='/' && route?'/login?next='+encodeURIComponent(path+url.search):'/login');
       if(path==='/connect')return accessRedirect('/');
       if(path==='/admin/music')return account.admin?accessRedirect('/'):new Response(translate('Доступ разрешён только владельцу.'),{status:403,headers:accountHeaders});
       if(path==='/admin') {
         return account.admin?adminPage(language,Boolean(ownerAccount(request,env))):new Response(translate('Доступ разрешён только владельцу.'),{status:403,headers:accountHeaders});
       }
-      return serveVolnaAsset(request,path==='/'?'/index.html':path,account);
+      return serveVolnaAsset(request,route?'/index.html':path,account);
     } catch(error) {
       // Пишем причину в лог Cloudflare (wrangler tail), чтобы такие сбои можно было найти.
       console.error('seele 503',request.method,path,String(error?.stack||error).slice(0,600));

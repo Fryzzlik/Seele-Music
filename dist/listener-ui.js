@@ -1,5 +1,5 @@
 import {prepareAvatar,prepareBanner} from './listener.js?v=9';
-import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui.js?v=19';
+import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui.js?v=22';
 
 function durationText(milliseconds) {
   const seconds=Math.floor(milliseconds/1000);
@@ -8,7 +8,8 @@ function durationText(milliseconds) {
 }
 const avatarPath=/^\/api\/profile\/avatar\/[0-9a-f-]{36}$/;
 
-export function createListenerViews({page,session,head,icon,escape,signOut,syncLikes,rows,go,toast}) {
+const founderLabel=person=>person.seeleFounder?'<span class="person-founder">Создатель Seele</span>':'';
+export function createListenerViews({page,session,head,icon,escape,signOut,syncLikes,rows,go,toast,onOwnProfile}) {
   function avatar(holder,path) {
     if(!holder)return;
     if(!path || !(avatarPath.test(path) || path.startsWith('data:image/jpeg;base64,'))) {
@@ -45,6 +46,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       '<div class="person-head">'+avatarFrame(look,'person-avatar listener-avatar')+
       '<div class="person-names"><h1><span class="'+(look&&look.name!=='plain'?'premium-name name-'+look.name:'')+'">'+escape(person.nickname||'Без имени')+'</span>'+badge(person)+'</h1>'+
       (person.handle?'<span class="person-handle">@'+escape(person.handle)+'</span>':'')+
+      founderLabel(person)+
       (person.bio?'<p class="person-bio">'+escape(person.bio)+'</p>':'')+
       '<small class="person-time">Слушает Seele · '+durationText(person.listeningMs||0)+'</small>'+
       '<button type="button" class="person-rank'+(person.rank&&person.rank<=3?' top':'')+'" data-view="leaders">'+icon('activity')+
@@ -65,16 +67,44 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     invalid_nickname:'Введи имя длиной до 40 символов.',invalid_bio:'Описание — до 160 символов.',
     invalid_avatar:'Не удалось обработать аватарку.',premium_required:'Оформление профиля доступно с Premium.',invalid_style:'Не удалось сохранить оформление.',invalid_banner:'Не удалось обработать баннер. Попробуй картинку поменьше.'};
 
+  function badgeAdmin(person) {
+    return '<section class="listener-card creator-badge-admin"><h2>Значок «На волне»</h2><button type="button" class="outline-button" id="creator-badge-grant">'+
+      (person.manualCreatorBadge?'Отозвать выданный значок':'Выдать значок «На волне»')+'</button>'+
+      '<p class="page-status" role="status" id="creator-badge-status" hidden></p></section>';
+  }
+  function bindBadgeAdmin(person,key,reload) {
+    const button=page.querySelector('#creator-badge-grant');
+    if(!button)return;
+    const message=page.querySelector('#creator-badge-status');
+    button.addEventListener('click',async()=>{
+      const granted=!person.manualCreatorBadge;
+      button.disabled=true;
+      try {
+        const response=await fetch('/api/admin/creator-badge',{method:'POST',
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({person:key,granted})});
+        if(!response.ok)throw new Error('Badge update failed');
+        if(button.isConnected)await reload();
+        toast(granted?'Значок выдан':'Ручная выдача отменена');
+      } catch {
+        message.textContent='Не удалось изменить значок.';
+        message.hidden=false;
+      } finally {button.disabled=false;}
+    });
+  }
+
   async function profilePage() {
     page.innerHTML='<p class="page-status" id="profile-load" role="status">Загружаем профиль…</p>';
+    const loading=page.querySelector('#profile-load');
+    const active=()=>loading.isConnected && document.documentElement.dataset.view==='profile';
     let profile;
     try {profile=await session.getProfile();}
-    catch {const load=page.querySelector('#profile-load');if(load)load.textContent='Не удалось загрузить профиль. Открой его ещё раз.';return;}
-    if(!page.querySelector('#profile-load'))return;
+    catch {if(active())loading.textContent='Не удалось загрузить профиль. Открой его ещё раз.';return;}
+    if(!active())return;
+    onOwnProfile?.(profile.handle);
     page.innerHTML=profileShell(profile,true)+
       (profile.premium?'<button type="button" class="premium-strip on" data-view="premium"><span class="premium-badge" aria-hidden="true"></span><b>Premium активен</b><span>Цвета, эффекты и рамка — в «Редактировать»</span></button>':
         '<button type="button" class="premium-strip" data-view="premium"><span class="premium-badge" aria-hidden="true"></span><b>Seele Premium</b><span>Эффекты профиля, цвета как в Nitro и значок возле ника — от $2/мес</span>'+icon('chevron-right')+'</button>')+
-      (profile.admin?premiumViews.ownerPanel():'')+
+      (profile.admin?badgeAdmin(profile)+premiumViews.ownerPanel():'')+
       '<section class="listener-card leaders-mini"><div class="leaders-mini-head"><h2>Таблица лидеров</h2>'+
       '<button type="button" class="text-button" data-view="leaders">Вся таблица</button></div><div class="leaders-mini-list" role="status">Загружаем…</div></section>'+
       '<section class="listener-card people-card"><h2>Найти людей</h2><form class="people-form" role="search">'+
@@ -93,6 +123,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     bindPeopleSearch();
     miniLeaders(profile);
     premiumViews.bindOwnerPanel(()=>profilePage());
+    bindBadgeAdmin(profile,null,profilePage);
     if(!profile.handle)editProfile(profile,true);
   }
 
@@ -107,7 +138,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       const own=leaders.find(person=>person.self);
       const list=own && !top.includes(own)?[...top,null,own]:top;
       box.innerHTML='<ol class="leaders-mini-rows">'+list.map(person=>person?(row=>'<li data-person="'+escape(person.key||'')+'" class="'+(person.self?'self':'')+row.cls+'"'+row.vars+'>'+row.fx+'<span class="leaders-pos">'+person.position+'</span>'+
-        avatarFrame(activeLook(person))+'<b'+colorVars(activeLook(person))+'><span class="'+nameClass(person)+'">'+escape(person.nickname)+'</span>'+badge(person)+(person.self?' · Ты':'')+'</b><small>'+durationText(person.listeningMs)+'</small></li>')(rowLook(person))
+        avatarFrame(activeLook(person))+'<b class="leaders-name"'+colorVars(activeLook(person))+'><span class="leaders-nickname '+nameClass(person)+'">'+escape(person.nickname)+'</span>'+badge(person)+founderLabel(person)+(person.self?'<span class="ranking-you">· Ты</span>':'')+'</b><small>'+durationText(person.listeningMs)+'</small></li>')(rowLook(person))
         :'<li class="gap" aria-hidden="true">…</li>').join('')+'</ol>'+
         (!own&&profile.rank?'<p class="leaders-mini-own">Твоё место: #'+profile.rank+' из '+profile.ranked+'.</p>':'');
       const holders=[...box.querySelectorAll('li:not(.gap) .listener-avatar')];
@@ -146,19 +177,25 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
 
   async function userPage(handle) {
     page.innerHTML='<p class="page-status" id="user-load" role="status">Загружаем профиль…</p>';
+    const loading=page.querySelector('#user-load');
+    const active=()=>loading.isConnected && document.documentElement.dataset.view==='user';
     try {
       const person=await session.person(handle);
-      if(!page.querySelector('#user-load'))return;
+      if(!active())return;
+      if(person.self) {
+        go('profile','',false,null);
+        return;
+      }
       const viewer=await session.getProfile().catch(()=>null);
-      if(!page.querySelector('#user-load'))return;
+      if(!active())return;
       page.innerHTML='<button type="button" class="text-button person-back" data-view="profile">'+icon('chevron')+'Мой профиль</button>'+profileShell(person,person.self)+
-        (viewer?.admin && !person.self?premiumViews.adminBlock(person):'');
+        (viewer?.admin?badgeAdmin(person)+premiumViews.adminBlock(person):'');
       fillShell(person,person.self);
       premiumViews.bindAdmin(handle,()=>userPage(handle));
+      bindBadgeAdmin(person,person.key,()=>userPage(handle));
       page.querySelector('#person-edit')?.addEventListener('click',()=>go('profile'));
     } catch(error) {
-      const load=page.querySelector('#user-load');
-      if(load)load.textContent=error.message==='not_found'?'Такого пользователя нет.':'Не удалось загрузить профиль.';
+      if(active())loading.textContent=error.message==='not_found'?'Такого пользователя нет.':'Не удалось загрузить профиль.';
     }
   }
 
@@ -291,7 +328,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
         '<th scope="col">#</th><th scope="col">Слушатель</th><th scope="col">Время</th></tr></thead><tbody>'+
         leaders.map(person=>{const row=rowLook(person);return '<tr'+(person.self?' data-self':'')+(row.cls?' class="'+row.cls.trim()+'"'+row.vars:'')+'><td>'+row.fx+person.position+'</td><td>'+row.fx+'<div class="ranking-user">'+
           avatarFrame(activeLook(person))+'<span><button type="button" class="ranking-name" data-person="'+escape(person.key||'')+'" '+
-          'title="Открыть профиль"'+colorVars(activeLook(person))+'><strong class="'+nameClass(person)+'">'+escape(person.nickname)+'</strong>'+badge(person)+'</button>'+
+          'title="Открыть профиль"'+colorVars(activeLook(person))+'><strong class="'+nameClass(person)+'">'+escape(person.nickname)+'</strong>'+badge(person)+founderLabel(person)+'</button>'+
           (person.self?' <span class="ranking-you">· Ты</span>':'')+'</span></div></td><td>'+row.fx+durationText(person.listeningMs)+'</td></tr>';}).join('')+
         '</tbody></table>';
       card.querySelectorAll('.listener-avatar').forEach((holder,index)=>avatar(holder,leaders[index].avatar));

@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import worker from '../dist/server/index.js';
+import {previewDatabase} from '../preview.mjs';
+import {playerPath,playerRoute} from '../dist/routes.js';
+
+test('one account publishes audio and a playlist that another account can find and play',async()=>{
+  const origin='https://seele.test';
+  const env={DB:previewDatabase(),VOLNA_TRUST_OAI_HEADERS:'1',VOLNA_OWNER_ID:'owner'};
+  const request=(path,options={})=>worker.fetch(new Request(origin+path,options),env);
+  const owner={'oai-authenticated-user-id':'owner'};
+  const json=(method,headers,body)=>({method,headers:{...headers,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const registration=await request('/api/auth/register',json('POST',{},
+    {email:'listener@example.test',password:'listener-secret-123',handle:'listener'}));
+  assert.equal(registration.status,200);
+  const listener={Cookie:registration.headers.get('Set-Cookie').split(';')[0]};
+  const audio=new Uint8Array(512*1024+15);
+  audio.set([73,68,51,4]);
+  audio.set([9,10,11,12,13],512*1024-2);
+  const metadata={title:'Пример записи',artist:'Тестовый артист',size:audio.length,permission:true,duration:245};
+  const response=await request('/api/community/tracks',json('POST',owner,metadata));
+  assert.equal(response.status,201);
+  const {id,chunkSize}=await response.json();
+  const path='/api/community/tracks/'+id;
+  const jpeg=Uint8Array.of(255,216,255,1,255,217);
+  const putCover=(headers,body=jpeg)=>request(path+'/cover',{method:'PUT',headers:{...headers,Origin:origin},body});
+  assert.equal((await putCover(listener)).status,403);
+  assert.equal((await putCover(owner,Uint8Array.of(1,2,3))).status,400);
+  assert.equal((await putCover(owner)).status,200);
+  assert.equal((await request(path+'/cover',{headers:listener})).status,404);
+  assert.equal((await request(path,{headers:listener})).status,404);
+  assert.equal((await request(path+'/publish',json('POST',owner,{}))).status,409);
+  assert.equal((await request(path+'/0',{method:'PUT',headers:{...listener,Origin:origin},body:audio.slice(0,chunkSize)})).status,403);
+  for(let offset=0;offset<audio.length;offset+=chunkSize) {
+    const part=await request(path+'/'+offset/chunkSize,{method:'PUT',headers:{...owner,Origin:origin},body:audio.slice(offset,offset+chunkSize)});
+    assert.equal(part.status,200);
+  }
+  const published=await request(path+'/publish',json('POST',owner,{}));
+  assert.equal(published.status,200);
+  const {track}=await published.json();
+  assert.equal(track.url,playerPath('published-track',id));
+  assert.deepEqual(playerRoute(track.url),{name:'published-track',id});
+  const result=await request('/api/community/search?q='+encodeURIComponent('ПРИМЕР артист'),{headers:listener});
+  const hits=(await result.json()).tracks;
+  assert.equal(hits[0].id,track.id);
+  assert.equal(hits[0].own,false);
+  assert.equal(hits[0].duration,245);
+  const creatorFlag=async()=> (await (await request('/api/profile',{headers:owner})).json()).popularCreator;
+  const slot=Math.floor(Date.now()/1800000);
+  for(let i=0;i<45;i++)env.DB.prepare('INSERT INTO seele_creator_plays VALUES (?,?,?,?)')
+    .bind(id,'previous-'+i,0,'owner').run();
+  for(let i=0;i<44;i++)env.DB.prepare('INSERT INTO seele_creator_plays VALUES (?,?,?,?)')
+    .bind(id,'listener-'+i,slot,'owner').run();
+  assert.equal(await creatorFlag(),false);
+  assert.equal((await request(path+'/listen',json('POST',owner,{}))).status,204);
+  assert.equal(await creatorFlag(),false);
+  assert.equal((await request(path+'/listen',json('POST',listener,{}))).status,204);
+  assert.equal((await request(path+'/listen',json('POST',listener,{}))).status,204);
+  assert.equal(await creatorFlag(),true);
+  assert.equal(env.DB.prepare('SELECT count(*) AS total FROM seele_creator_plays WHERE slot=?').bind(slot).first().total,45);
+  const grant=(headers,person,granted)=>request('/api/admin/creator-badge',json('POST',headers,{person,granted}));
+  assert.equal((await grant(listener,null,true)).status,403);
+  assert.equal((await grant(owner,'@missing',true)).status,404);
+  assert.deepEqual(await (await grant(owner,null,true)).json(),{popularCreator:true,manualCreatorBadge:true});
+  assert.deepEqual(await (await grant(owner,null,false)).json(),{popularCreator:true,manualCreatorBadge:false});
+  assert.deepEqual(await (await grant(owner,'@listener',true)).json(),{popularCreator:true,manualCreatorBadge:true});
+  const publicProfile=await request('/api/people/listener',{headers:owner});
+  assert.equal((await publicProfile.json()).manualCreatorBadge,true);
+  assert.deepEqual(await (await grant(owner,'listener',false)).json(),{popularCreator:false,manualCreatorBadge:false});
+  assert.equal(hits[0].cover,path+'/cover?v=1');
+  const cover=await request(hits[0].cover,{headers:listener});
+  assert.equal(cover.headers.get('Content-Type'),'image/jpeg');
+  assert.deepEqual(new Uint8Array(await cover.arrayBuffer()),jpeg);
+  const replacement=await putCover(owner,Uint8Array.of(255,216,255,2,255,217));
+  assert.equal((await replacement.json()).track.cover,path+'/cover?v=2');
+  assert.equal((await request(path+'/audio')).status,401);
+  const stream=await request(path+'/audio',{headers:listener});
+  assert.equal(stream.headers.get('Content-Type'),'audio/mpeg');
+  assert.deepEqual(new Uint8Array(await stream.arrayBuffer()),audio);
+  const partial=await request(path+'/audio',{headers:{...listener,Range:'bytes='+ (chunkSize-2)+'-'+(chunkSize+2)}});
+  assert.equal(partial.status,206);
+  assert.deepEqual([...new Uint8Array(await partial.arrayBuffer())],[9,10,11,12,13]);
+  const listId=crypto.randomUUID();
+  const list='/api/community/playlists/'+listId;
+  assert.equal((await request(list,json('PUT',owner,{title:'Ночной сеанс',tracks:[track]}))).status,200);
+  assert.equal((await request(list,json('PUT',listener,{title:'Чужой',tracks:[]}))).status,403);
+  const playlists=await request('/api/community/search?type=playlists&q='+encodeURIComponent('ночной'),{headers:listener});
+  assert.equal((await playlists.json()).playlists[0].url,playerPath('published-playlist',listId));
+  assert.equal((await (await request(list,{headers:listener})).json()).tracks[0].id,track.id);
+  const newerId=crypto.randomUUID();
+  const hiddenId=crypto.randomUUID();
+  env.DB.prepare('INSERT INTO seele_uploads (id,owner,title,artist,terms,size,created,published) VALUES (?,?,?,?,?,?,?,?)')
+    .bind(newerId,'owner','Новый трек','','',1,Date.now()+1000,1).run();
+  env.DB.prepare('INSERT INTO seele_uploads (id,owner,title,artist,terms,size,created) VALUES (?,?,?,?,?,?,?)')
+    .bind(hiddenId,'owner','Черновик','','',1,Date.now()).run();
+  const newerListId=crypto.randomUUID();
+  env.DB.prepare('INSERT INTO seele_public_playlists (id,owner,title,terms,tracks,count,updated) VALUES (?,?,?,?,?,?,?)')
+    .bind(newerListId,'owner','Новый плейлист','','[]',0,Date.now()+1000).run();
+  assert.equal((await request(list+'/view',json('POST',owner,{}))).status,204);
+  assert.equal((await request(list+'/view',json('POST',listener,{}))).status,204);
+  assert.equal((await request(list+'/view',json('POST',listener,{}))).status,204);
+  assert.equal(env.DB.prepare('SELECT count(*) AS total FROM seele_playlist_views WHERE playlist=?').bind(listId).first().total,1);
+  const discovered=await (await request('/api/community/discovery',{headers:listener})).json();
+  assert.deepEqual(discovered.tracks.map(item=>item.id),[track.id,'seele:'+newerId]);
+  assert.deepEqual(discovered.playlists.map(item=>item.url),[playerPath('published-playlist',listId),playerPath('published-playlist',newerListId)]);
+  assert.equal((await request(path,{method:'DELETE',headers:{...listener,Origin:origin}})).status,403);
+  assert.equal((await request(path,{method:'DELETE',headers:{...owner,Origin:origin}})).status,200);
+  assert.equal((await request(path+'/audio',{headers:listener})).status,404);
+  assert.equal((await request(path+'/cover',{headers:listener})).status,404);
+  assert.deepEqual((await (await request(list,{headers:listener})).json()).tracks,[]);
+  assert.equal((await request(list,json('DELETE',owner,{}))).status,200);
+  assert.equal(env.DB.prepare('SELECT count(*) AS total FROM seele_playlist_views WHERE playlist=?').bind(listId).first().total,0);
+});

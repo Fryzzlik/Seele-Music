@@ -7,6 +7,9 @@
 .catalog-grid .library-card{min-width:0}
 .catalog-grid .library-card small{color:var(--muted)}
 .catalog-section .catalog-grid{grid-template-columns:repeat(auto-fit,minmax(min(135px,45%),1fr))}
+.community-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+@media(max-width:850px){.community-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){.community-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .more-results{display:flex;justify-content:center;margin:14px 0 5px}
 .page-status .outline-button{margin-left:7px}
 @media(max-width:640px){

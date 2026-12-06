@@ -14,10 +14,11 @@ export function previewDatabase() {
     prepare(sql) {
       return {bind(...values) {
         const query=sqlite.prepare(sql);
+        const bindings=values.map(value=>value instanceof ArrayBuffer?new Uint8Array(value):value);
         return {
-          all:()=>({results:query.all(...values)}),
-          first:()=>query.get(...values)||null,
-          run:()=>query.run(...values)
+          all:()=>({results:query.all(...bindings)}),
+          first:()=>query.get(...bindings)||null,
+          run:()=>query.run(...bindings)
         };
       }};
     },

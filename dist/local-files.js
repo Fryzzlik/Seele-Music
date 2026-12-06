@@ -69,14 +69,14 @@ async function readTags(file) {
   } catch {}
   return tags;
 }
-function duration(file,knownDuration=0) {
+export function audioFileDuration(file,knownDuration=0) {
   return new Promise(resolve=>{
     const probe=new Audio(), url=URL.createObjectURL(file);
     const done=value=>{
       clearTimeout(timer);
       probe.onloadedmetadata=probe.onerror=null;
       URL.revokeObjectURL(url);
-      resolve(Number.isFinite(value)?Math.round(value):0);
+      resolve(Number.isFinite(value) && value>0?Math.max(1,Math.round(value)):0);
     };
     probe.preload='metadata';
     probe.onloadedmetadata=()=>done(Number.isFinite(probe.duration) && probe.duration>0?probe.duration:knownDuration);
@@ -106,7 +106,7 @@ export async function addFiles(files,onProgress) {
       title:(tags.title||named.title||'Без названия').slice(0,200),
       artist:(tags.artist||named.artist||'').slice(0,200),
       album:(tags.album||'').slice(0,200),
-      duration:await duration(file),
+      duration:await audioFileDuration(file),
       name:file.name.slice(0,240), size:file.size, added:Date.now(),
       audio:file, cover:tags.cover||null
     };
@@ -136,7 +136,7 @@ export async function saveDownloadedCover(key,cover,signal) {
   return updated;
 }
 export async function saveDownloadedTrack(track,key,audio,cover,signal,knownDuration=0) {
-  const measured=await duration(audio,knownDuration);
+  const measured=await audioFileDuration(audio,knownDuration);
   signal.throwIfAborted();
   if(!measured || (track.duration>45 && measured<=35 && measured<track.duration-10))return false;
   const record={id:'file:download:'+key,title:String(track.title||'Без названия').slice(0,200),

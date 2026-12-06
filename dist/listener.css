@@ -23,6 +23,9 @@
 .listener-photo .listener-avatar { width: 82px; height: 82px; }
 .listener-form-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .listener-card :is(button,a) { min-height: 42px; }
+.creator-badge-admin{margin-block:14px}
+.creator-badge-admin h2{margin:0 0 10px}
+.creator-badge-admin .page-status{margin:10px 0 0}
 .listener-photo button { background: #252525; }
 .listener-status:empty { display: none; }
 .listener-profile .listener-status, .listener-settings .listener-status { margin: 0; }
@@ -64,6 +67,8 @@
 .person-names{flex:1;min-width:200px;padding-bottom:4px}
 .person-names h1{font-size:clamp(1.5rem,3vw,2.2rem);letter-spacing:-.03em;margin:0}
 .person-handle{color:var(--muted);font-weight:600}
+.person-founder{display:inline-block;margin:4px 0 0 .55em;padding:.22em .62em;border:1px solid #e8ba6e80;
+  border-radius:999px;background:#503715;color:#ffe1a0;font-size:.75rem;font-weight:750;vertical-align:middle}
 .person-bio{margin:6px 0 0;color:var(--text);max-width:60ch}
 .person-time{display:block;margin-top:6px;color:var(--muted)}
 .person-edit{margin-bottom:6px}
@@ -121,7 +126,12 @@
 .leaders-mini-rows li:nth-child(-n+3) .leaders-pos{color:#f1d27a}
 .leaders-mini-rows .listener-avatar{width:34px;height:34px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:#1d2027}
 .leaders-mini-rows .listener-avatar svg{width:16px}
-.leaders-mini-rows b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.leaders-mini-rows .leaders-name{display:flex;align-items:center;gap:.45em;min-width:0;white-space:nowrap}
+.leaders-mini-rows .leaders-name:has(.person-founder){flex-wrap:wrap}
+.leaders-name .person-founder{margin:0}
+.ranking-name .person-founder{margin-inline-end:.4em}
+.leaders-nickname{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.leaders-mini-rows .ranking-you{flex:none}
 .leaders-mini-rows small{color:var(--muted)}
 .leaders-mini-own{margin:8px 0 0;color:var(--muted)}
 .ranking-table tbody tr{cursor:pointer}

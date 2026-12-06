@@ -103,10 +103,11 @@ export const themes = {
 export const visualNames = {dots:'Точечная сфера',sphere:'Сфера',bars:'Столбики',particles:'Частицы',rings:'Кольца',waveform:'Линия',none:'Без визуализатора'};
 export const browserProfile = document.querySelector('meta[name="volna-profile"]')?.content || '';
 const storageKey = browserProfile ? 'volna.fm.v1.' + browserProfile : 'volna.fm.v1';
+export const playlistLimit=80,trackLimit=4000;
 const within = (v,a,b,d) => typeof v === 'number' && Number.isFinite(v) ? Math.min(b,Math.max(a,v)) : d;
 function safeTracks(arr) {
   return (Array.isArray(arr) ? arr : []).filter(t => t && typeof t.id === 'string' && typeof t.title === 'string')
-    .slice(0,4000).map(t => ({
+    .slice(0,trackLimit).map(t => ({
       ...Object.fromEntries(['id','title','artist','album','genre','tags','platform','playPlatform','cover','url','video','preview','apple','spotify','soundcloud','type'].flatMap(key =>
         typeof t[key] === 'string' ? [[key,t[key].slice(0,1200)]] : [])),
       duration:within(t.duration,0,18000,0),
@@ -137,8 +138,12 @@ export function checkedData(raw = {}) {
     likes:safeTracks(safe.likes),history:safeTracks(safe.history).slice(0,150),
     rejected:(Array.isArray(safe.rejected) ? safe.rejected : []).filter(t => typeof t === 'string').slice(0,500),
     rejectedTracks:safeTracks(safe.rejectedTracks).slice(0,500),
-    playlists:(Array.isArray(safe.playlists) ? safe.playlists : []).filter(p => typeof p?.name === 'string' && typeof p?.id === 'string').slice(0,80)
-      .map(p => ({id:p.id.slice(0,100),name:p.name.slice(0,60),tracks:safeTracks(p.tracks)})),
+    playlists:(Array.isArray(safe.playlists) ? safe.playlists : []).filter(p => typeof p?.name === 'string' && typeof p?.id === 'string').slice(0,playlistLimit)
+      .map(p => ({id:p.id.slice(0,100),name:p.name.slice(0,60),tracks:safeTracks(p.tracks),
+        ...(typeof p.publicId==='string' && /^[a-f0-9-]{36}$/.test(p.publicId)?{publicId:p.publicId,published:p.published===true}:{})})),
+    likedPlaylists:(Array.isArray(safe.likedPlaylists)?safe.likedPlaylists:[]).filter(p=>
+      typeof p?.url==='string' && p.url.length<=1400 && typeof p.name==='string').slice(0,150)
+      .map(p=>({url:p.url,name:p.name.slice(0,120)})),
     wave:{
       mood:Object.hasOwn(legends.mood.choices,safe.wave?.mood) ? safe.wave.mood : 'chill',
       taste:Object.hasOwn(legends.taste.choices,safe.wave?.taste) ? safe.wave.taste : 'fresh',
@@ -155,7 +160,7 @@ export function checkedData(raw = {}) {
     visual:Object.hasOwn(visualNames,safe.visual) && (safe.style || safe.visual !== 'sphere') ? safe.visual : 'dots',
     radius:within(safe.radius,0,28,15),volume:within(safe.volume,0,100,72),
     crossfade:Math.round(within(safe.crossfade,0,12,0)),
-    source:['all','youtube','soundcloud','spotify'].includes(safe.source) ? safe.source : 'all',
+    source:['all','youtube','soundcloud','spotify','seele'].includes(safe.source) ? safe.source : 'all',
     eqEnabled:bool(safe.eqEnabled,true),
     bands:frequencyLabels.map((_,i) => within(safe.bands?.[i],-12,12,0)),
     mixer:Object.fromEntries(['rain','vinyl'].map(key => [key,{on:bool(safe.mixer?.[key]?.on), level:within(safe.mixer?.[key]?.level,0,100,key === 'rain' ? 35 : 22)}])),

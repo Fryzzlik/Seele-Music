@@ -10,6 +10,13 @@
   linear-gradient(115deg,transparent 40%,#ffffffcc 50%,transparent 60%);background-size:100% 100%,260% 100%;animation:badge-shine 3.6s ease-in-out infinite}
 .premium-badge.big{width:30px;height:30px;margin:0}
 h1 .premium-badge{width:.7em;height:.7em}
+.creator-badge{display:inline-grid;place-items:center;vertical-align:.08em;margin-inline-start:.35em;width:1.55em;height:1.55em;
+  border:1px solid #fff9;border-radius:50%;font-size:.65em;line-height:1;color:#12283c;
+  background:linear-gradient(145deg,#e6fff6 4%,#7ef2c9 46%,#89aaff 100%);box-shadow:0 0 .65em #8bedcf55}
+.creator-badge span{font-size:1.1em}
+.profile-badges{display:inline-flex;align-items:center;gap:.35em;vertical-align:middle;flex:none;margin-inline-start:.35em}
+.profile-badges > :is(.premium-badge,.creator-badge){margin:0}
+.leaders-name .profile-badges{margin-inline-start:0}
 @keyframes badge-shine{0%,55%{background-position:0 0,130% 0}100%{background-position:0 0,-130% 0}}
 
 /* Premium profile card: Nitro-style two-colour theme */

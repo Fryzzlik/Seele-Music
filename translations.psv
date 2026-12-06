@@ -1062,3 +1062,72 @@ Seele — нет связи|Seele — offline|Seele — offline
 Результат скачивания|Download results|Download-Ergebnis
 Установить обновление и перезапустить|Install update and restart|Update installieren und neu starten
 Не удалось проверить обновления.|Could not check for updates.|Die Suche nach Updates ist fehlgeschlagen.
+Мои публикации|My uploads|Meine Veröffentlichungen
+Опубликовать трек|Publish track|Titel veröffentlichen
+Опубликовать плейлист|Publish playlist|Playlist veröffentlichen
+Обновить публикацию|Update published playlist|Veröffentlichung aktualisieren
+Открыть публикацию|Open publication|Veröffentlichung öffnen
+Видно другим пользователям Seele|Visible to other Seele users|Für andere Seele-Nutzer sichtbar
+Скопировать ссылку|Copy link|Link kopieren
+Снять с публикации|Unpublish|Veröffentlichung zurücknehmen
+Пока нет треков.|No tracks yet.|Noch keine Titel.
+Публикация недоступна|Publication unavailable|Veröffentlichung nicht verfügbar
+Не удалось загрузить публикации.|Could not load publications.|Veröffentlichungen konnten nicht geladen werden.
+Аудиофайл MP3, до 12 МБ|MP3 audio file, up to 12 MB|MP3-Audiodatei, bis zu 12 MB
+Исполнитель или псевдоним|Artist or stage name|Künstler oder Künstlername
+У меня есть право публиковать этот трек и разрешать его скачивание.|I have the right to publish this track and allow downloads.|Ich darf diesen Titel veröffentlichen und Downloads erlauben.
+Трек появится в поиске у других пользователей Seele.|Other Seele users will be able to find this track in search.|Andere Seele-Nutzer können diesen Titel über die Suche finden.
+Опубликовать|Publish|Veröffentlichen
+Публикуем трек…|Publishing track…|Titel wird veröffentlicht…
+Трек опубликован|Track published|Titel veröffentlicht
+Лимит хранения исчерпан.|Storage limit reached.|Speicherlimit erreicht.
+Выбранный файл не похож на MP3.|The selected file does not appear to be an MP3.|Die ausgewählte Datei scheint keine MP3-Datei zu sein.
+Не удалось опубликовать трек.|Could not publish the track.|Der Titel konnte nicht veröffentlicht werden.
+Плейлист появится в поиске у других пользователей Seele. В публикацию войдут треки, доступные онлайн.|Other Seele users can find this playlist in search. Only tracks available online will be included.|Andere Seele-Nutzer können diese Playlist über die Suche finden. Sie enthält online verfügbare Titel.
+В публичном плейлисте может быть до 80 треков.|A public playlist can contain up to 80 tracks.|Eine öffentliche Playlist kann bis zu 80 Titel enthalten.
+Плейлист опубликован|Playlist published|Playlist veröffentlicht
+Не удалось опубликовать плейлист.|Could not publish the playlist.|Die Playlist konnte nicht veröffentlicht werden.
+Снять публикацию с общего доступа?|Remove public access?|Öffentlichen Zugriff entfernen?
+Публикация снята|Publication removed|Veröffentlichung zurückgenommen
+Не удалось снять публикацию.|Could not remove the publication.|Die Veröffentlichung konnte nicht zurückgenommen werden.
+Музыка сообщества|Community music|Musik der Community
+Изменить обложку|Change artwork|Cover ändern
+Обложка плейлиста|Playlist cover|Playlist-Cover
+Фото будет видно только на этом устройстве.|The photo will only appear on this device.|Das Foto wird nur auf diesem Gerät angezeigt.
+Сбросить обложку|Reset cover|Cover zurücksetzen
+Не удалось сохранить обложку плейлиста.|Could not save the playlist cover.|Das Playlist-Cover konnte nicht gespeichert werden.
+Выбери изображение JPG, PNG или WebP до 12 МБ.|Choose a JPG, PNG or WebP image up to 12 MB.|Wähle ein JPG-, PNG- oder WebP-Bild bis 12 MB.
+Обложка сохранена|Artwork saved|Cover gespeichert
+Не удалось сохранить обложку.|Could not save artwork.|Das Cover konnte nicht gespeichert werden.
+На волне|On the Wave|Auf der Welle
+Создатель Seele|Seele Founder|Seele-Gründer
+Треки сообщества|Community tracks|Community-Titel
+Плейлисты сообщества|Community playlists|Community-Playlists
+Смотреть все|See all|Alle ansehen
+На волне · 45 прослушиваний за месяц|On the Wave · 45 plays this month|Auf der Welle · 45 Wiedergaben diesen Monat
+Значок «На волне»|On the Wave badge|Abzeichen „Auf der Welle“
+Отозвать выданный значок|Revoke granted badge|Verliehenes Abzeichen zurücknehmen
+Выдать значок «На волне»|Grant On the Wave badge|Abzeichen „Auf der Welle“ verleihen
+Значок выдан|Badge granted|Abzeichen verliehen
+Ручная выдача отменена|Manual grant revoked|Manuelle Verleihung zurückgenommen
+Не удалось изменить значок.|Could not update the badge.|Das Abzeichen konnte nicht geändert werden.
+На волне · Выдан владельцем Seele|On the Wave · Granted by the Seele owner|Auf der Welle · Vom Seele-Inhaber verliehen
+В плейлист|Add to playlist|Zur Playlist
+Уже в плейлисте|Already in this playlist|Bereits in dieser Playlist
+Добавить треки в плейлист|Add tracks to playlist|Titel zur Playlist hinzufügen
+Новый плейлист с треками|New playlist with these tracks|Neue Playlist mit diesen Titeln
+Плейлист заполнен.|This playlist is full.|Diese Playlist ist voll.
+Достигнут лимит плейлистов.|Playlist limit reached.|Das Limit für Playlists ist erreicht.
+Удалить плейлист|Delete playlist|Playlist löschen
+Плейлист удалён|Playlist deleted|Playlist gelöscht
+Не удалось удалить плейлист.|Could not delete the playlist.|Die Playlist konnte nicht gelöscht werden.
+Подключись к интернету, чтобы удалить опубликованный плейлист.|Connect to the internet to delete the published playlist.|Stelle eine Internetverbindung her, um die veröffentlichte Playlist zu löschen.
+Публичная ссылка на этот плейлист перестанет работать.|The public link to this playlist will stop working.|Der öffentliche Link zu dieser Playlist wird ungültig.
+Снять лайк с плейлиста|Unlike playlist|Playlist aus Favoriten entfernen
+Лайк с плейлиста снят|Playlist unliked|Playlist aus Favoriten entfernt
+Плейлист добавлен в лайки|Playlist liked|Playlist zu Favoriten hinzugefügt
+Плейлист в лайках|Liked playlist|Playlist in Favoriten
+Плейлисты в лайках|Liked playlists|Playlist-Favoriten
+Убрать лайки с треков|Unlike tracks|Titel aus Favoriten entfernen
+Убрать из «Моих лайков» все треки этого списка?|Remove all tracks in this list from My Likes?|Alle Titel dieser Liste aus „Meine Favoriten“ entfernen?
+Лайки с треков сняты|Tracks unliked|Titel aus Favoriten entfernt

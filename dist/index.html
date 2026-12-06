@@ -12,21 +12,21 @@
   <link rel="icon" type="image/png" href="/assets/icon-192-round.png?v=4">
   <link rel="stylesheet" href="./fonts.css">
   <link rel="stylesheet" href="./style.css?v=14">
-  <link rel="stylesheet" href="./air.css?v=13">
+  <link rel="stylesheet" href="./air.css?v=14">
   <link rel="stylesheet" href="./phone.css?v=17">
-  <link rel="stylesheet" href="./catalog-search.css?v=12">
-  <link rel="stylesheet" href="./listener.css?v=19">
-  <link rel="stylesheet" href="./premium.css?v=16">
-  <link rel="stylesheet" href="./transport.css?v=11">
+  <link rel="stylesheet" href="./catalog-search.css?v=13">
+  <link rel="stylesheet" href="./listener.css?v=22">
+  <link rel="stylesheet" href="./premium.css?v=18">
+  <link rel="stylesheet" href="./transport.css?v=12">
   <link rel="stylesheet" href="./motion.css?v=2">
   <link rel="stylesheet" href="./lyrics.css?v=3">
   <script src="./compat.js?v=4"></script>
-  <script type="module" src="./pwa.js"></script>
+  <script type="module" src="./pwa.js?v=2"></script>
   <link rel="stylesheet" href="./language.css">
   <link rel="stylesheet" href="./refresh.css?v=10">
   <link rel="stylesheet" href="./now.css?v=8">
-<link rel="stylesheet" href="./glass.css?v=9">
-  <script type="module" src="./app.js?v=162"></script>
+<link rel="stylesheet" href="./glass.css?v=10">
+  <script type="module" src="./app.js?v=177"></script>
 </head>
 <body>
 <div id="backdrop" class="backdrop" aria-hidden="true"></div><div class="screen-grain" aria-hidden="true"></div>
@@ -41,7 +41,7 @@
         <span class="search-icon" data-i="search"></span>
         <input id="search-input" type="search" autocomplete="off" aria-label="Поиск музыки или ссылка" placeholder="Трек, исполнитель, плейлист…">
         <kbd class="search-hotkey">Ctrl K</kbd>
-        <label class="source-select"><span class="sr-only">Источник</span><span class="phone-source-icon" id="phone-source-icon" data-i="audio" aria-hidden="true"></span><select id="source"><option value="all">Везде</option><option value="youtube">YouTube Music</option><option value="soundcloud">SoundCloud</option><option value="spotify">Spotify</option></select><span data-i="chevron"></span></label>
+        <label class="source-select"><span class="sr-only">Источник</span><span class="phone-source-icon" id="phone-source-icon" data-i="audio" aria-hidden="true"></span><select id="source"><option value="all">Везде</option><option value="youtube">YouTube Music</option><option value="soundcloud">SoundCloud</option><option value="spotify">Spotify</option><option value="seele">Seele</option></select><span data-i="chevron"></span></label>
       </form>
       <button class="icon-button phone-link" data-action="bulk" title="Плейлист по ссылке" aria-label="Плейлист по ссылке"><span data-i="link"></span></button>
       <button class="icon-button top-shortcuts" data-action="shortcuts" title="Горячие клавиши" aria-label="Горячие клавиши"><span data-i="keyboard"></span></button>
@@ -63,6 +63,7 @@
             <header class="section-header"><div><h2 id="selection-title">На одной волне</h2><p id="selection-subtitle">Треки, с которых можно начать</p></div><button class="text-button" id="history-link" data-view="history">Вся история <span data-i="chevron-right"></span></button></header>
             <div id="cards" class="cards"></div><div id="phone-recent" class="phone-recent"></div>
           </section>
+          <div id="community-home"></div>
           <div id="phone-discovery" class="phone-discovery"></div>
         </section>
         <section class="page" id="page-view" hidden></section>

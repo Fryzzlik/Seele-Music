@@ -1,3 +1,5 @@
+import {playerReturn} from './routes.js?v=3';
+
 const $=id=>document.getElementById(id);
 window.seeleAuthReady=true; // compat.js: скрипт входа загрузился, форму обрабатываем здесь
 const errors={
@@ -87,11 +89,12 @@ if(passwordForm) {
   });
   // Google blocks its sign-in inside app WebViews: the Android app signs in through the real browser instead.
   const webView=/; wv\)|Version\/[\d.]+ Chrome\/[\d.]+ Mobile/.test(navigator.userAgent) && /Android/.test(navigator.userAgent);
-  const pair=new URLSearchParams(location.search).get('app_pair');
+  const params=new URLSearchParams(location.search);
+  const pair=params.get('app_pair');
   const pairing=/^[a-f0-9]{48}$/.test(pair||'') && !webView;
   const afterLogin=result=>{
     if(pairing)location.replace('/login?app_pair='+pair);
-    else location.replace(result.next||'/');
+    else location.replace(playerReturn(params.get('next')) || result.next || '/');
   };
   if(pairing) {
     $('app-pair').hidden=false;
