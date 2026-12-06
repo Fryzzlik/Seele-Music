@@ -69,6 +69,48 @@ async function signedIn(db,accountId) {
   return accessReply({ok:true,next:'/'},200,await openSession(db,accountId));
 }
 
+const registrationCodeLifetime=10*60000;
+const registrationResendDelay=60000;
+const registrationMaxAttempts=5;
+const registrationMail={
+  ru:['Код подтверждения Seele','Код для регистрации в Seele: ','Код действует 10 минут. Если ты не регистрировался, просто проигнорируй письмо.'],
+  en:['Seele verification code','Your Seele registration code: ','The code expires in 10 minutes. If you did not sign up, ignore this email.'],
+  de:['Seele-Bestätigungscode','Dein Registrierungscode für Seele: ','Der Code ist 10 Minuten gültig. Wenn du dich nicht registriert hast, ignoriere diese E-Mail.']
+};
+async function registrationDigest(key,value) {
+  return b64url(await crypto.subtle.sign('HMAC',key,authEncoder.encode(value)));
+}
+async function sendRegistrationCode(env,request,email,code,challenge) {
+  const [subject,intro,note]=registrationMail[selectedLanguage(request)]||registrationMail.ru;
+  const response=await fetch('https://api.resend.com/emails',{
+    method:'POST',signal:AbortSignal.timeout(8000),
+    headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'seele-register-'+challenge},
+    body:JSON.stringify({from:env.SEELE_VERIFICATION_FROM,to:[email],subject,text:intro+code+'\n\n'+note})
+  });
+  return response.ok;
+}
+async function startRegistrationCode(db,env,request,key,email,emailKey,now) {
+  const challenge=crypto.randomUUID();
+  const number=new Uint32Array(1);
+  do {crypto.getRandomValues(number);} while(number[0]>=4294000000);
+  const code=String(number[0]%1000000).padStart(6,'0');
+  const digest=await registrationDigest(key,challenge+':'+code);
+  const [,saved]=await db.batch([
+    db.prepare('DELETE FROM volna_registration_codes WHERE expires_at<=?').bind(now),
+    db.prepare('INSERT INTO volna_registration_codes (email_key,challenge,digest,expires_at,resend_at) VALUES (?,?,?,?,?) '+
+      'ON CONFLICT(email_key) DO UPDATE SET challenge=excluded.challenge,digest=excluded.digest,'+
+      'expires_at=excluded.expires_at,resend_at=excluded.resend_at,attempts=0 '+
+      'WHERE volna_registration_codes.resend_at<=? RETURNING challenge')
+      .bind(emailKey,challenge,digest,now+registrationCodeLifetime,now+registrationResendDelay,now)
+  ]);
+  if(!saved.results.length)return accessReply({error:'code_send_wait'},429);
+  if(!await sendRegistrationCode(env,request,email,code,challenge).catch(()=>false)) {
+    await db.prepare('UPDATE volna_registration_codes SET attempts=? WHERE email_key=? AND challenge=?')
+      .bind(registrationMaxAttempts,emailKey,challenge).run();
+    return accessReply({error:'mail_unavailable'},503);
+  }
+  return accessReply({challenge,resendAfter:registrationResendDelay/1000},202);
+}
 async function registerWithPassword(request,url,env) {
   if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
   const body=await accessInput(request,url);
@@ -89,15 +131,27 @@ async function registerWithPassword(request,url,env) {
   if(taken)return accessReply({error:'email_taken'},409);
   if(handle && await db.prepare('SELECT 1 FROM volna_listener_profiles WHERE handle=?').bind(handle).first())
     return accessReply({error:'handle_taken'},422);
-  const id=await createMember(db,{name,email});
-  if(handle) {
-    try {
-      await db.prepare('INSERT INTO volna_listener_profiles(account_id,nickname,handle) VALUES (?,?,?) ON CONFLICT(account_id) DO UPDATE SET handle=excluded.handle')
-        .bind(id,handle,handle).run();
-    } catch {} // ник успели занять в ту же секунду — человек выберет другой в профиле
-  }
+  if(!env.RESEND_API_KEY || !env.SEELE_VERIFICATION_FROM || !env.SEELE_REGISTRATION_CODE_KEY)
+    return accessReply({error:'mail_unavailable'},503);
+  const key=await crypto.subtle.importKey('raw',authEncoder.encode(env.SEELE_REGISTRATION_CODE_KEY),
+    {name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const emailKey=await registrationDigest(key,'email:'+email);
+  if(body.challenge===undefined && body.code===undefined)return startRegistrationCode(db,env,request,key,email,emailKey,now);
+  const {challenge,code}=body;
+  if(typeof challenge!=='string' || !/^[a-f0-9-]{36}$/.test(challenge) || typeof code!=='string' || !/^\d{6}$/.test(code))
+    return accessReply({error:'invalid_code'},400);
+  const digest=await registrationDigest(key,challenge+':'+code);
+  const verified=await db.prepare('UPDATE volna_registration_codes SET attempts=CASE WHEN digest=? THEN ? ELSE attempts+1 END '+
+    'WHERE email_key=? AND challenge=? AND expires_at>? AND attempts<? RETURNING digest=? AS verified')
+    .bind(digest,registrationMaxAttempts,emailKey,challenge,now,registrationMaxAttempts,digest).first();
+  if(!verified?.verified)return accessReply({error:'invalid_code'},400);
+  const id='member:'+crypto.randomUUID();
   const salt=b64url(crypto.getRandomValues(new Uint8Array(16)));
   await db.batch([
+    db.prepare('INSERT INTO volna_members (id,name,created_at,email) VALUES (?,?,?,?)')
+      .bind(id,(name||email.split('@')[0]||'Слушатель').slice(0,80),now,email),
+    ...(handle?[db.prepare('INSERT INTO volna_listener_profiles (account_id,nickname,handle) VALUES (?,?,?) ON CONFLICT DO NOTHING')
+      .bind(id,handle,handle)]:[]),
     db.prepare("INSERT INTO volna_identities (provider,subject,account_id,email,created_at) VALUES ('password',?,?,?,?)").bind(email,id,email,now),
     db.prepare('INSERT INTO volna_passwords (account_id,salt,hash,iterations) VALUES (?,?,?,?)')
       .bind(id,salt,await passwordHash(password,salt),passwordIterations)

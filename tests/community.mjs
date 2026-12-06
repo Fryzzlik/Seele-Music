@@ -3,6 +3,7 @@ import test from 'node:test';
 import worker from '../dist/server/index.js';
 import {previewDatabase} from '../preview.mjs';
 import {playerPath,playerRoute} from '../dist/routes.js';
+import {registrationMailFixture} from './registration-mail-fixture.js';
 
 test('one account publishes audio and a playlist that another account can find and play',async()=>{
   const origin='https://seele.test';
@@ -10,8 +11,8 @@ test('one account publishes audio and a playlist that another account can find a
   const request=(path,options={})=>worker.fetch(new Request(origin+path,options),env);
   const owner={'oai-authenticated-user-id':'owner'};
   const json=(method,headers,body)=>({method,headers:{...headers,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const registration=await request('/api/auth/register',json('POST',{},
-    {email:'listener@example.test',password:'listener-secret-123',handle:'listener'}));
+  const registration=await registrationMailFixture(env).register((path,body)=>request(path,json('POST',{},body)),
+    {email:'listener@example.test',password:'listener-secret-123',handle:'listener'});
   assert.equal(registration.status,200);
   const listener={Cookie:registration.headers.get('Set-Cookie').split(';')[0]};
   const audio=new Uint8Array(512*1024+15);

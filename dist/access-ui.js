@@ -12,6 +12,8 @@ const errors={
   forbidden:'Для этого действия нужен аккаунт владельца.',
   member_not_found:'Аккаунт не найден.',
   invalid_email:'Проверь адрес почты.',
+  code_send_wait:'Подожди минуту перед повторной отправкой кода.',
+  mail_unavailable:'Не удалось отправить код. Попробуй позже.',
   weak_password:'Пароль должен быть не короче 8 символов.',
   email_taken:'Эта почта уже зарегистрирована. Войди на вкладке «Вход».',
   handle_required:'Придумай юзернейм.',
@@ -38,11 +40,12 @@ async function send(path,body,ms) {
   if(body)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   return fetch(path,options);
 }
-async function api(path,body) {
+async function api(path,body,retry=true) {
   let response;
   try {
     response=await send(path,body,25000);
   } catch(error) {
+    if(!retry)throw error;
     // Мобильная сеть оборвалась — пробуем ещё раз. Если почта уже успела зарегистрироваться,
     // сервер ответит «почта уже зарегистрирована», и человек просто войдёт.
     await new Promise(resolve=>setTimeout(resolve,1200));
@@ -58,7 +61,23 @@ function errorText(error) {
 const passwordForm=$('password-auth');
 if(passwordForm) {
   const submit=passwordForm.querySelector('button[type=submit]');
+  const resend=$('auth-resend'),code=$('auth-code'),status=$('auth-code-status');
+  let pending=null, resendTimer;
+  const updateStage=()=>{
+    $('auth-credentials').hidden=!!pending;
+    $('auth-verification').hidden=!pending;
+    submit.textContent=pending?'Подтвердить почту':passwordForm.dataset.mode==='register'?'Получить код':'Войти';
+  };
+  const clearVerification=()=>{
+    pending=null;
+    code.value='';
+    clearTimeout(resendTimer);
+    resend.disabled=false;
+    updateStage();
+    message($('login-error'));
+  };
   const setMode=mode=>{
+    if(submit.disabled)return;
     passwordForm.dataset.mode=mode;
     document.querySelectorAll('[data-auth-tab]').forEach(tab=>{
       const active=tab.dataset.authTab===mode;
@@ -67,25 +86,56 @@ if(passwordForm) {
     });
     passwordForm.querySelectorAll('.register-only').forEach(node=>{node.hidden=mode!=='register';});
     $('auth-name').required=mode==='register';
-    submit.textContent=mode==='register'?'Создать аккаунт':'Войти';
     $('auth-password').autocomplete=mode==='register'?'new-password':'current-password';
-    message($('login-error'));
+    clearVerification();
   };
   document.querySelectorAll('[data-auth-tab]').forEach(tab=>tab.addEventListener('click',()=>setMode(tab.dataset.authTab)));
+  $('auth-change-email').addEventListener('click',()=>{
+    if(submit.disabled)return;
+    clearVerification();
+    $('auth-email').focus();
+  });
+  const credentials=()=>({email:$('auth-email').value,password:$('auth-password').value,handle:$('auth-name').value});
+  async function requestCode(details) {
+    const result=await api('/api/auth/register',details,false);
+    pending={details,challenge:result.challenge};
+    code.value='';
+    status.textContent='Проверь почту. Код действует 10 минут.'+' ('+details.email+')';
+    updateStage();
+    resend.disabled=true;
+    clearTimeout(resendTimer);
+    resendTimer=setTimeout(()=>{resend.disabled=false;},result.resendAfter*1000);
+    code.focus();
+  }
+  resend.addEventListener('click',async()=>{
+    if(!pending || submit.disabled)return;
+    submit.disabled=resend.disabled=true;
+    message($('login-error'));
+    try {await requestCode(pending.details);}
+    catch(error) {
+      message($('login-error'),errorText(error),true);
+      resend.disabled=false;
+    } finally {submit.disabled=false;}
+  });
   passwordForm.addEventListener('submit',async event=>{
     event.preventDefault();
+    if(submit.disabled)return;
     const register=passwordForm.dataset.mode==='register';
     submit.disabled=true;
     message($('login-error'));
     try {
-      const result=await api(register?'/api/auth/register':'/api/auth/login',
-        register?{email:$('auth-email').value,password:$('auth-password').value,handle:$('auth-name').value}
-          :{email:$('auth-email').value,password:$('auth-password').value});
+      if(register && !pending){await requestCode(credentials());return;}
+      if(register && !/^\d{6}$/.test(code.value.trim())){
+        message($('login-error'),'Введи шесть цифр из письма.',true);
+        code.focus();return;
+      }
+      const result=register?
+        await api('/api/auth/register',{...pending.details,challenge:pending.challenge,code:code.value.trim()},false):
+        await api('/api/auth/login',{email:$('auth-email').value,password:$('auth-password').value});
       afterLogin(result);
     } catch(error) {
       message($('login-error'),errorText(error),true);
-      submit.disabled=false;
-    }
+    } finally {submit.disabled=false;}
   });
   // Google blocks its sign-in inside app WebViews: the Android app signs in through the real browser instead.
   const webView=/; wv\)|Version\/[\d.]+ Chrome\/[\d.]+ Mobile/.test(navigator.userAgent) && /Android/.test(navigator.userAgent);

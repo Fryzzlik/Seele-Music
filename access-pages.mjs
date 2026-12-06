@@ -15,7 +15,7 @@ function accessPage(title,content,language,csp="default-src 'self'; base-uri 'no
     '<meta name="apple-mobile-web-app-capable" content="yes"><script type="module" src="/pwa.js"></script>' +
     '<link rel="icon" type="image/png" href="/assets/icon-192.png?v=3"><link rel="stylesheet" href="/access.css?v=7">' +
     '<link rel="stylesheet" href="/language.css"><script type="module" src="/language.js"></script>'+
-    '<script src="/compat.js?v=4"></script><script type="module" src="/access-ui.js?v=18"></script></head><body>'+content+'</body></html>';
+    '<script src="/compat.js?v=4"></script><script type="module" src="/access-ui.js?v=19"></script></head><body>'+content+'</body></html>';
   return new Response(language==='ru'?html:localizeMarkup(html,translations[language],language),{
       headers:{...accountHeaders,'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'same-origin',
         'Content-Language':language,'Vary':'Cookie',
@@ -44,12 +44,21 @@ function loginPage(language,signedIn=false) {
           <button type="button" class="auth-tab" data-auth-tab="register" role="tab" aria-selected="false">Регистрация</button>
         </div>
         <form id="password-auth" data-mode="login" method="post" action="/login" novalidate>
+          <div id="auth-credentials">
           <div class="register-only" hidden><label for="auth-name">Юзернейм</label><input id="auth-name" name="handle" maxlength="24" minlength="3" pattern="@?[A-Za-z0-9_][A-Za-z0-9_.]{2,23}" placeholder="@username" autocomplete="username" autocapitalize="none" spellcheck="false"><small class="field-hint">3–24 символа: латиница, цифры, _ и точка.</small></div>
           <label for="auth-email">Почта</label>
           <input id="auth-email" name="email" type="email" autocomplete="email" required>
           <label for="auth-password">Пароль</label>
           <input id="auth-password" name="password" type="password" minlength="8" autocomplete="current-password" required>
           <p class="register-only auth-hint" hidden>Минимум 8 символов.</p>
+          </div>
+          <div id="auth-verification" hidden>
+            <p id="auth-code-status" class="auth-hint" role="status"></p>
+            <label for="auth-code">Код из письма</label>
+            <input id="auth-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}">
+            <button type="button" class="access-button" id="auth-resend">Отправить код ещё раз</button>
+            <button type="button" class="access-button" id="auth-change-email">Изменить почту</button>
+          </div>
           <button class="access-primary" type="submit">Войти</button>
           <p id="login-error" class="access-message" role="alert" hidden></p>
         </form>

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {previewDatabase} from '../preview.mjs';
 import handler from '../dist/server/index.js';
+import {registrationMailFixture} from './registration-mail-fixture.js';
 
 const origin='https://ongaku.example';
 const {publicKey,privateKey}=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
@@ -15,16 +16,48 @@ async function googleToken(claims) {
   const sig=Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',privateKey,new TextEncoder().encode(head+'.'+body))).toString('base64url');
   return head+'.'+body+'.'+sig;
 }
-const env={DB:previewDatabase(),VOLNA_OWNER_ID:'owner',VOLNA_ADMIN_EMAIL:'Gajdardaniil025@example.test',VOLNA_INVITE_SECRET:'s',GOOGLE_CLIENT_ID:'cid'};
+const env={DB:previewDatabase(),VOLNA_OWNER_ID:'owner',VOLNA_ADMIN_EMAIL:'owner@example.test',VOLNA_INVITE_SECRET:'s',GOOGLE_CLIENT_ID:'cid'};
 let ip=0;
 const post=(path,body)=>handler.fetch(new Request(origin+path,{method:'POST',
   headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'10.0.0.'+(++ip)},body:JSON.stringify(body)}),env);
 const get=(path,cookie)=>handler.fetch(new Request(origin+path,{headers:cookie?{Cookie:cookie}:{}}),env);
 const cookieOf=r=>r.headers.get('Set-Cookie').split(';')[0];
+const mail=registrationMailFixture(env);
+const register=details=>mail.register(post,details);
 
 test('codes are gone', async()=>{assert.equal((await post('/api/access/login',{code:'1234'})).status,410);});
+test('email codes gate registration, expire, and limit guesses and resends',async()=>{
+  const details={email:'otp@example.test',password:'example-password-123',handle:'verify_me'};
+  const submit=extra=>post('/api/auth/register',{...details,...extra});
+  const started=await submit();
+  assert.equal(started.status,202);
+  assert.equal(started.headers.get('Set-Cookie'),null);
+  const {challenge}=await started.json();
+  const code=mail.inbox.get(details.email);
+  assert.match(code,/^\d{6}$/);
+  assert.equal((await post('/api/auth/login',details)).status,400);
+  assert.equal((await submit()).status,429);
+  assert.equal((await submit({email:'other@example.test',challenge,code})).status,400);
+  const wrong=code==='000000'?'111111':'000000';
+  for(let i=0;i<5;i++)assert.equal((await submit({challenge,code:wrong})).status,400);
+  assert.equal((await submit({challenge,code})).status,400);
+  env.DB.prepare('UPDATE volna_registration_codes SET resend_at=0 WHERE challenge=?').bind(challenge).run();
+  const second=await submit();
+  assert.equal(second.status,202);
+  const next=(await second.json()).challenge;
+  assert.notEqual(next,challenge);
+  assert.equal((await submit({challenge,code})).status,400);
+  env.DB.prepare('UPDATE volna_registration_codes SET expires_at=0 WHERE challenge=?').bind(next).run();
+  assert.equal((await submit({challenge:next,code:mail.inbox.get(details.email)})).status,400);
+  const third=await submit();
+  assert.equal(third.status,202);
+  const confirmation={challenge:(await third.json()).challenge,code:mail.inbox.get(details.email)};
+  const responses=await Promise.all([submit(confirmation),submit(confirmation)]);
+  assert.equal(responses.filter(response=>response.status===200).length,1);
+  assert.equal(env.DB.prepare('SELECT count(*) AS total FROM volna_members WHERE email=?').bind(details.email).first().total,1);
+});
 test('email registration and login open Seele directly without music accounts', async()=>{
-  const reg=await post('/api/auth/register',{email:'A@B.example.test',password:'secret123',name:'Ann'});
+  const reg=await register({email:'A@B.example.test',password:'secret123',name:'Ann'});
   assert.equal(reg.status,200);
   assert.equal((await reg.json()).next,'/');
   const cookie=cookieOf(reg);
@@ -44,17 +77,17 @@ test('email registration and login open Seele directly without music accounts', 
   assert.equal((await get('/admin',cookieOf(ok))).status,403);
 });
 test('password account with admin e-mail is not admin', async()=>{
-  const r=await post('/api/auth/register',{email:'gajdardaniil025@example.test',password:'hackhack1'});
+  const r=await register({email:'owner@example.test',password:'hackhack1'});
   assert.equal(r.status,200);
   assert.equal((await get('/admin',cookieOf(r))).status,403);
 });
 test('Google: admin by verified e-mail, others regular, forged tokens rejected', async()=>{
-  const admin=await post('/api/auth/google',{credential:await googleToken({sub:'g1',email:'gajdardaniil025@example.test',email_verified:true,name:'Daniil'})});
+  const admin=await post('/api/auth/google',{credential:await googleToken({sub:'g1',email:'owner@example.test',email_verified:true,name:'Daniil'})});
   assert.equal(admin.status,200);
   assert.equal((await get('/admin',cookieOf(admin))).status,200);
   const other=await post('/api/auth/google',{credential:await googleToken({sub:'g2',email:'x@y.example.test',email_verified:true})});
   assert.equal((await get('/admin',cookieOf(other))).status,403);
-  const forged=(await googleToken({sub:'g3',email:'gajdardaniil025@example.test',email_verified:true})).slice(0,-4)+'AAAA';
+  const forged=(await googleToken({sub:'g3',email:'owner@example.test',email_verified:true})).slice(0,-4)+'AAAA';
   assert.equal((await post('/api/auth/google',{credential:forged})).status,400);
   const wrongAud=await post('/api/auth/google',{credential:await googleToken({sub:'g4',aud:'other'})});
   assert.equal(wrongAud.status,400);
@@ -62,7 +95,7 @@ test('Google: admin by verified e-mail, others regular, forged tokens rejected',
 test('Android app pairing: browser confirms, app redeems once', async()=>{
   const pair='ab'.repeat(24);
   assert.equal((await post('/api/auth/pair/redeem',{pair})).status,202);
-  const user=await post('/api/auth/register',{email:'pair@x.example.test',password:'secret123'});
+  const user=await register({email:'pair@x.example.test',password:'secret123'});
   const cookie=cookieOf(user);
   assert.equal((await get('/login?app_pair='+pair,cookie)).status,200);
   const claim=await handler.fetch(new Request(origin+'/api/auth/pair/claim',{method:'POST',

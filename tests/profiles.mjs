@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {previewDatabase} from '../preview.mjs';
 import handler from '../dist/server/index.js';
+import {registrationMailFixture} from './registration-mail-fixture.js';
 const env={DB:previewDatabase(),VOLNA_TRUST_OAI_HEADERS:'1',VOLNA_OWNER_ID:'owner-test'};
 const origin='https://ongaku.test';
 const call=(path,body)=>handler.fetch(new Request(origin+path,body?{method:'POST',headers:{'Content-Type':'application/json',Origin:origin,
@@ -34,10 +35,9 @@ assert.equal(friend.nickname,'Лёха'); assert.equal(friend.self,false);
 assert.equal(friend.seeleFounder,false);
 assert.equal((await call('/api/people/lexa_banned')).status,404);
 assert.equal((await (await call('/api/people/danii_25')).json()).self,true);
-const registration=await handler.fetch(new Request(origin+'/api/auth/register',{
-  method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},
-  body:JSON.stringify({email:'viewer@example.test',password:'viewer-example-123',handle:'badge_viewer'})
-}),env);
+const registration=await registrationMailFixture(env).register((path,body)=>handler.fetch(new Request(origin+path,{
+  method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)
+}),env),{email:'viewer@example.test',password:'viewer-example-123',handle:'badge_viewer'});
 assert.equal(registration.status,200);
 const ownerAsMember=await (await handler.fetch(new Request(origin+'/api/people/danii_25',{
   headers:{Cookie:registration.headers.get('Set-Cookie').split(';')[0]}
