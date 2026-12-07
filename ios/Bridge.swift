@@ -160,9 +160,9 @@ import WebKit
       };
       const locale = document.documentElement.lang;
       const strings = ({
-        en:['Save offline on iPhone','Saving…','Saved','Skipped','Failed','Open offline library','Download a track in Seele first.'],
-        de:['Offline auf dem iPhone speichern','Speichern…','Gespeichert','Übersprungen','Fehlgeschlagen','Offline-Bibliothek öffnen','Lade zuerst einen Titel in Seele herunter.']
-      })[locale] || ['Сохранить для офлайна на iPhone','Сохраняем…','Сохранено','Пропущено','Ошибки','Открыть офлайн-библиотеку','Сначала скачай трек в Seele.'];
+        en:['Save offline','Saving…','Saved','Skipped','Failed','Open offline library','Download a track in Seele first.'],
+        de:['Offline speichern','Speichern…','Gespeichert','Übersprungen','Fehlgeschlagen','Offline-Bibliothek öffnen','Lade zuerst einen Titel in Seele herunter.']
+      })[locale] || ['Сохранить для офлайна','Сохраняем…','Сохранено','Пропущено','Ошибки','Открыть офлайн-библиотеку','Сначала скачай трек в Seele.'];
       let busy = false;
       const render = () => {
         if (document.documentElement.dataset.view !== 'files') return;

@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Build unsigned iPhone app
+      - name: Build unsigned iPhone and iPad app
         run: bash ios/build-ipa.sh "$RUNNER_TEMP/seele-ios"
       - uses: actions/upload-artifact@v4
         with:
