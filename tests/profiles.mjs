@@ -44,6 +44,24 @@ const ownerAsMember=await (await handler.fetch(new Request(origin+'/api/people/d
 }),env)).json();
 assert.equal(ownerAsMember.self,false);
 assert.equal(ownerAsMember.seeleFounder,true);
+const viewerCookie=registration.headers.get('Set-Cookie').split(';')[0];
+const asViewer=(path,body,requestOrigin=origin)=>handler.fetch(new Request(origin+path,body?{
+  method:'POST',headers:{Origin:requestOrigin,'Content-Type':'application/json',Cookie:viewerCookie},body:JSON.stringify(body)
+}:{headers:{Cookie:viewerCookie}}),env);
+const friendPath='/api/people/lexa_beats';
+const ownerPath='/api/people/danii_25';
+assert.deepEqual([friend.followerCount,friend.following],[0,false]);
+assert.equal((await asViewer(friendPath,{following:true},'https://elsewhere.test')).status,400);
+assert.equal((await asViewer('/api/people/badge_viewer',{following:true})).status,400);
+assert.equal((await asViewer('/api/people/lexa_banned',{following:true})).status,404);
+assert.equal((await handler.fetch(new Request(origin+friendPath),env)).status,401);
+assert.deepEqual(await (await asViewer(friendPath,{following:true})).json(),{followerCount:1,following:true});
+assert.deepEqual(await (await asViewer(friendPath,{following:true})).json(),{followerCount:1,following:true});
+assert.deepEqual(await (await call(friendPath,{following:true})).json(),{followerCount:2,following:true});
+assert.deepEqual(await (await asViewer(friendPath,{following:false})).json(),{followerCount:1,following:false});
+assert.deepEqual(await (await asViewer(ownerPath,{following:true})).json(),{followerCount:1,following:true});
+assert.equal((await (await call('/api/profile')).json()).followerCount,1);
+assert.equal((await (await asViewer(friendPath)).json()).followerCount,1);
 assert.equal((await call('/api/profile',{accountId:me.accountId,nickname:'X',handle:''})).status,400);
 console.log('profiles ok');
 // Place in the ranking
@@ -56,7 +74,7 @@ me=await (await call('/api/profile')).json();
 assert.deepEqual([me.rank,me.ranked],[2,2]);
 const summary=await call('/api/profile?summary=1');
 assert.equal(summary.headers.get('Cache-Control'),'private, no-store');
-const {rank,ranked,serverTime,...fullProfile}=me;
+const {rank,ranked,followerCount,serverTime,...fullProfile}=me;
 const {serverTime:summaryTime,...shortProfile}=await summary.json();
 assert.deepEqual(shortProfile,fullProfile);
 assert.ok(summaryTime>=serverTime);

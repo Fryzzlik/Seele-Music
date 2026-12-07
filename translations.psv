@@ -752,6 +752,18 @@ Premium активен|Premium is active|Premium ist aktiv
 У тебя уже есть активная подписка.|You already have an active subscription.|Du hast bereits ein aktives Abo.
 Платёжная система не ответила. Попробуй ещё раз.|The payment system didn’t respond. Please try again.|Das Zahlungssystem hat nicht geantwortet. Versuch es noch einmal.
 Подписка не найдена.|Subscription not found.|Abo nicht gefunden.
+Подписчики|Followers|Follower
+Выдать Premium всем|Grant Premium to everyone|Premium an alle vergeben
+Выдать всем|Grant to everyone|An alle vergeben
+Срок в днях|Duration in days|Dauer in Tagen
+Выдать Premium всем активным аккаунтам на выбранный срок?|Grant Premium to all active accounts for the selected duration?|Premium für die gewählte Dauer an alle aktiven Konten vergeben?
+Обновлено аккаунтов|Accounts updated|Aktualisierte Konten
+Premium до|Premium until|Premium bis
+Не удалось подтвердить массовую выдачу Premium.|Could not confirm the bulk Premium grant.|Die Vergabe von Premium an alle konnte nicht bestätigt werden.
+Оживить ёлочки|Animate the fir trees|Tannen animieren
+Подписаться|Follow|Folgen
+Отписаться|Unfollow|Entfolgen
+Не удалось изменить подписку. Попробуй ещё раз.|Could not update your follow. Try again.|Der Follow-Status konnte nicht geändert werden. Versuch es noch einmal.
 Не удалось открыть управление подпиской.|Couldn’t open subscription management.|Abo-Verwaltung konnte nicht geöffnet werden.
 Значок Premium|Premium badge|Premium-Abzeichen
 Красивый кристалл возле ника — в профиле, в поиске и в таблице лидеров.|A beautiful crystal next to your nickname — on your profile, in search and on the leaderboard.|Ein schöner Kristall neben deinem Nickname — im Profil, in der Suche und in der Bestenliste.
@@ -1135,6 +1147,27 @@ Seele — нет связи|Seele — offline|Seele — offline
 Код из письма|Code from the email|Code aus der E-Mail
 Отправить код ещё раз|Resend code|Code erneut senden
 Изменить почту|Change email|E-Mail ändern
+Почта и пароль|Email and password|E-Mail und Passwort
+Изменить пароль|Change password|Passwort ändern
+Установить пароль|Set a password|Passwort festlegen
+После сохранения на других устройствах нужно будет войти заново.|After saving, sign in again on your other devices.|Melde dich nach dem Speichern auf deinen anderen Geräten erneut an.
+Введи адрес, отличный от текущего.|Enter a different email address.|Gib eine andere E-Mail-Adresse ein.
+Эта почта уже занята другим аккаунтом.|This email is already used by another account.|Diese E-Mail-Adresse wird bereits von einem anderen Konto verwendet.
+Проверь коды из писем. Они действуют 10 минут.|Check the codes in your emails. They are valid for 10 minutes.|Prüfe die Codes in deinen E-Mails. Sie sind 10 Minuten gültig.
+Пароль должен содержать от 8 до 200 символов.|A password must be between 8 and 200 characters long.|Das Passwort muss zwischen 8 und 200 Zeichen lang sein.
+Данные аккаунта изменились. Открой настройки ещё раз.|Your account details have changed. Reopen settings.|Deine Kontodaten wurden geändert. Öffne die Einstellungen erneut.
+Не удалось загрузить данные аккаунта.|Could not load your account details.|Deine Kontodaten konnten nicht geladen werden.
+Почта не указана|No email address|Keine E-Mail-Adresse
+Для изменения данных нужен доступ к текущей почте.|You need access to your current email to change these details.|Um diese Daten zu ändern, brauchst du Zugriff auf deine aktuelle E-Mail-Adresse.
+Введи коды, отправленные на текущую и новую почту.|Enter the codes sent to your current and new email addresses.|Gib die Codes ein, die an deine aktuelle und deine neue E-Mail-Adresse gesendet wurden.
+Введи код, отправленный на текущую почту.|Enter the code sent to your current email address.|Gib den Code ein, der an deine aktuelle E-Mail-Adresse gesendet wurde.
+Код с текущей почты|Code from your current email|Code aus deiner aktuellen E-Mail
+Код с новой почты|Code from your new email|Code aus deiner neuen E-Mail
+Новый пароль|New password|Neues Passwort
+Почта изменена.|Email updated.|E-Mail-Adresse geändert.
+Пароль сохранён.|Password saved.|Passwort gespeichert.
+Новая почта|New email address|Neue E-Mail-Adresse
+Отправить коды|Send codes|Codes senden
 Подтвердить почту|Verify email|E-Mail bestätigen
 Получить код|Get code|Code anfordern
 Проверь почту. Код действует 10 минут.|Check your email. The code expires in 10 minutes.|Prüfe deine E-Mails. Der Code ist 10 Minuten gültig.
@@ -1152,3 +1185,13 @@ Seele — нет связи|Seele — offline|Seele — offline
 Начать вход заново|Start sign-in again|Anmeldung neu starten
 Подтвердить вход|Confirm sign-in|Anmeldung bestätigen
 Подтвердить|Confirm|Bestätigen
+Зимняя тема|Winter theme|Winterdesign
+Сезонное оформление|Seasonal appearance|Saisonales Design
+Показывать снег и ёлки на этом устройстве, когда зимняя тема включена на сайте.|Show snow and fir trees on this device when the site’s winter theme is active.|Schnee und Tannen auf diesem Gerät anzeigen, wenn das Winterdesign auf der Website aktiv ist.
+Оформление главной страницы для всех пользователей.|Homepage appearance for all users.|Design der Startseite für alle Nutzer.
+Выключить зимнюю тему|Disable winter theme|Winterdesign ausschalten
+Включить зимнюю тему|Enable winter theme|Winterdesign einschalten
+Зимняя тема включена для всех.|Winter theme enabled for everyone.|Das Winterdesign ist für alle aktiviert.
+Зимняя тема выключена для всех.|Winter theme disabled for everyone.|Das Winterdesign ist für alle deaktiviert.
+Не удалось обновить зимнюю тему.|Could not update the winter theme.|Das Winterdesign konnte nicht aktualisiert werden.
+Не удалось загрузить зимнюю тему.|Could not load the winter theme settings.|Die Einstellungen für das Winterdesign konnten nicht geladen werden.

@@ -49,10 +49,11 @@ async function listenerSnapshot(db,account,ownerId,includeRank=true) {
   const row=await listenerView(db).prepare(
     'SELECT nickname,avatar_key,listening_ms,handle,bio,banner_key,pinned_json,style_json FROM volna_listener_profiles WHERE account_id=?'
   ).bind(account.id).first();
-  const [premium,ranking,popular]=await Promise.all([
+  const [premium,ranking,popular,followers]=await Promise.all([
     premiumState(db,account.id),
     includeRank?listenerRank(db,account.id,ownerId,row?.listening_ms||0).catch(()=>({rank:null,ranked:0})):null,
-    popularCreators(db,[account.id])
+    popularCreators(db,[account.id]),
+    includeRank?listenerFollowState(db,account.id,account.id,ownerId):null
   ]);
   return accessReply({
     accountId:account.id,
@@ -66,6 +67,7 @@ async function listenerSnapshot(db,account,ownerId,includeRank=true) {
     banner:bannerLink(row?.banner_key),
     pinned:pinnedTracks(row?.pinned_json),
     ...ranking,
+    ...(followers?{followerCount:followers.followerCount}:{}),
     premium:premium.active,
     ...creatorBadgeState(popular,account.id),
     premiumUntil:premium.until,
@@ -293,8 +295,18 @@ async function searchPeople(request,url,db,ownerId) {
     ...creatorBadgeState(popular,row.account_id),style:premium.has(row.account_id)?parseStyle(row.style_json):null})));
   return accessReply({people});
 }
+async function listenerFollowState(db,accountId,viewerId,ownerId) {
+  const state=await listenerView(db).prepare(
+    'SELECT count(*) AS followerCount, max(f.follower_id=?) AS following FROM seele_listener_follows f '+
+    'LEFT JOIN volna_members m ON m.id=f.follower_id WHERE f.followed_id=? AND m.disabled_at IS NULL '+
+    'AND (m.id IS NOT NULL OR f.follower_id=?)'
+  ).bind(viewerId,accountId,ownerId||'').first();
+  return {followerCount:state.followerCount,following:state.following===1};
+}
 async function personProfile(request,url,db,account,ownerId) {
-  if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
+  if(request.method!=='GET' && request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
+  const update=request.method==='POST'?await accessInput(request,url):null;
+  if(request.method==='POST' && typeof update?.following!=='boolean')return accessReply({error:'invalid_request'},400);
   const key=decodeURIComponent(url.pathname.split('/').at(-1)||'').toLowerCase().replace(/^@/,'');
   let row=null;
   let accountId=null;
@@ -319,9 +331,20 @@ async function personProfile(request,url,db,account,ownerId) {
     'LEFT JOIN volna_listener_profiles p ON p.account_id=a.id'
   ).bind('Владелец',accountId,accountId,accountId,ownerId||'',accountId).first();
   if(!row)return accessReply({error:'not_found'},404);
-  const popular=await popularCreators(db,[row.account_id]);
+  if(update) {
+    if(row.account_id===account.id)return accessReply({error:'cannot_follow_self'},400);
+    await db.prepare(update.following?
+      'INSERT INTO seele_listener_follows (followed_id,follower_id) VALUES (?,?) ON CONFLICT DO NOTHING':
+      'DELETE FROM seele_listener_follows WHERE followed_id=? AND follower_id=?'
+    ).bind(row.account_id,account.id).run();
+    return accessReply(await listenerFollowState(db,row.account_id,account.id,ownerId));
+  }
+  const [popular,followers,rank,look]=await Promise.all([
+    popularCreators(db,[row.account_id]),listenerFollowState(db,row.account_id,account.id,ownerId),
+    listenerRank(db,row.account_id,ownerId,row.listening_ms||0),premiumLook(db,row.account_id,!!account.admin)
+  ]);
   return accessReply({...await personCard(row),banner:bannerLink(row.banner_key),pinned:pinnedTracks(row.pinned_json),
     seeleFounder:row.account_id===ownerId,
-    listeningMs:row.listening_ms||0,self:row.account_id===account.id,...await listenerRank(db,row.account_id,ownerId,row.listening_ms||0),
-    ...creatorBadgeState(popular,row.account_id),...await premiumLook(db,row.account_id,!!account?.admin)});
+    listeningMs:row.listening_ms||0,self:row.account_id===account.id,...rank,...followers,
+    ...creatorBadgeState(popular,row.account_id),...look});
 }

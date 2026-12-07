@@ -11,24 +11,6 @@
   pointer-events: none;
 }
 .provider-playback iframe { width: 100%; border: 0; }
-.youtube-inline {
-  width: min(calc(100% - 2 * var(--pad)), 640px);
-  margin: 0 auto 20px;
-  border-radius: var(--radius);
-  padding: 10px;
-  background: var(--panel);
-  scroll-margin-top: 12px;
-}
-.youtube-actions { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-#youtube-video iframe {
-  display: block;
-  width: 100%;
-  height: auto;
-  min-height: 200px;
-  min-width: 200px;
-  aspect-ratio: 16 / 9;
-  border: 0;
-}
 .toast a { color: var(--bright); text-decoration: underline; }
 @media (max-width: 640px) {
   .player .now-playing { align-self: stretch; }
@@ -46,18 +28,6 @@
 }
 .vibe-transport .play-main { margin: 0; }
 
-#player-youtube:not([hidden]) {
-  position: relative;
-  z-index: 2;
-  display: block;
-  max-width: 100%;
-  padding: 0;
-  overflow: hidden;
-  font-size: .75rem;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 .hero-content,
 .hero #wave-title {

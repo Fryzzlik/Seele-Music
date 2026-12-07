@@ -1,0 +1,1 @@
+ALTER TABLE volna_premium ADD COLUMN bulk_until_at INTEGER NOT NULL DEFAULT 0;

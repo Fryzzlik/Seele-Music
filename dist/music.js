@@ -9,7 +9,8 @@ const instances = [
   {kind:'invidious',url:'https://invidious.nerdvpn.de'},
   {kind:'invidious',url:'https://yewtu.be'}
 ];
-const cooldowns = new Map();
+const searchCooldowns = new Map();
+const audioCooldowns = new Map();
 const clip = value => String(value ?? '').trim().slice(0,220);
 const videoId = /^[\w-]{11}$/;
 export const normalize = value => clip(value).toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -126,11 +127,9 @@ function normalizeVideo(item, kind) {
     duration:item.duration || item.lengthSeconds || 0,cover:'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg',platform:'youtube',video:id,
     url:'https://www.youtube.com/watch?v=' + id};
 }
-function liveInstances(kind) {
-  return instances.filter(instance => (!kind || kind === instance.kind) && !(cooldowns.get(instance.url) > Date.now()));
-}
 async function anyInstance(get, signal, preferred, concurrent=false) {
-  const active = liveInstances();
+  const cooldowns=concurrent?audioCooldowns:searchCooldowns;
+  const active=instances.filter(instance=>!(cooldowns.get(instance.url)>Date.now()));
   if (!active.length) return [];
   const timeout = 3300;
   const grouped = concurrent ? [[...new Set([preferred,...active].filter(Boolean))]] :
@@ -174,7 +173,7 @@ export async function soundCloudStream(link,signal,hls=false) {
   const result=await json('./api/soundcloud/stream?'+args,signal,9000).catch(()=>({}));
   const streams=(result.streams||[]).filter(item=>urlValue(item?.url))
     .map(item=>({url:item.url,hls:item.hls===true}));
-  return Object.assign(streams,{snipped:!!result.snipped});
+  return Object.assign(streams,{snipped:!!result.snipped,widget:result.widget===true});
 }
 export async function directAudio(id,signal,preferred,{preferMp4=false}={}) {
   if (!videoId.test(id || '')) return [];

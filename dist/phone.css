@@ -5,7 +5,12 @@
 .dragging .visual-grab{cursor:grabbing}
 .hero[data-visual] .visual-stage canvas{display:block}.hero[data-visual="none"] .visual-grab{display:none}.mix-art .cover:nth-child(4){display:none}
 @media(max-width:640px){
+  html{scrollbar-width:none}
+  html::-webkit-scrollbar{display:none}
   :root{--pad:16px;--dock:58px;--floating:13px;--player:61px;--safe:env(safe-area-inset-bottom,0px);--mobile-dock-bottom:calc(11px + var(--safe));--phone-player-height:63px;}
+  :root{--phone-header-inset:env(safe-area-inset-top,0px)}
+  /* The Android wrapper already keeps the WebView below the system bars. */
+  :root[data-android-app="yes"]{--phone-header-inset:0px}
   :root[data-bg="forest"][data-mobile-backdrop="off"]{--bg:#0d0e0f}
   :root[data-bg="forest"][data-mobile-backdrop="off"] .backdrop:before,:root[data-bg="forest"][data-mobile-backdrop="off"] .backdrop:after,:root[data-bg="forest"][data-mobile-backdrop="off"] .screen-grain{display:none}
   /* На телефоне навигация всегда снизу: выбор «Док снизу / Меню слева» не показываем */
@@ -15,13 +20,13 @@
   :root[data-layout] .app{display:block;padding-inline:0;padding-bottom:calc(var(--mobile-dock-bottom) + var(--dock) + 20px);min-height:100dvh}
   :root[data-has-playback="yes"] .app{padding-bottom:calc(var(--mobile-dock-bottom) + var(--dock) + var(--phone-player-height) + 20px)}
   .main{width:100%;overflow:clip}
-  :root[data-layout] .topbar{padding:env(safe-area-inset-top,0px) var(--pad) 0;height:calc(63px + env(safe-area-inset-top,0px));gap:8px;align-items:center}
+  :root[data-layout] .topbar{padding:var(--phone-header-inset) var(--pad) 0;height:calc(63px + var(--phone-header-inset));gap:8px;align-items:center}
   :root[data-layout] .content{padding-inline:var(--pad)}
   .topbar .mast-brand{visibility:visible!important;display:flex!important;gap:7px;font-size:1rem;margin-right:auto}.topbar .mast-brand>span:nth-child(2){display:inline!important}.mast-brand .brand-fm{font-size:0.75rem;color:var(--muted)}.mast-brand .brand-icon{height:31px;width:31px;border-radius:50%}
   .topbar .top-profile{display:grid!important;width:43px;height:43px;background:#1a1c1f;border:1px solid #ffffff0d}.topbar .top-profile svg{height:20px;width:20px}.top-shortcuts{display:none!important}
   :root:not([data-view="search"]) .topbar .search-form{display:none}
   :root:not([data-view="wave"]):not([data-view="search"]) .topbar{display:none}
-  :root[data-view="search"] .topbar{height:calc(67px + env(safe-area-inset-top,0px));align-items:end}
+  :root[data-view="search"] .topbar{height:calc(67px + var(--phone-header-inset));align-items:end}
   :root[data-view="search"] .topbar .mast-brand,:root[data-view="search"] .topbar .top-profile{display:none!important}
   :root[data-view="search"] .topbar .search-form{height:48px;background:#1b1c1e;border:1px solid #ffffff0e;border-radius:28px;flex:1 1 0%;min-width:0;position:relative;margin-right:54px;width:auto;gap:9px;padding:0 12px}
   :root[data-view="search"] .topbar .phone-link{width:46px;height:46px;display:grid;border-radius:50%;background:#1b1c1e;border:1px solid #ffffff0e;color:#d0d0d1;margin-bottom:1px}

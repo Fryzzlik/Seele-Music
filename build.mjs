@@ -28,6 +28,13 @@ for(const language of Object.keys(localized)) {
     localized[language][path]=[type,Buffer.from(translated).toString('base64')];
   }
 }
+// Cloudflare can retain static scripts by path even after their query version changes.
+for(const [name,version] of [['/app.js',195],['/access-ui.js',196],['/audio.js',193],['/music.js',193],['/listener-ui.js',194],['/premium-ui.js',194]]) {
+  const versioned=name.replace('.js','-'+version+'.js');
+  assets[versioned]=assets[name];
+  for(const variant of Object.values(localized))variant[versioned]=variant[name];
+  localizedAssets.push(versioned);
+}
 // Static copies served by Cloudflare directly (free, no Worker request):
 // /_/<language>/… holds every file in that language; the root holds only files that are never translated.
 // index.html and offline.html stay in the Worker (sign-in check, profile tag, language).

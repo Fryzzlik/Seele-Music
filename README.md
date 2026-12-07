@@ -4,6 +4,8 @@
 
 [Скачать установщики Windows и Android](https://github.com/Fryzzlik/Seele-Music/releases/latest)
 
+[Скачать Seele для iPhone](https://github.com/Fryzzlik/Seele-Music/releases/tag/ios-v1.1)
+
 ## Что здесь
 
 - `*.mjs` в корне — сервер на Cloudflare Workers (`worker.mjs` — маршруты `/api/...`).
@@ -13,7 +15,7 @@
 - `android/` — исходники Android-приложения.
 - [`android/upgrade-legacy/`](android/upgrade-legacy/) — исходники обновляемой части Android 4.7 и сборка на базе опубликованного APK.
 - `desktop/` — приложение Windows и автообновление из GitHub Releases.
-- `ios/` — исходники экспериментального iOS-плеера с офлайн-библиотекой.
+- `ios/` — приложение для iOS 16 и новее с офлайн-библиотекой.
 - `tests/` — тесты (`node tests/<имя>.mjs`).
 
 ## Запуск
@@ -25,6 +27,10 @@ node preview.mjs   # локальный сайт: http://127.0.0.1:4317
 ```
 
 Для своего Cloudflare Worker скопируй `wrangler.toml` в `wrangler.local.toml` и укажи собственные настройки Worker, D1 и домена. При загрузке используй `wrangler deploy --config wrangler.local.toml`. Секреты задаются через `wrangler secret put` с той же конфигурацией. Локальный запуск работает без этих настроек.
+
+## Сборка для iPhone
+
+На macOS с Xcode запусти `bash ios/build-ipa.sh` или запусти **Build Seele iOS IPA** в GitHub Actions. Для установки полученный IPA нужно подписать через AltStore или Sideloadly. Онлайн-плеер загружается с Seele, а сохранённое аудио и файлы из приложения «Файлы» доступны во вкладке «Офлайн».
 
 ## Подтверждение почты при регистрации
 

@@ -124,6 +124,8 @@ private struct SeeleWeb: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
+        config.applicationNameForUserAgent = "SeeleIOS/1.1"
+        config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .defaultClient, name: "seeleOffline")
         config.userContentController.addUserScript(WKUserScript(
             source: Bridge.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))

@@ -19,7 +19,8 @@ cp "$root/dist/assets/icon-180.png" "$app/AppIcon60x60@3x.png"
 plutil -lint "$app/Info.plist"
 xcrun lipo "$app/Seele" -verify_arch arm64
 
-ipa="$output/Seele-iOS-1.0.ipa"
+version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")"
+ipa="$output/Seele-iOS-$version.ipa"
 (cd "$temp" && /usr/bin/zip -qr "$temp/Seele.ipa" Payload)
 mv "$temp/Seele.ipa" "$ipa"
 /usr/bin/unzip -tq "$ipa"

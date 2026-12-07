@@ -1,8 +1,22 @@
 const accessAssets=new Set([
-  '/access.css','/access-ui.js','/compat.js','/assets/favicon.svg','/assets/icon-180.png','/assets/icon-192.png','/assets/icon-512.png',
-  '/manifest.webmanifest','/pwa.js','/service-worker.js','/offline.html','/language.js','/language.css','/routes.js'
+  '/access.css','/access-ui.js','/access-ui-196.js','/compat.js','/assets/favicon.svg','/assets/icon-180.png','/assets/icon-192.png','/assets/icon-512.png',
+  '/manifest.webmanifest','/pwa.js','/service-worker.js','/offline.html','/language.js','/language.css','/routes.js','/winter.js','/premium-bulk.js'
 ]);
 const readMethods=new Set(['GET','HEAD']);
+
+async function winterTheme(request,url,db,account) {
+  if(request.method==='GET') {
+    const row=await db.prepare("SELECT enabled FROM seele_site_settings WHERE key='winter'").bind().first();
+    return Response.json({enabled:row?.enabled===1},{headers:{'Cache-Control':'public, max-age=20'}});
+  }
+  if(!account?.admin)return accessReply({error:'forbidden'},403);
+  if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
+  const body=await accessInput(request,url);
+  if(typeof body?.enabled!=='boolean')return accessReply({error:'invalid_request'},400);
+  await db.prepare("INSERT INTO seele_site_settings (key,enabled) VALUES ('winter',?) ON CONFLICT(key) DO UPDATE SET enabled=excluded.enabled")
+    .bind(Number(body.enabled)).run();
+  return accessReply({enabled:body.enabled});
+}
 
 function serveVolnaAsset(request,name,account) {
   let language=selectedLanguage(request);
@@ -36,6 +50,7 @@ export default {
     try {
       if(path==='/api/access/login')return accessReply({error:'codes_disabled'},410);
       if(path==='/api/auth/config')return authConfig(env);
+      if(path==='/api/site/winter' && request.method==='GET')return await winterTheme(request,url,env.DB);
       // Состояние сервера для status.seele-music.cc: без входа, только «работает / нет» и время ответа.
       if(path==='/api/health' && readMethods.has(request.method))
         return Response.json(await healthReport(env),{headers:{'Cache-Control':'no-store','Access-Control-Allow-Origin':'*'}});
@@ -51,12 +66,14 @@ export default {
       if(path==='/api/admin/members')return await manageMembers(request,url,env);
       if(readMethods.has(request.method) && accessAssets.has(path))return serveVolnaAsset(request,path);
       const account=await accessAccount(request,env);
+      if(path==='/api/site/winter')return await winterTheme(request,url,env.DB,account);
       if(path==='/api/auth/pair/claim')return await claimAppPair(request,url,env,account);
       if(path==='/api/auth/music-onboarded')return await finishMusicOnboarding(request,url,account);
       if(path==='/api/account/likes')return await accountLikes(request,url,env?.DB,account);
       if(path.startsWith('/api/')) {
         if(!account)return accessReply({error:'sign_in_required'},401);
         if(path==='/api/auth/two-step')return await emailTwoStepSettings(request,url,env,account);
+        if(path==='/api/auth/credentials')return await accountCredentials(request,url,env,account);
         if(path==='/api/admin/creator-badge')return await setCreatorBadge(request,url,env,account);
         if(path.startsWith('/api/community/'))return await communityApi(request,url,env.DB,account);
         if(path==='/api/devices/socket')return await deviceSocket(request,url,env,account);
@@ -64,6 +81,7 @@ export default {
         if(path==='/api/premium/checkout')return await premiumCheckout(request,url,env,account);
         if(path==='/api/premium/portal')return await premiumPortal(request,url,env,account);
         if(path==='/api/premium/grant')return await premiumGrant(request,url,env,account);
+        if(path==='/api/premium/grant-all')return await premiumGrantAll(request,url,env,account);
         if(path==='/api/premium/list')return await premiumList(request,env,account);
         if(path==='/api/admin/stats')return await memberStats(request,env,account);
         if(path==='/api/listening/grant')return await listeningGrant(request,url,env,account);

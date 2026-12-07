@@ -61,6 +61,7 @@ export function createAudio(elements, callbacks) {
   let providerStallTimer, providerRetried=false;
   let fxNodes=null, fx={speed:1,bands:[0,0,0,0,0,0],gain:0,rotate:0,echo:0};
   let config, holding=false, began=false, finished=false, wantsPlay=false, pendingSeek=null;
+  let alternateStreams=[];
   let fade=null, fadeAttempt=null, fadeStarting=null;
   const setVolume=value=>state.mode==='youtube'?driver?.volume?.(value):(audio.volume=value);
   const preferNative=/iPhone|iPad|iPod/.test(navigator.userAgent) ||
@@ -93,9 +94,12 @@ export function createAudio(elements, callbacks) {
     filters.forEach((filter, i) => {
       filter.gain.setTargetAtTime(0, context.currentTime, .035);
     });
-    for (const [key, gain] of Object.entries(noise)) {
-      const mix = next.mixer[key];
-      gain.gain.setTargetAtTime(mix.on ? mix.level / 100 * state.volume * .32 : 0,context.currentTime,.07);
+    updateNoise();
+  }
+  function updateNoise() {
+    for (const [key,gain] of Object.entries(noise)) {
+      const mix=config?.mixer?.[key];
+      gain.gain.setTargetAtTime(state.isPlaying && mix?.on ? mix.level / 100 * state.volume * .32 : 0,context.currentTime,.07);
     }
   }
   function unlock() {
@@ -191,7 +195,9 @@ export function createAudio(elements, callbacks) {
     fxNodes.wet.gain.setTargetAtTime(fx.echo===2?.42:fx.echo?.26:0,now,.05);
   }
   function update(data) {
+    const wasPlaying=state.isPlaying;
     Object.assign(state,data);
+    if(wasPlaying!==state.isPlaying)updateNoise();
     callbacks.update(state);
   }
   function begin(kind,total=0) {
@@ -318,6 +324,7 @@ export function createAudio(elements, callbacks) {
   }
   function reset(keepNative=false,keepAndroid=false,keepRunning=false) {
     pendingSeek=null;
+    alternateStreams=[];
     cancelFadeStart();
     finishFade();
     settleAndroidStart(false);
@@ -359,7 +366,7 @@ export function createAudio(elements, callbacks) {
     const next=staged;
     if(!next || next.url!==url || signal?.aborted)return false;
     const epoch=state.epoch;
-    next.element.volume=state.volume;
+    next.element.volume=0;
     let timer,abort;
     try {
       const cancelled=new Promise((_,reject)=>{
@@ -486,14 +493,18 @@ export function createAudio(elements, callbacks) {
     const progressive=urls.filter(source=>!source?.hls && !communityMedia(source)).map(mediaUrl);
     if(kind!=='local' && progressive.length && track?.id && android?.available() && await playOnAndroid(progressive,kind,track,signal))return !signal?.aborted;
     if(signal?.aborted)return false;
-    const deadline=performance.now()+(startLimit??(urls[0]?.hls?7000:4800));
-    if(standby && await switchToPrepared(urls[0],kind,signal))return true;
+    if(standby && await switchToPrepared(urls[0],kind,signal)) {
+      alternateStreams=urls.slice(1);
+      return true;
+    }
     if(signal?.aborted)return false;
     clearStaged();
     // On iOS keep the same authorized element active until its source changes.
     reset(true,false,preferNative && nativeMode());
     const epoch = state.epoch;
-    for (const source of urls.slice(0,2)) {
+    const candidates=urls.slice(0,3);
+    const deadline=performance.now()+(startLimit??(urls[0]?.hls?8500:Math.max(4800,candidates.length*2400)));
+    for (const [index,source] of candidates.entries()) {
       if (!(remoteMedia(source) || (kind==='local' && /^blob:/.test(mediaUrl(source)||''))) || epoch !== state.epoch || signal?.aborted) continue;
       const remaining=deadline-performance.now();
       if(remaining<=0)break;
@@ -501,14 +512,24 @@ export function createAudio(elements, callbacks) {
       begin(kind);
       try {
         const input=setMediaInput(audio,source);
-        const limit=source?.hls?4200:urls.length>1?2400:4000;
-        await Promise.race([startMedia(audio,input),new Promise((_,reject)=>{
+        const limit=source?.hls?4200:candidates.length>1?2400:4000;
+        const element=audio;
+        let abort;
+        const stop=new Promise((_,reject)=>{
+          abort=()=>reject(new DOMException('Playback cancelled','AbortError'));
+          signal?.addEventListener('abort',abort,{once:true});
           timeout=setTimeout(()=>reject(new Error('Audio unavailable')),Math.min(remaining,limit));
-        })]);
-        if(epoch===state.epoch && !signal?.aborted && !began && !audio.paused)playing();
-        return state.epoch === epoch && !signal?.aborted;
+        });
+        try {await Promise.race([startMedia(element,input),stop]);}
+        finally {signal?.removeEventListener('abort',abort);}
+        if(epoch!==state.epoch)return false;
+        if(signal?.aborted){reset();return false;}
+        alternateStreams=candidates.slice(index+1);
+        if(!began && !element.paused)playing();
+        return true;
       } catch(error) {
         if(epoch!==state.epoch)return false;
+        if(signal?.aborted){reset();return false;}
         if(error.name==='NotAllowedError') {
           if(backupOnBlock)break;
           block('Нажми ▶, чтобы продолжить воспроизведение.');
@@ -541,7 +562,7 @@ export function createAudio(elements, callbacks) {
     const attempt={element,restore};
     recovery=attempt;
     element.addEventListener('loadedmetadata',restore,{once:true});
-    const input=setMediaInput(element,source);
+    const input=setMediaInput(element,alternateStreams.shift() || source);
     update({time:at,isPlaying:false,buffering:true});
     const failed=error=>{
       if(element!==audio || state.epoch!==epoch || attemptNumber!==resumeTries || holding || !wantsPlay)return;
