@@ -2211,6 +2211,7 @@ async function startTrack(track, {personal = false, source = '', automatic = fal
     if (signal.aborted) return;
     if(plan.provider==='youtube') {
       if(kind==='youtube' && !document.hidden) {
+        if(await trySoundCloud(track,signal) || signal.aborted)return;
         offerYoutube(plan.item);
         return;
       }
@@ -2260,10 +2261,6 @@ async function playSoundCloud(item,signal,{startAt=0,streams=null}={}) {
 function offerYoutube(track) {
   if(playback.automatic) {
     unavailableTrack();
-    return;
-  }
-  if(appleMobile && !document.hidden) {
-    playYoutubeInline(track,true);
     return;
   }
   playback.loading=false;
@@ -3633,7 +3630,9 @@ async function togglePlay() {
     audio.toggle();
     if(audio.awaitingPlayback() && audio.state.time<1)watchPlaybackStart(audio.state.mode);
   }
-  else if(playback.videoFallback?.epoch===playback.epoch)playYoutubeInline(playback.videoFallback.track,true);
+  else if(playback.videoFallback?.epoch===playback.epoch) {
+    toast('Аудио недоступно. Нажми «Смотреть видео YouTube», чтобы открыть видео.');
+  }
   else if (playback.wave || !playback.current) startWave();
   else startTrack(playback.current);
 }
