@@ -171,7 +171,7 @@ private struct SeeleWeb: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
-        config.applicationNameForUserAgent = "SeeleIOS/1.2"
+        config.applicationNameForUserAgent = "SeeleIOS/1.3"
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .defaultClient, name: "seeleOffline")
         if UIDevice.current.userInterfaceIdiom == .pad,
@@ -193,6 +193,7 @@ private struct SeeleWeb: UIViewRepresentable {
         config.userContentController.addUserScript(WKUserScript(
             source: Bridge.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         let web = WKWebView(frame: .zero, configuration: config)
+        context.coordinator.webView = web
         web.navigationDelegate = context.coordinator
         web.load(URLRequest(url: URL(string: "https://seele-music.cc")!))
         return web

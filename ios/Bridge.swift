@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import UIKit
 import WebKit
@@ -5,6 +6,7 @@ import WebKit
 @MainActor final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     let library: Library
     var showOffline: () -> Void
+    weak var webView: WKWebView?
     private struct Transfer {
         let url: URL
         let id: String
@@ -23,6 +25,26 @@ import WebKit
     init(library: Library, showOffline: @escaping () -> Void) {
         self.library = library
         self.showOffline = showOffline
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(audioRouteChanged(_:)),
+            name: AVAudioSession.routeChangeNotification, object: nil)
+    }
+
+    @objc private nonisolated func audioRouteChanged(_ notification: Notification) {
+        guard let reason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
+              let previous = notification.userInfo?[AVAudioSessionRouteChangePreviousRouteKey]
+                as? AVAudioSessionRouteDescription else { return }
+        let headphoneTypes: Set<AVAudioSession.Port> = [.headphones, .bluetoothA2DP, .bluetoothHFP, .bluetoothLE]
+        let currentOutputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        guard previous.outputs.contains(where: { old in
+            headphoneTypes.contains(old.portType) && !currentOutputs.contains(where: { $0.uid == old.uid })
+        }) else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if library.playing { library.pause() }
+            webView?.pauseAllMediaPlayback(completionHandler: nil)
+        }
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
