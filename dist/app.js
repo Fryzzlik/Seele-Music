@@ -8,8 +8,8 @@ import {bindVisualRotation,phoneViewport} from './drag.js?v=4';
 import {searchTypes,groupedTracks,recentQuery} from './phone.js?v=9';
 import {blankCatalog,entityLabels,combineSearch,searchCatalog,searchCatalogGroup,searchPlan,searchQuery} from './catalog-search.js?v=19';
 import {platforms, normalize, trackKey, sameTrack, trackQuery, rank, bestMatch, urlValue, readLink, json, supportedTrack, providerSearch,
-  youtubeSearch, directAudio, soundCloudStream, metadata, collectionDetails, alternateAudioTrack} from './music-193.js';
-import {createAudio} from './audio-193.js';
+  youtubeSearch, directAudio, soundCloudStream, metadata, collectionDetails, alternateAudioTrack} from './music-203.js';
+import {createAudio} from './audio-202.js';
 import {communityAudioUrl,communityRequest,isCommunityCover,prepareCommunityCover,uploadCommunityTrack} from './community.js?v=2';
 import {createAndroidAudio} from './android-audio.js?v=4';
 import {watchWinterTheme,winterPreference,setWinterPreference} from './winter.js?v=2';
@@ -24,7 +24,7 @@ import {createListenerSession} from './listener.js?v=10';
 import {createListenerViews} from './listener-ui-194.js';
 import {creatorBadge} from './premium-ui-194.js';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
-import {canDownload,createAutoDownloads,downloadTrack} from './downloads.js?v=16';
+import {canDownload,createAutoDownloads,downloadTrack} from './downloads-203.js';
 import {playlistCoverStorage} from './playlist-covers.js?v=1';
 import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save, browserProfile, playlistLimit, trackLimit} from './ui.js?v=43';
 
@@ -150,12 +150,8 @@ const appliedAndroidFeedback=new Set();
 const visualRotation = bindVisualRotation($('#visual-stage'),$('#visual-grab'),()=>data.style,()=>save(data));
 const androidAudio=createAndroidAudio();
 const appleMobile=/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
-// Only phones stop an embedded YouTube player when the app goes to the background.
 const mobileWeb=appleMobile || /Android|Mobile/i.test(navigator.userAgent);
 const primaryAudio=$('#audio');
-const youtubeEverywhere=()=>!mobileWeb || androidAudio.keepsVideo();
-// Окна YouTube и SoundCloud не могут сами начать играть, когда Seele в фоне (свёрнут, в трее, экран телефона выключен).
-// Раньше плеер всё равно открывал их — и музыка молча вставала до перезапуска. Приложение Android 2.2+ держит их живыми.
 const audio = createAudio({audio:primaryAudio,standby:$('#audio-next'),frame:$('#provider-playback'),android:androidAudio},
   {update:refreshPlayer,ended:onEnd,error:onPlaybackError,message:toast,androidTrack:adoptAndroidTrack});
 // Last known Premium state, so Premium looks don't flicker before the profile loads.
@@ -189,18 +185,8 @@ const listenerViews=createListenerViews({page,session:listener,head,icon,escape:
     if(view.name==='profile')updateSectionUrl('profile','','replaceState');
   }});
 audio.settings(data);
-let fxEmbedHint=false;
-function effectsToCurrent(fx) {
-  const shaped=fx.gain || fx.rotate || fx.echo || fx.bands.some(Boolean) || Math.abs(fx.speed-1)>.001;
-  const mode=audio.state.mode;
-  if(!shaped || audio.state.android || playback.loading || !playback.current)return;
-  if(mode==='youtube' && !fxEmbedHint) {
-    fxEmbedHint=true;
-    toast('В плеере YouTube работает только скорость, эквалайзер и эффекты — нет');
-  }
-}
 const soundFx=createEffects({
-  apply:fx=>{audio.effects(fx);$('#sound-button')?.classList.toggle('fx-on',!!soundFx?.active());effectsToCurrent(fx);},
+  apply:fx=>{audio.effects(fx);$('#sound-button')?.classList.toggle('fx-on',!!soundFx?.active());},
   currentKey:()=>playback.current?trackKey(playback.current):'',
   toast:message=>toast(message),
 });
@@ -2013,6 +1999,7 @@ function adoptPlayingTrack(track,kind,keepQueue=false) {
   playback.scItem=kind==='sc-direct' && track.soundcloud?{...track,url:track.soundcloud}:null;
   playback.scRecovered=false;
   playback.tried.clear();
+  playback.videoStreams=null;
   playback.loading=false;
   playback.automatic=true;
   const index=playback.queue.findIndex(item=>sameTrack(item,track));
@@ -2090,6 +2077,7 @@ async function startTrack(track, {personal = false, source = '', automatic = fal
   playback.scRecovered=false;
   playback.randomNext=null;
   playback.tried.clear();
+  playback.videoStreams=null;
   if(playback.wave)waveSeen.add(trackKey(track));
   if(track.platform==='seele') {
     const url=communityAudioUrl(track);
@@ -2156,30 +2144,39 @@ async function startTrack(track, {personal = false, source = '', automatic = fal
           if(!match || signal.aborted)return null;
           if(!androidApp && !window.seeleDesktop?.prepareAudio)return {match,streams:null};
           const streams=await soundCloudStream(match.url,sourceSignal(signal,9000),audio.canPlayHls()).catch(()=>[]);
-          return (streams.length || streams.widget) && !streams.snipped?{match,streams}:null;
+          return streams.length || streams.widget || streams.snipped?{match,streams}:null;
         });
       const directLimit=5500;
       const directSignal=sourceSignal(signal,directLimit);
       const nativeUrl=prepared?.native ? beforeAbort(prepared.native,directSignal) :
         resolveNativeUrl(nativeSource(item,'youtube'),directSignal,directLimit);
-      const urls=prepared?.media?[prepared.media.source]:
-        prepared?.source?.streams?.length?prepared.source.streams:
-        await Promise.any([
+      const preparedUrls=prepared?.media?[prepared.media.source]:prepared?.source?.streams;
+      const requestDirect=()=>directAudio(item.video,directSignal,item.instance,{preferMp4:appleMobile});
+      const freshUrls=preparedUrls?.length?null:beforeAbort(
+        prepared?.pending?.then(plan=>plan?.streams?.length?plan.streams:requestDirect()) ?? requestDirect(),
+        directSignal
+      ).catch(()=>[]);
+      const urls=preparedUrls?.length?preparedUrls:await Promise.any([
           nativeUrl,
-          prepared?.pending?.then(plan=>plan?.streams?.length?plan.streams:
-            directAudio(item.video,directSignal,item.instance,{preferMp4:appleMobile})) ??
-            directAudio(item.video,directSignal,item.instance,{preferMp4:appleMobile}).catch(()=>[])
+          freshUrls
         ].map(async result=>{
           const sources=await result;
           if(!sources?.length)throw new Error('YouTube audio unavailable');
           return Array.isArray(sources)?sources:[sources];
         })).catch(()=>[]);
       if(signal.aborted)return;
+      if(urls.instanceUrl)playback.videoStreams=urls;
       const playDirect=urls=>audio.playMedia(urls,'direct',{signal,track:androidMetadata(playback.current)});
       let playing=urls.length && await playDirect(urls);
       if(!playing && !signal.aborted) {
         const backup=await nativeUrl;
         if(backup && !urls.includes(backup))playing=await playDirect([backup]);
+      }
+      if(!playing && !signal.aborted && freshUrls) {
+        const streams=await freshUrls || [];
+        if(!signal.aborted && streams.instanceUrl)playback.videoStreams=streams;
+        const remaining=streams.filter(url=>!urls.includes(url));
+        if(remaining.length && !signal.aborted)playing=await playDirect(remaining);
       }
       if(playing) {
         if(signal.aborted)return;
@@ -2202,7 +2199,10 @@ async function startTrack(track, {personal = false, source = '', automatic = fal
     const alternateNative=nativeSource(plan.item,plan.provider);
     if(alternateNative && (alternateNative.video!==native?.video || alternateNative.url!==native?.url) &&
       (await playNativeSource(alternateNative,signal) || signal.aborted))return;
-    if(plan.provider==='youtube')playback.current.video=plan.item.video;
+    if(plan.provider==='youtube') {
+      playback.current.video=plan.item.video;
+      playback.videoStreams=plan.streams;
+    }
     if(plan.streams?.length && await audio.playMedia(plan.streams,'direct',{
       backupOnBlock:automatic&&document.hidden,signal,track:androidMetadata(playback.current)
     })) {
@@ -2244,7 +2244,13 @@ async function playSoundCloud(item,signal,{startAt=0,streams=null}={}) {
   playback.scItem=item;
   if(!streams?.length && !streams?.snipped && !streams?.widget)streams=await soundCloudStream(item.url,sourceSignal(signal,9000),audio.canPlayHls()).catch(()=>[]);
   if(signal?.aborted)return true;
-  if(streams.snipped)return false;
+  // «Отрывок» решает SoundCloud по стране сервера Cloudflare (он не в России), поэтому русские треки сервер
+  // часто видит как 30 секунд. Окно SoundCloud грузит трек со страны человека — там он обычно целый.
+  // Если и в окне только отрывок, audio.js сообщит об ошибке и плеер перейдёт к запасным источникам.
+  if(streams.snipped) {
+    if(playback.tried.has('soundcloud-widget'))return false;
+    streams=Object.assign([],{widget:true});
+  }
   if(streams.length && await audio.playMedia(mobileSoundCloudOrder(streams),'sc-direct',{signal,track:androidMetadata({...playback.current,soundcloud:item.url})})) {
     if(signal?.aborted)return true;
     playback.current.soundcloud=item.url;
@@ -2288,7 +2294,7 @@ async function fetchAndroidAudio(video,signal) {
     return file.size>0 && file.size<=48*1024*1024?file:null;
   } catch {return null;}
 }
-async function playFallback(track,signal,force = false,soundcloud=null) {
+async function playFallback(track,signal,force = false,soundcloud=null,startAt=0) {
   if(signal?.aborted || !sameTrack(track,playback.current))return;
   if(await playSavedAudio(track,signal))return;
   if(signal?.aborted || !sameTrack(track,playback.current))return;
@@ -2296,6 +2302,14 @@ async function playFallback(track,signal,force = false,soundcloud=null) {
   const nativeRequest=new AbortController();
   const candidates=new Map();
   if(soundcloud)candidates.set('soundcloud',soundcloud.then(source=>({kind:'soundcloud',source})));
+  const previous=playback.videoStreams;
+  if(isValidVideo(video) && previous?.instanceUrl && !playback.tried.has('backup-video-stream')) {
+    playback.tried.add('backup-video-stream');
+    const requestSignal=signal?AbortSignal.any([signal,nativeRequest.signal]):nativeRequest.signal;
+    const deadline=sourceSignal(requestSignal,4000);
+    const backup=directAudio(video,deadline,null,{preferMp4:appleMobile,excludeInstance:previous.instanceUrl});
+    candidates.set('video',backup.then(urls=>({kind:'video',source:urls.filter(url=>!previous.includes(url))})).catch(()=>({kind:'video'})));
+  }
   if(isValidVideo(video) && !document.hidden && !playback.wave && !playback.automatic &&
     window.SeeleNative?.hasYoutubeDownload?.()===true && !playback.tried.has('android-audio')) {
     playback.tried.add('android-audio');
@@ -2309,7 +2323,16 @@ async function playFallback(track,signal,force = false,soundcloud=null) {
       if(signal?.aborted || !sameTrack(track,playback.current))return;
       if(!source)continue;
       if(kind==='soundcloud') {
-        if(await playSoundCloud(source.match,signal,{streams:source.streams}))return;
+        if(await playSoundCloud(source.match,signal,{streams:source.streams,startAt}))return;
+      } else if(kind==='video') {
+        if(source.length && await audio.playMedia(source,'direct',{signal,track:androidMetadata(playback.current),startLimit:4200})) {
+          if(signal?.aborted)return;
+          if(startAt>0)audio.seek(startAt);
+          playback.loading=false;
+          watchPlaybackStart('direct');
+          refreshPlayer();
+          return;
+        }
       } else {
         const url=URL.createObjectURL(source);
         if(await playFallbackAudio(url,track,signal) && !signal?.aborted) {
@@ -2335,6 +2358,8 @@ async function playFallback(track,signal,force = false,soundcloud=null) {
       if(streams.length && await audio.playMedia(streams,'direct',{signal,track:androidMetadata(playback.current)})) {
         if(signal?.aborted || !sameTrack(track,playback.current))return;
         playback.current.video=match.video;
+        playback.videoStreams=streams;
+        if(startAt>0)audio.seek(startAt);
         playback.loading=false;
         watchPlaybackStart('direct');
         refreshPlayer();
@@ -2416,7 +2441,7 @@ async function trySoundCloud(track,signal) {
 }
 function watchPlaybackStart(kind) {
   clearTimeout(playbackStartTimer);
-  if(audio.state.android || kind==='youtube')return;
+  if(audio.state.android)return;
   const epoch = playback.epoch;
   const sourceEpoch=audio.state.epoch;
   const waiting=()=>playback.epoch===epoch && audio.state.epoch===sourceEpoch && audio.state.mode===kind &&
@@ -2451,14 +2476,12 @@ async function onPlaybackError(kind,position=audio.state.time) {
     return;
   }
   if(kind==='direct' && !document.hidden && isValidVideo(track.video) && providerFor(track)==='youtube' && !playback.tried.has('youtube')) {
-    const alternate=await matchingSoundCloud(track,sourceSignal(signal,3200),
-      Promise.resolve(playback.background).then(pool=>pool?.soundcloud));
-    if(signal?.aborted || epoch!==playback.epoch)return;
-    if(alternate && await playSoundCloud(alternate,signal,{startAt:position}))return;
-    await playFallback(track,signal);
+    const alternate=playback.tried.has('soundcloud')?null:matchingSoundCloud(track,sourceSignal(signal,3200),
+      Promise.resolve(playback.background).then(pool=>pool?.soundcloud)).then(match=>match?{match}:null).catch(()=>null);
+    await playFallback(track,signal,false,alternate,position);
     return;
   }
-  if (['direct','youtube'].includes(kind) && await trySoundCloud(track,signal)) return;
+  if (kind==='direct' && await trySoundCloud(track,signal)) return;
   playFallback(track,signal);
 }
 async function onEnd() {
@@ -4254,7 +4277,7 @@ document.addEventListener('input',event => {
   if (el.type !== 'range') return;
   const value = Number(el.value);
   if (el.id === 'seek' || el.id === 'now-seek') {
-    if(audio.state.mode==='youtube' || appleMobile) {
+    if(appleMobile) {
       seekGesture||={input:el,epoch:audio.state.epoch,track:playback.current?.id};
       refreshPlayer();
     } else seekCurrent(value/1000*seekableDuration());

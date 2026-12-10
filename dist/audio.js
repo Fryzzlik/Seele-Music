@@ -20,14 +20,13 @@ function requestScript(url, readyName, readyValue) {
 const sdk = {};
 function getSDK(kind) {
   sdk[kind] ||= ({
-    youtube: () => requestScript('https://www.youtube.com/iframe_api','YT','onYouTubeIframeAPIReady'),
     soundcloud: () => requestScript('https://w.soundcloud.com/player/api.js','SC'),
     spotify: () => requestScript('https://open.spotify.com/embed/iframe-api/v1','SpotifyIframeAPI','onSpotifyIframeApiReady')
   })[kind]().catch(error => { delete sdk[kind]; throw error; });
   return sdk[kind];
 }
 function warmProvider(kind) {
-  if(['soundcloud','spotify','youtube'].includes(kind))getSDK(kind).catch(()=>{});
+  if(['soundcloud','spotify'].includes(kind))getSDK(kind).catch(()=>{});
 }
 const frequencies = [60,250,1000,4000,12000];
 const mediaUrl = source => typeof source==='string' ? source : source?.url;
@@ -50,20 +49,20 @@ function loadHls() {
 }
 
 export function createAudio(elements, callbacks) {
-  const {frame,youtube,android} = elements;
+  const {frame,android} = elements;
   let androidId='', androidTerminal=false, androidStart, androidNext='', androidPrevious='';
   let syncAndroid=true;
   let audio=elements.audio, standby=elements.standby, staged;
   const sources=new WeakSet();
   const mediaInputs=new WeakMap();
   const state = {mode:'',android:false,isPlaying:false,buffering:false,providerBuffering:false,buffered:0,time:0,total:0,volume:.72,epoch:0,generation:0,blocked:false};
-  let context, analyser, filters = [], noise = {}, driver = null, retryTimer, youtubeTimer, stallTimer, recovery;
+  let context, analyser, filters = [], noise = {}, driver = null, retryTimer, stallTimer, recovery;
   let providerStallTimer, providerRetried=false;
   let fxNodes=null, fx={speed:1,bands:[0,0,0,0,0,0],gain:0,rotate:0,echo:0};
   let config, holding=false, began=false, finished=false, wantsPlay=false, pendingSeek=null;
   let alternateStreams=[];
   let fade=null, fadeAttempt=null, fadeStarting=null;
-  const setVolume=value=>state.mode==='youtube'?driver?.volume?.(value):(audio.volume=value);
+  const setVolume=value=>{audio.volume=value;};
   const preferNative=/iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
   if(preferNative)standby=null;
@@ -89,7 +88,7 @@ export function createAudio(elements, callbacks) {
     else setVolume(state.volume);
     if(!next.crossfade)cancelFadeStart();
     if(androidId)android.send('volume',{value:state.volume});
-    if(state.mode!=='youtube')driver?.volume?.(state.volume);
+    driver?.volume?.(state.volume);
     connectMedia(audio);
     filters.forEach((filter, i) => {
       filter.gain.setTargetAtTime(0, context.currentTime, .035);
@@ -333,7 +332,6 @@ export function createAudio(elements, callbacks) {
     clearTimeout(retryTimer);
     clearRecovery();
     clearProviderStall();
-    clearInterval(youtubeTimer);
     state.mode = '';
     holding=false;
     wantsPlay=false;
@@ -352,10 +350,6 @@ export function createAudio(elements, callbacks) {
     driver?.destroy?.();
     driver = null;
     frame.replaceChildren();
-    if(youtube) {
-      youtube.panel.hidden=true;
-      youtube.frame.replaceChildren();
-    }
     update({android:false,isPlaying:false,buffering:false,providerBuffering:false,buffered:0,time:0,total:0,blocked:false});
   }
   async function switchToPrepared(source,kind,signal) {
@@ -433,7 +427,7 @@ export function createAudio(elements, callbacks) {
     const seconds=config?.crossfade||0;
     const next=staged;
     if(!seconds || !next || !nativeModes.has(kind) || fade || fadeStarting ||
-      !(nativeMode() && !audio.paused || state.mode==='youtube' && driver?.ready) ||
+      !nativeMode() || audio.paused ||
       next.url!==mediaUrl(source) || next.element.readyState<3 || !withinFade(seconds))return;
     const generation=state.generation;
     if(fadeAttempt?.generation===generation && fadeAttempt.url===next.url)return;
@@ -445,13 +439,7 @@ export function createAudio(elements, callbacks) {
       if(staged!==next || state.generation!==generation || !wantsPlay || !config?.crossfade || !withinFade(seconds) || !claim())return;
       const duration=Math.min(seconds,remainingTime())*1000;
       const previous=audio;
-      let tail=mediaTail(previous);
-      if(state.mode==='youtube') {
-        const retiring=driver;
-        clearInterval(youtubeTimer);
-        driver=null;
-        tail={ended:()=>retiring.ended,volume:retiring.volume,release:()=>retiring.destroy()};
-      }
+      const tail=mediaTail(previous);
       next.cleanup();
       staged=null;
       audio=next.element;
@@ -661,102 +649,8 @@ export function createAudio(elements, callbacks) {
       if(!recoverNative(at))callbacks.error(state.mode,at);
     }));
   }
-  function youtubeVisible(iframe) {
-    if(document.hidden)return false;
-    const rect=iframe.getBoundingClientRect?.();
-    if(!rect)return true;
-    const width=Math.min(rect.right,innerWidth)-Math.max(rect.left,0);
-    const height=Math.min(rect.bottom,innerHeight)-Math.max(rect.top,0);
-    return rect.width>=200 && rect.height>=200 && width>0 && height>0 && width*height>rect.width*rect.height/2;
-  }
-  function openYoutube(track,startAt) {
-    const iframe=document.createElement('iframe');
-    const args=new URLSearchParams({enablejsapi:'1',origin:location.origin,playsinline:'1',rel:'0'});
-    if(startAt>0)args.set('start',Math.floor(startAt));
-    iframe.src='https://www.youtube.com/embed/'+track.video+'?'+args;
-    iframe.title=track.title+' · YouTube';
-    iframe.referrerPolicy='strict-origin-when-cross-origin';
-    iframe.allow='autoplay; encrypted-media; fullscreen; picture-in-picture';
-    iframe.allowFullscreen=true;
-    youtube.link.href='https://www.youtube.com/watch?v='+track.video;
-    youtube.frame.replaceChildren(iframe);
-    youtube.panel.hidden=false;
-    let player,target,startTimer;
-    const session={
-      play:()=>{
-        if(target && youtubeVisible(iframe))target.playVideo();
-        else if(target)block('Открой плеер YouTube и нажми ▶.');
-      },
-      pause:()=>target?.pauseVideo(),
-      seek:time=>target?.seekTo(time,true),
-      volume:value=>target?.setVolume(value*100),
-      rate:value=>{try {target?.setPlaybackRate(value);} catch {}},
-      speed:()=>target?.getPlaybackRate?.(),
-      clock:()=>target?.getCurrentTime(),
-      load:(item,start=0)=>{
-        youtube.link.href='https://www.youtube.com/watch?v='+item.video;
-        if(!youtubeVisible(iframe)){block('Открой плеер YouTube и нажми ▶.');return;}
-        target.loadVideoById({videoId:item.video,startSeconds:start});
-        session.rate(fx.speed);
-      },
-      activate:()=>{
-        youtubeTimer=setInterval(()=>{
-          if(!active() || holding)return;
-          update({time:session.clock()||0,total:target.getDuration()||state.total,
-            buffered:Math.min(1,Math.max(0,Number(target.getVideoLoadedFraction?.())||0))});
-        },300);
-      },
-      destroy:()=>{
-        clearTimeout(startTimer);
-        player?.destroy();
-        iframe.remove?.();
-        if(!youtube.frame.firstChild)youtube.panel.hidden=true;
-      }
-    };
-    const active=()=>driver===session && state.mode==='youtube';
-    const fail=()=>{if(active())callbacks.error('youtube');};
-    driver=session;
-    startTimer=setTimeout(fail,10500);
-    getSDK('youtube').then(YT=>{
-      if(!active())return;
-      player=new YT.Player(iframe,{events:{
-        onReady:({target:ready})=>{
-          if(!active())return;
-          target=ready;
-          session.ready=true;
-          clearTimeout(startTimer);
-          session.rate(fx.speed);
-          session.volume(state.volume);
-          session.activate();
-          if(wantsPlay && !holding)session.play();
-        },
-        onStateChange:({data,target})=>{
-          if(data===YT.PlayerState.ENDED)session.ended=true;
-          if(data===YT.PlayerState.PLAYING)session.ended=false;
-          if(!active() || holding)return;
-          if(data===YT.PlayerState.BUFFERING && wantsPlay) {
-            update({isPlaying:false,buffering:true,providerBuffering:true});
-            watchProviderBuffer(()=>{
-              target.seekTo(state.time,true);
-              session.play();
-            },callbacks.error);
-          }
-          if(data===YT.PlayerState.PLAYING && wantsPlay)playing();
-          if(data===YT.PlayerState.PAUSED || data===YT.PlayerState.ENDED) {
-            clearProviderStall();
-            update({isPlaying:false,buffering:false,providerBuffering:false});
-          }
-          if(data===YT.PlayerState.ENDED && (state.total<=0 || session.clock()>=state.total-3))ended();
-        },
-        onAutoplayBlocked:()=>{
-          if(active() && !holding && wantsPlay && !state.isPlaying)block('Нажми ▶ в плеере YouTube.');
-        },
-        onError:fail
-      }});
-    }).catch(fail);
-  }
   function embed(kind, track, {startAt=0}={}) {
-    if(state.mode===kind && driver?.load && (kind!=='youtube' || driver.ready)) {
+    if(state.mode===kind && driver?.load) {
       begin(kind,track.duration||0);
       driver.load(track,startAt);
       return;
@@ -769,9 +663,7 @@ export function createAudio(elements, callbacks) {
     const set = guard(data=>{if(!holding)update(data);});
     const finish = guard(ended);
     begin(kind,track.duration||0);
-    if(kind==='youtube') {
-      openYoutube(track,startAt);
-    } else if (kind === 'soundcloud') {
+    if (kind === 'soundcloud') {
       const iframe=document.createElement('iframe');
       iframe.title=track.title;
       iframe.allow='autoplay';
@@ -789,6 +681,12 @@ export function createAudio(elements, callbacks) {
           if(holding)return;
           driver.volume(state.volume);
           widget.getDuration(guard(n=>set({total:n/1000})));
+          // Окно SoundCloud тоже может дать только отрывок (Go+ или закрыто в стране) — тогда это ошибка,
+          // и плеер ищет звук в другом месте, а не играет 30 секунд.
+          widget.getCurrentSound?.(guard(sound=>{
+            const full=Number(sound?.full_duration)||0, length=Number(sound?.duration)||0;
+            if(['SNIP','BLOCK'].includes(sound?.policy) || (full && length && length<full-5000)){widget.pause();fail();}
+          }));
           if(wantsPlay)widget.play();
         });
         driver = {pause:()=>widget.pause(),play:()=>widget.play(),
@@ -936,7 +834,6 @@ export function createAudio(elements, callbacks) {
     } else if (state.mode) {
       if(state.isPlaying){pause();return;}
       resume();
-      if(state.mode==='youtube')return;
       const {epoch,generation,mode}=state;
       clearTimeout(retryTimer);
       retryTimer=setTimeout(()=>{

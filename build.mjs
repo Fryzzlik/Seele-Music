@@ -29,7 +29,7 @@ for(const language of Object.keys(localized)) {
   }
 }
 // Cloudflare can retain static scripts by path even after their query version changes.
-for(const [name,version] of [['/app.js',195],['/access-ui.js',196],['/audio.js',193],['/music.js',193],['/listener-ui.js',194],['/premium-ui.js',194]]) {
+for(const [name,version] of [['/app.js',203],['/access-ui.js',196],['/audio.js',202],['/music.js',203],['/downloads.js',203],['/listener-ui.js',194],['/premium-ui.js',194]]) {
   const versioned=name.replace('.js','-'+version+'.js');
   assets[versioned]=assets[name];
   for(const variant of Object.values(localized))variant[versioned]=variant[name];

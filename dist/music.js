@@ -127,10 +127,11 @@ function normalizeVideo(item, kind) {
     duration:item.duration || item.lengthSeconds || 0,cover:'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg',platform:'youtube',video:id,
     url:'https://www.youtube.com/watch?v=' + id};
 }
-async function anyInstance(get, signal, preferred, concurrent=false) {
+async function anyInstance(get, signal, preferred, concurrent=false, excludeInstance) {
   const cooldowns=concurrent?audioCooldowns:searchCooldowns;
-  const active=instances.filter(instance=>!(cooldowns.get(instance.url)>Date.now()));
+  const active=instances.filter(instance=>instance.url!==excludeInstance && !(cooldowns.get(instance.url)>Date.now()));
   if (!active.length) return [];
+  preferred=active.find(instance=>instance.url===preferred?.url);
   const timeout = 3300;
   const grouped = concurrent ? [[...new Set([preferred,...active].filter(Boolean))]] :
     preferred ? [[preferred],active.filter(x => x !== preferred)] : [active.slice(0,3),active.slice(3)];
@@ -175,7 +176,7 @@ export async function soundCloudStream(link,signal,hls=false) {
     .map(item=>({url:item.url,hls:item.hls===true}));
   return Object.assign(streams,{snipped:!!result.snipped,widget:result.widget===true});
 }
-export async function directAudio(id,signal,preferred,{preferMp4=false}={}) {
+export async function directAudio(id,signal,preferred,{preferMp4=false,excludeInstance}={}) {
   if (!videoId.test(id || '')) return [];
   return anyInstance(async (instance,activeSignal,timeout) => {
     const isPiped = instance.kind === 'piped';
@@ -183,10 +184,11 @@ export async function directAudio(id,signal,preferred,{preferMp4=false}={}) {
     const data = await json(instance.url + endpoint,activeSignal,timeout);
     const formats = isPiped ? data.audioStreams || [] : (data.adaptiveFormats || []).filter(x => x.type?.startsWith('audio/'));
     const mp4 = format => /audio\/(?:mp4|aac)|\bm4a\b/i.test(format.mimeType || format.type || format.format || '');
-    return formats.filter(x => urlValue(x.url) && !x.isDrc && !x.isDubbed)
+    const urls=formats.filter(x => urlValue(x.url) && !x.isDrc && !x.isDubbed)
       .sort((a,b) => (preferMp4 ? Number(mp4(b))-Number(mp4(a)) : 0) || Number(b.bitrate) - Number(a.bitrate))
-      .map(x => x.url).slice(0,3);
-  },signal,preferred,true);
+      .map(x => x.url);
+    return Object.assign([...new Set(urls)].slice(0,3),{instanceUrl:instance.url});
+  },signal,preferred,true,excludeInstance);
 }
 export async function metadata(link, signal) {
   const encoded = encodeURIComponent(link.url);
