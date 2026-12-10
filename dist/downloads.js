@@ -1,4 +1,4 @@
-import {alternateAudioTrack,bestMatch,directAudio,normalize,providerSearch,readLink,trackKey,trackQuery,youtubeSearch} from './music-203.js';
+import {alternateAudioTrack,bestMatch,directAudio,normalize,providerSearch,readLink,trackKey,trackQuery,youtubeSearch} from './music.js?v=17';
 import {communityAudioUrl,isCommunityCover} from './community.js?v=2';
 import {savedDownload,saveDownloadedCover,saveDownloadedTrack} from './local-files.js?v=7';
 
@@ -151,17 +151,10 @@ export async function downloadTrack(track,signal) {
         } catch {signal.throwIfAborted();}
         finally {deadline.removeEventListener('abort',cancel);}
       }
-      if(source.platform==='soundcloud') {
-        if(await save('./api/soundcloud/download?'+new URLSearchParams({url:source.url}),source))return true;
-        continue;
-      }
-      const formats={preferMp4:!document.createElement('audio').canPlayType('audio/webm; codecs="opus"')};
-      const urls=await directAudio(source.video,signal,track.instance,formats);
+      const urls=source.platform==='soundcloud'
+        ? ['./api/soundcloud/download?'+new URLSearchParams({url:source.url})]
+        : await directAudio(source.video,signal,track.instance);
       for(const url of urls)if(await save(url,source))return true;
-      if(urls.instanceUrl && !signal.aborted) {
-        const backups=await directAudio(source.video,signal,null,{...formats,excludeInstance:urls.instanceUrl});
-        for(const url of backups)if(!urls.includes(url) && await save(url,source))return true;
-      }
     }
     return false;
   }

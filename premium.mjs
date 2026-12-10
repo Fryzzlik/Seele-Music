@@ -7,20 +7,17 @@ const premiumGrace=36*60*60*1000; // renewals can arrive a little late
 const stripeVersion='2026-04-22.dahlia';
 
 async function premiumState(db,accountId) {
-  const row=await Promise.resolve().then(()=>db.prepare('SELECT until_at,bulk_until_at,plan,source,status,stripe_subscription FROM volna_premium WHERE account_id=?').bind(accountId).first()).catch(()=>null);
-  const individualUntil=row?.until_at||0, bulkUntil=row?.bulk_until_at||0;
-  const now=Date.now(), bulkOnly=bulkUntil>now && individualUntil+premiumGrace<=now;
-  return {active:bulkUntil>now || individualUntil+premiumGrace>now,until:Math.max(individualUntil,bulkUntil),
-    plan:bulkOnly?'gift':row?.plan||null,source:bulkOnly?'admin':row?.source||null,
+  const row=await Promise.resolve().then(()=>db.prepare('SELECT until_at,plan,source,status,stripe_subscription FROM volna_premium WHERE account_id=?').bind(accountId).first()).catch(()=>null);
+  const until=row?.until_at||0;
+  return {active:until+premiumGrace>Date.now(),until,plan:row?.plan||null,source:row?.source||null,
     renews:row?.status==='active'||row?.status==='trialing',manageable:!!row?.stripe_subscription};
 }
 // account ids with active Premium, for badges in lists
 async function premiumSet(db,accountIds) {
   const ids=[...new Set(accountIds.filter(Boolean))].slice(0,200);
   if(!ids.length)return new Set();
-  const now=Date.now();
-  const rows=await Promise.resolve().then(()=>db.prepare('SELECT account_id FROM volna_premium WHERE (until_at>? OR bulk_until_at>?) AND account_id IN ('+ids.map(()=>'?').join(',')+')')
-    .bind(now-premiumGrace,now,...ids).all()).catch(()=>({results:[]}));
+  const rows=await Promise.resolve().then(()=>db.prepare('SELECT account_id FROM volna_premium WHERE until_at>? AND account_id IN ('+ids.map(()=>'?').join(',')+')')
+    .bind(Date.now()-premiumGrace,...ids).all()).catch(()=>({results:[]}));
   return new Set((rows.results||[]).map(row=>row.account_id));
 }
 
@@ -190,41 +187,19 @@ async function premiumGrant(request,url,env,account) {
   await env.DB.prepare(
     'INSERT INTO volna_premium (account_id,until_at,plan,source,status,updated_at) VALUES (?,?,?,?,?,?) '+
     'ON CONFLICT(account_id) DO UPDATE SET until_at=excluded.until_at,source=CASE WHEN excluded.until_at=0 THEN volna_premium.source ELSE \'admin\' END,'+
-    'plan=CASE WHEN excluded.until_at=0 THEN volna_premium.plan ELSE \'gift\' END,'+
-    'bulk_until_at=CASE WHEN excluded.until_at=0 THEN 0 ELSE volna_premium.bulk_until_at END,updated_at=excluded.updated_at'
+    'plan=CASE WHEN excluded.until_at=0 THEN volna_premium.plan ELSE \'gift\' END,updated_at=excluded.updated_at'
   ).bind(target.account_id,until,'gift','admin','gift',Date.now()).run();
   return accessReply({ok:true,until,nickname:target.nickname});
-}
-
-async function premiumGrantAll(request,url,env,account) {
-  if(!account?.admin || account.id!==env.VOLNA_OWNER_ID)return accessReply({error:'forbidden'},403);
-  if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
-  const input=await accessInput(request,url);
-  if(!input)return accessReply({error:'invalid_request'},400);
-  const {days}=input;
-  if(!Number.isInteger(days) || days<1 || days>3650)return accessReply({error:'invalid_days'},400);
-  const now=Date.now(), until=now+days*86400000;
-  const result=await env.DB.prepare(
-    'INSERT INTO volna_premium (account_id,bulk_until_at,updated_at) '+
-    'SELECT active.id,?,? FROM (SELECT id FROM volna_members WHERE disabled_at IS NULL '+
-    'UNION SELECT ?) active WHERE true '+
-    'ON CONFLICT(account_id) DO UPDATE SET bulk_until_at=excluded.bulk_until_at '+
-    'WHERE excluded.bulk_until_at>volna_premium.bulk_until_at'
-  ).bind(until,now,account.id).run();
-  return accessReply({until,count:Number(result.meta?.changes ?? result.changes ?? 0)});
 }
 
 // Admin: everyone with active Premium.
 async function premiumList(request,env,account) {
   if(!account?.admin)return accessReply({error:'forbidden'},403);
   if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
-  const now=Date.now();
   const rows=await env.DB.prepare(
-    'SELECT p.account_id,max(p.until_at,p.bulk_until_at) AS until_at,'+
-    'CASE WHEN p.bulk_until_at>p.until_at AND p.bulk_until_at>? THEN \'bulk\' ELSE p.source END AS source,p.plan,p.status,l.nickname,l.handle FROM volna_premium p '+
-    'LEFT JOIN volna_listener_profiles l ON l.account_id=p.account_id '+
-    'WHERE p.until_at>? OR p.bulk_until_at>? ORDER BY until_at DESC LIMIT 300'
-  ).bind(now,now-premiumGrace,now).all();
+    'SELECT p.account_id,p.until_at,p.source,p.plan,p.status,l.nickname,l.handle FROM volna_premium p '+
+    'LEFT JOIN volna_listener_profiles l ON l.account_id=p.account_id WHERE p.until_at>? ORDER BY p.until_at DESC LIMIT 300'
+  ).bind(Date.now()-premiumGrace).all();
   const people=await Promise.all((rows.results||[]).map(async row=>({
     key:row.handle||await personRef(row.account_id),handle:row.handle||'',nickname:row.nickname||row.handle||'Без имени',
     until:row.until_at,source:row.source,plan:row.plan,renews:row.status==='active'||row.status==='trialing',self:row.account_id===account.id

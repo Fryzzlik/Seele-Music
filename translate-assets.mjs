@@ -3,8 +3,8 @@ import {readFile} from 'node:fs/promises';
 import {localeTags,localizeMarkup,localizePhrases} from './localization.mjs';
 
 export const localizedAssets=[
-  '/index.html','/offline.html','/app.js','/access-ui.js','/audio.js','/catalog-search.js','/winter.js',
-  '/design.js','/listener-ui.js','/premium-ui.js','/premium-bulk.js','/credentials.js','/lyrics.js','/music.js','/phone.css','/phone.js','/pwa.js','/taste.js','/ui.js','/effects.js','/devices.js'
+  '/index.html','/offline.html','/app.js','/access-ui.js','/audio.js','/catalog-search.js',
+  '/design.js','/listener-ui.js','/premium-ui.js','/lyrics.js','/music.js','/phone.css','/phone.js','/pwa.js','/taste.js','/ui.js','/effects.js','/devices.js'
 ];
 
 export async function readTranslations() {

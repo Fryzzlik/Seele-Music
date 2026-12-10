@@ -20,8 +20,6 @@
 /desktop/node_modules/
 /desktop/release/
 /desktop/playback-bin/
-/desktop/release-*/
-/ios/build/
 
 # Local configuration, credentials and data exports
 .dev.vars.*

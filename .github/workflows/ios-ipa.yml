@@ -19,10 +19,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Build unsigned iPhone and iPad app
+      - name: Build unsigned iPhone app
         run: bash ios/build-ipa.sh "$RUNNER_TEMP/seele-ios"
       - uses: actions/upload-artifact@v4
         with:
-          name: Seele-iOS
-          path: ${{ runner.temp }}/seele-ios/*.ipa
+          name: Seele-iOS-1.0
+          path: ${{ runner.temp }}/seele-ios/Seele-iOS-1.0.ipa
           if-no-files-found: error

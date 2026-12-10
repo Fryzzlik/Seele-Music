@@ -99,7 +99,7 @@ function playerControls(data,{esc,btn,sw,premium}) {
     sw('playerGlow','Свечение вокруг плеера')+
     '<div class="page-actions">'+btn('Обычный плеер','player-color-reset','rotate')+'</div>';
 }
-export function designControls(data,{esc,icon,chip,btn,themes,visualNames,premium=false,winterEnabled=true}) {
+export function designControls(data,{esc,icon,chip,btn,themes,visualNames,premium=false}) {
   const style = data.style;
   const options = (key,title=layoutLabels[key]) =>
     '<div class="studio-control"><h3>'+esc(title)+'</h3><div class="chips">'+
@@ -136,10 +136,6 @@ export function designControls(data,{esc,icon,chip,btn,themes,visualNames,premiu
       '<span class="toggle'+(style.glass?' on':'')+'" aria-hidden="true"></span></button>'+
       '<div class="studio-columns studio-sliders">'+(style.glass?slider('glassBlur'):'')+slider('dockTransparency')+slider('playerTransparency')+'</div>'+
       (style.glass?'<p class="studio-note">Насколько прозрачное стекло — ползунок «Прозрачность панелей» в «Цвет и фон».</p>':'')) +
-    panel('studio-winter','Сезонное оформление','sparkles',
-      '<button type="button" class="studio-switch" data-action="winter-preference" role="switch" aria-checked="'+winterEnabled+'">'+
-      '<span>Зимняя тема</span><span class="toggle'+(winterEnabled?' on':'')+'" aria-hidden="true"></span></button>'+
-      '<p class="studio-note">Показывать снег и ёлки на этом устройстве, когда зимняя тема включена на сайте.</p>') +
     panel('studio-home','Главный экран','wave',sw('greeting','Приветствие по времени суток')+sw('mixes','Карточки подборок')+sw('history','Недавнее на главной')+
       sw('communityTracks','Треки сообщества')+sw('communityPlaylists','Плейлисты сообщества')) +
     panel('studio-looks','Готовые стили','sparkles','<div class="look-grid">'+lookButtons+'</div><div class="page-actions studio-actions">'+saved+btn('Сохранить мой стиль','save-look','plus')+'</div>') +
@@ -164,7 +160,7 @@ export function designControls(data,{esc,icon,chip,btn,themes,visualNames,premiu
     '</div>');
 }
 // Order of the customization panels.
-const panelOrder=['studio-glass','studio-winter','studio-looks','studio-ui','studio-accent','studio-background','studio-color','studio-player-color','studio-visual','studio-storage','studio-home'];
+const panelOrder=['studio-glass','studio-looks','studio-ui','studio-accent','studio-background','studio-color','studio-player-color','studio-visual','studio-storage','studio-home'];
 function orderPanels(html) {
   const start='<div class="studio-layout">';
   const body=html.slice(start.length,-'</div>'.length);

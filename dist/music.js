@@ -9,8 +9,7 @@ const instances = [
   {kind:'invidious',url:'https://invidious.nerdvpn.de'},
   {kind:'invidious',url:'https://yewtu.be'}
 ];
-const searchCooldowns = new Map();
-const audioCooldowns = new Map();
+const cooldowns = new Map();
 const clip = value => String(value ?? '').trim().slice(0,220);
 const videoId = /^[\w-]{11}$/;
 export const normalize = value => clip(value).toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -127,11 +126,12 @@ function normalizeVideo(item, kind) {
     duration:item.duration || item.lengthSeconds || 0,cover:'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg',platform:'youtube',video:id,
     url:'https://www.youtube.com/watch?v=' + id};
 }
-async function anyInstance(get, signal, preferred, concurrent=false, excludeInstance) {
-  const cooldowns=concurrent?audioCooldowns:searchCooldowns;
-  const active=instances.filter(instance=>instance.url!==excludeInstance && !(cooldowns.get(instance.url)>Date.now()));
+function liveInstances(kind) {
+  return instances.filter(instance => (!kind || kind === instance.kind) && !(cooldowns.get(instance.url) > Date.now()));
+}
+async function anyInstance(get, signal, preferred, concurrent=false) {
+  const active = liveInstances();
   if (!active.length) return [];
-  preferred=active.find(instance=>instance.url===preferred?.url);
   const timeout = 3300;
   const grouped = concurrent ? [[...new Set([preferred,...active].filter(Boolean))]] :
     preferred ? [[preferred],active.filter(x => x !== preferred)] : [active.slice(0,3),active.slice(3)];
@@ -174,9 +174,9 @@ export async function soundCloudStream(link,signal,hls=false) {
   const result=await json('./api/soundcloud/stream?'+args,signal,9000).catch(()=>({}));
   const streams=(result.streams||[]).filter(item=>urlValue(item?.url))
     .map(item=>({url:item.url,hls:item.hls===true}));
-  return Object.assign(streams,{snipped:!!result.snipped,widget:result.widget===true});
+  return Object.assign(streams,{snipped:!!result.snipped});
 }
-export async function directAudio(id,signal,preferred,{preferMp4=false,excludeInstance}={}) {
+export async function directAudio(id,signal,preferred,{preferMp4=false}={}) {
   if (!videoId.test(id || '')) return [];
   return anyInstance(async (instance,activeSignal,timeout) => {
     const isPiped = instance.kind === 'piped';
@@ -184,11 +184,10 @@ export async function directAudio(id,signal,preferred,{preferMp4=false,excludeIn
     const data = await json(instance.url + endpoint,activeSignal,timeout);
     const formats = isPiped ? data.audioStreams || [] : (data.adaptiveFormats || []).filter(x => x.type?.startsWith('audio/'));
     const mp4 = format => /audio\/(?:mp4|aac)|\bm4a\b/i.test(format.mimeType || format.type || format.format || '');
-    const urls=formats.filter(x => urlValue(x.url) && !x.isDrc && !x.isDubbed)
+    return formats.filter(x => urlValue(x.url) && !x.isDrc && !x.isDubbed)
       .sort((a,b) => (preferMp4 ? Number(mp4(b))-Number(mp4(a)) : 0) || Number(b.bitrate) - Number(a.bitrate))
-      .map(x => x.url);
-    return Object.assign([...new Set(urls)].slice(0,3),{instanceUrl:instance.url});
-  },signal,preferred,true,excludeInstance);
+      .map(x => x.url).slice(0,3);
+  },signal,preferred,true);
 }
 export async function metadata(link, signal) {
   const encoded = encodeURIComponent(link.url);

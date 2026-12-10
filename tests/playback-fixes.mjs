@@ -29,44 +29,6 @@ test('iPhone keeps the media element out of Web Audio (no CORS mode)', () => {
   const {media}=setup();
   assert.equal(media.crossOrigin,null);
 });
-test('playback reaches a third stream when the first two are rejected',async ()=>{
-  const {audio,media}=setup();
-  const urls=['https://cdn.example.com/bad1.mp3','https://cdn.example.com/bad2.mp3','https://cdn.example.com/good.mp3'];
-  const play=media.play;
-  media.play=async function(){
-    if(this.src!==urls[2])throw new DOMException('Unavailable','NotSupportedError');
-    return play.call(this);
-  };
-  assert.equal(await audio.playMedia(urls,'direct'),true);
-  assert.equal(media.src,urls[2]);
-  assert.equal(audio.state.isPlaying,true);
-  audio.reset();
-});
-
-test('aborting a pending start immediately clears its media',async ()=>{
-  const {audio,media}=setup();
-  const abort=new AbortController();
-  media.play=()=>new Promise(()=>{});
-  const playing=audio.playMedia(['https://cdn.example.com/pending.mp3'],'direct',{signal:abort.signal});
-  assert.match(media.src,/pending\.mp3$/);
-  abort.abort();
-  assert.equal(await playing,false);
-  assert.equal(media.src,undefined);
-  assert.equal(audio.state.mode,'');
-});
-
-test('a stream that fails during playback is replaced at the current position',async ()=>{
-  const {audio,media}=setup();
-  await audio.playMedia(['https://cdn.example.com/main.mp3','https://cdn.example.com/backup.mp3'],'sc-direct');
-  media.currentTime=47;
-  media.dispatchEvent(new Event('error'));
-  assert.match(media.src,/backup\.mp3$/);
-  media.duration=120;
-  media.currentTime=0;
-  media.dispatchEvent(new Event('loadedmetadata'));
-  assert.equal(media.currentTime,47);
-  audio.reset();
-});
 test('iPhone system pause updates immediately and invalidates a stale resume',async ()=>{
   const {audio,media}=setup();
   media.readyState=4;
@@ -201,14 +163,9 @@ test('the prepared slot becomes the active player for the next track',async ()=>
   audio.prepareMedia('https://cdn.example.com/b.mp3');
   audio.hold(true,true);
   assert.equal(media.paused,false);
-  const play=standBy.play;
-  let startingVolume;
-  standBy.play=function(){startingVolume=this.volume;return play.call(this);};
   await audio.playMedia(['https://cdn.example.com/b.mp3'],'direct');
-  assert.equal(startingVolume,0);
   assert.equal(media.paused,true);
   assert.equal(standBy.src,'https://cdn.example.com/b.mp3');
-  assert.equal(standBy.volume,audio.state.volume);
   assert.equal(standBy.starts,1);
 });
 

@@ -15,22 +15,21 @@
   <link rel="stylesheet" href="./air.css?v=14">
   <link rel="stylesheet" href="./phone.css?v=19">
   <link rel="stylesheet" href="./catalog-search.css?v=14">
-  <link rel="stylesheet" href="./listener.css?v=23">
+  <link rel="stylesheet" href="./listener.css?v=22">
   <link rel="stylesheet" href="./premium.css?v=18">
-  <link rel="stylesheet" href="./transport.css?v=13">
+  <link rel="stylesheet" href="./transport.css?v=12">
   <link rel="stylesheet" href="./motion.css?v=2">
   <link rel="stylesheet" href="./lyrics.css?v=3">
   <script src="./compat.js?v=4"></script>
   <script type="module" src="./pwa.js?v=2"></script>
   <link rel="stylesheet" href="./language.css">
-  <link rel="stylesheet" href="./refresh.css?v=11">
+  <link rel="stylesheet" href="./refresh.css?v=10">
   <link rel="stylesheet" href="./now.css?v=8">
 <link rel="stylesheet" href="./glass.css?v=10">
-  <link rel="stylesheet" href="./winter-celebration.css">
-  <script type="module" src="./app-203.js"></script>
+  <script type="module" src="./app.js?v=182"></script>
 </head>
 <body>
-<div id="backdrop" class="backdrop" aria-hidden="true"><div class="winter-snow"></div></div><div class="screen-grain" aria-hidden="true"></div>
+<div id="backdrop" class="backdrop" aria-hidden="true"></div><div class="screen-grain" aria-hidden="true"></div>
 <div class="app">
   <aside class="sidebar"><button class="brand dock-brand" data-view="wave" aria-label="Seele, главная"><img class="brand-icon" src="/assets/icon-192.png?v=3" alt=""><span>Seele</span></button>
 <div class="side-group"><nav aria-label="Навигация"><button class="nav-button active" data-view="wave"><span data-i="home"></span>Моя волна</button><button class="nav-button" data-view="search"><span data-i="search"></span>Поиск</button><button class="nav-button" data-view="library"><span data-i="folder"></span>Медиатека</button><button class="nav-button" data-view="likes"><span data-i="heart"></span>Мои лайки <span id="likes-count" class="nav-count" hidden></span></button><button class="nav-button" data-view="history"><span data-i="history"></span>История</button></nav></div>
@@ -48,10 +47,18 @@
       <button class="icon-button top-shortcuts" data-action="shortcuts" title="Горячие клавиши" aria-label="Горячие клавиши"><span data-i="keyboard"></span></button>
       <button class="icon-button top-profile" data-view="profile" title="Профиль" aria-label="Профиль"><span id="top-avatar" data-i="person"></span></button>
     </header>
+    <section class="youtube-inline" id="youtube-inline" hidden aria-label="Видео YouTube">
+      <div class="youtube-actions">
+        <a class="outline-button" id="youtube-original" target="_blank" rel="noopener noreferrer">Открыть на YouTube</a>
+        <button class="icon-button" data-action="close-youtube" type="button" aria-label="Закрыть видео"><span data-i="x"></span></button>
+      </div>
+      <p id="youtube-help" role="status" hidden>Нажми ▶ в плеере YouTube.</p>
+      <div id="youtube-video"></div>
+    </section>
     <div class="workspace">
       <div class="content" id="content">
         <section id="wave-view" aria-labelledby="wave-title">
-          <div class="hero"><div class="winter-snow" aria-hidden="true"></div><button type="button" class="winter-trees" data-action="winter-trees" aria-label="Оживить ёлочки"><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i></button><div class="hero-content"><div class="hero-meta"><div class="live-mark"><span class="live-dot"></span> МОЯ ВОЛНА</div><span id="home-greeting"></span></div><h1 id="wave-title"><span class="wide-heading">По твоему<br><em>вкусу.</em></span><span class="phone-heading">Моя волна</span></h1><p id="wave-intro">Отмечай любимое, чтобы волна звучала ближе к тебе.</p><p id="phone-wave-intro" class="phone-wave-intro"></p><div class="hero-actions"><button class="wave-play" id="wave-play" data-action="wave-toggle"><span data-i="play"></span><span>Запустить волну</span></button><button class="icon-button tune-wave" id="tune-wave" data-action="tune-wave" aria-label="Настроить волну" aria-expanded="false" aria-controls="wave-settings"><span data-i="sliders"></span></button></div></div><div class="visual-stage" id="visual-stage"><div class="wave-object"><canvas id="visualizer" aria-hidden="true"></canvas><button class="visual-grab" id="visual-grab" type="button" aria-label="Вращать визуализатор" aria-describedby="visual-help"></button></div><span class="sr-only" id="visual-help">Тяни пальцем или мышью, чтобы вращать фигуру в 3D. Стрелки меняют угол, клавиша Home возвращает исходный вид.</span></div></div><section class="wave-settings" id="wave-settings" hidden aria-label="Настройки волны"><header><h2>Настроить волну</h2><button class="icon-button" data-action="tune-wave" aria-label="Свернуть настройки волны"><span data-i="x"></span></button></header><div class="wave-controls" id="wave-controls"></div><div id="taste-panel"></div></section><section class="mix-section" id="mix-section"><header class="section-header"><h2>Твой эфир</h2><button class="text-button" data-action="tune-wave">Настроить рекомендации <span data-i="chevron-right"></span></button></header><div class="mix-grid" id="mixes"></div></section>
+          <div class="hero"><div class="hero-content"><div class="hero-meta"><div class="live-mark"><span class="live-dot"></span> МОЯ ВОЛНА</div><span id="home-greeting"></span></div><h1 id="wave-title"><span class="wide-heading">По твоему<br><em>вкусу.</em></span><span class="phone-heading">Моя волна</span></h1><p id="wave-intro">Отмечай любимое, чтобы волна звучала ближе к тебе.</p><p id="phone-wave-intro" class="phone-wave-intro"></p><div class="hero-actions"><button class="wave-play" id="wave-play" data-action="wave-toggle"><span data-i="play"></span><span>Запустить волну</span></button><button class="icon-button tune-wave" id="tune-wave" data-action="tune-wave" aria-label="Настроить волну" aria-expanded="false" aria-controls="wave-settings"><span data-i="sliders"></span></button></div></div><div class="visual-stage" id="visual-stage"><div class="wave-object"><canvas id="visualizer" aria-hidden="true"></canvas><button class="visual-grab" id="visual-grab" type="button" aria-label="Вращать визуализатор" aria-describedby="visual-help"></button></div><span class="sr-only" id="visual-help">Тяни пальцем или мышью, чтобы вращать фигуру в 3D. Стрелки меняют угол, клавиша Home возвращает исходный вид.</span></div></div><section class="wave-settings" id="wave-settings" hidden aria-label="Настройки волны"><header><h2>Настроить волну</h2><button class="icon-button" data-action="tune-wave" aria-label="Свернуть настройки волны"><span data-i="x"></span></button></header><div class="wave-controls" id="wave-controls"></div><div id="taste-panel"></div></section><section class="mix-section" id="mix-section"><header class="section-header"><h2>Твой эфир</h2><button class="text-button" data-action="tune-wave">Настроить рекомендации <span data-i="chevron-right"></span></button></header><div class="mix-grid" id="mixes"></div></section>
           <section class="selection" id="home-history">
             <header class="section-header"><div><h2 id="selection-title">На одной волне</h2><p id="selection-subtitle">Треки, с которых можно начать</p></div><button class="text-button" id="history-link" data-view="history">Вся история <span data-i="chevron-right"></span></button></header>
             <div id="cards" class="cards"></div><div id="phone-recent" class="phone-recent"></div>
@@ -83,7 +90,7 @@
 <footer class="player" aria-label="Плеер">
   <div class="now-playing" data-track-swipe><button class="phone-player-toggle" id="phone-player-toggle" data-action="phone-player" aria-label="Развернуть плеер" aria-expanded="false"></button>
     <button id="player-art" class="player-art" data-action="open-now" aria-label="Открыть плеер с текстом" title="Открыть плеер с текстом"></button>
-    <div class="now-info"><div class="now-title"><strong id="player-title">Выбери трек</strong><span id="player-source" hidden></span></div><small id="player-artist">Или запусти «Мою волну»</small></div>
+    <div class="now-info"><div class="now-title"><strong id="player-title">Выбери трек</strong><span id="player-source" hidden></span></div><small id="player-artist">Или запусти «Мою волну»</small><button id="player-youtube" class="text-button" data-action="open-youtube-video" aria-controls="youtube-inline" hidden>Смотреть видео YouTube</button></div>
     <button id="player-like" class="icon-button player-like" data-action="like" aria-label="Лайк" title="Лайк · L"><span data-i="heart"></span></button>
     <button id="player-dislike" class="icon-button player-dislike" data-action="dislike" aria-label="Не нравится" title="Не нравится · D" hidden><span data-i="thumb-down"></span></button>
   </div>

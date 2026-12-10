@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 import WebKit
 
 @MainActor final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
@@ -89,33 +88,6 @@ import WebKit
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { cancel() }
 
-    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        let origin = action.sourceFrame.securityOrigin
-        guard action.sourceFrame.isMainFrame, origin.protocol == "https",
-              origin.host == "seele-music.cc", origin.port == 0 || origin.port == 443,
-              let url = action.request.url,
-              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.scheme == "https", parts.host == "seele-music.cc", parts.port == nil,
-              parts.path == "/login", parts.queryItems?.count == 1,
-              let pair = parts.queryItems?.first, pair.name == "app_pair",
-              let code = pair.value, code.utf8.count == 48,
-              code.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
-            decisionHandler(.allow)
-            return
-        }
-        decisionHandler(.cancel)
-        UIApplication.shared.open(url)
-    }
-
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
-                 withError error: any Error) {
-        let networkError = error as NSError
-        if networkError.domain == NSURLErrorDomain && networkError.code == NSURLErrorNotConnectedToInternet {
-            showOffline()
-        }
-    }
-
     private func cancel() {
         guard let current = transfer else { return }
         transfer = nil
@@ -160,9 +132,9 @@ import WebKit
       };
       const locale = document.documentElement.lang;
       const strings = ({
-        en:['Save offline','Saving…','Saved','Skipped','Failed','Open offline library','Download a track in Seele first.'],
-        de:['Offline speichern','Speichern…','Gespeichert','Übersprungen','Fehlgeschlagen','Offline-Bibliothek öffnen','Lade zuerst einen Titel in Seele herunter.']
-      })[locale] || ['Сохранить для офлайна','Сохраняем…','Сохранено','Пропущено','Ошибки','Открыть офлайн-библиотеку','Сначала скачай трек в Seele.'];
+        en:['Save offline on iPhone','Saving…','Saved','Skipped','Failed','Open offline library','Download a track in Seele first.'],
+        de:['Offline auf dem iPhone speichern','Speichern…','Gespeichert','Übersprungen','Fehlgeschlagen','Offline-Bibliothek öffnen','Lade zuerst einen Titel in Seele herunter.']
+      })[locale] || ['Сохранить для офлайна на iPhone','Сохраняем…','Сохранено','Пропущено','Ошибки','Открыть офлайн-библиотеку','Сначала скачай трек в Seele.'];
       let busy = false;
       const render = () => {
         if (document.documentElement.dataset.view !== 'files') return;

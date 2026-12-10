@@ -71,8 +71,6 @@
   border-radius:999px;background:#503715;color:#ffe1a0;font-size:.75rem;font-weight:750;vertical-align:middle}
 .person-bio{margin:6px 0 0;color:var(--text);max-width:60ch}
 .person-time{display:block;margin-top:6px;color:var(--muted)}
-.person-followers{display:flex;align-items:baseline;gap:.45em;margin:8px 0 0;color:var(--muted)}
-.person-followers b{color:var(--text);font-variant-numeric:tabular-nums}
 .person-edit{margin-bottom:6px}
 .person-section{font-size:1.15rem;margin:26px 0 10px}
 .person-empty{color:var(--muted)}

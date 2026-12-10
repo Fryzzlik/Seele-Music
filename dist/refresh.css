@@ -71,6 +71,9 @@
 .field:focus{outline:none;border-color:rgba(var(--accent-rgb),.6);box-shadow:0 0 0 3px rgba(var(--accent-rgb),.14)}
 .chip.active,.preset.active{background:rgba(var(--accent-rgb),.2);border-color:rgba(var(--accent-rgb),.6);color:var(--bright)}
 
+/* YouTube panel */
+.youtube-inline{border-radius:20px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.08)}
+
 /* Dialogs & toasts */
 .dialog{background:linear-gradient(180deg,rgba(255,255,255,.05),transparent 40%),#141517;border-color:rgba(255,255,255,.1);border-radius:20px;box-shadow:0 30px 100px rgba(0,0,0,.7)}
 .toast{background:rgba(22,23,25,.92);backdrop-filter:blur(16px);border-color:rgba(var(--accent-rgb),.4);border-radius:14px;animation:toast-in .3s var(--ease-out)}
