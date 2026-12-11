@@ -300,7 +300,9 @@ ipcMain.handle('seele-discord-settings',(event,input)=>{
 function canUseNativePlayback(event) {
   return !!nativePlayback && !offline && fromPlayer(event);
 }
-ipcMain.handle('seele-prepare-audio', (event,track) => canUseNativePlayback(event)?nativePlayback.prepare(track):null);
+ipcMain.handle('seele-prepare-audio', (event,track,operation) =>
+  canUseNativePlayback(event)?nativePlayback.prepare(track,operation):null);
+ipcMain.on('seele-activate-audio', (event,track) => {if(canUseNativePlayback(event))nativePlayback.activate(track);});
 ipcMain.on('seele-warm-audio', (event,track) => {if(canUseNativePlayback(event))nativePlayback.warm(track);});
 
 // ---------- Запуск ----------

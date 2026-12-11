@@ -45,12 +45,22 @@ try {
     $classes = Join-Path $temp 'classes'
     $dex = Join-Path $temp 'dex'
     New-Item -ItemType Directory -Path $framework,$classes,$dex | Out-Null
-    Invoke-Tool $java @('-jar',$ApktoolJar,'d','-s','-p',$framework,'-o',$decoded,$BaseApk)
-    if (!(Test-Path -LiteralPath "$decoded/classes.dex") -or
+    Invoke-Tool $java @('-jar',$ApktoolJar,'d','-p',$framework,'-o',$decoded,$BaseApk)
+    $service = "$decoded/smali/fm/volna/player/PlaybackService.smali"
+    if (!(Test-Path -LiteralPath $service) -or
         !(Test-Path -LiteralPath "$decoded/assets/seele-engine/yt-dlp") -or
         !(Test-Path -LiteralPath "$decoded/assets/seele/pages/ru/index.html") -or
         !(Select-String -Quiet -SimpleMatch 'fm.volna.player.seele.updates' "$decoded/AndroidManifest.xml")) {
         throw 'Use the official Seele Android 4.7 APK as the base.'
+    }
+
+    # Keep Android's automatic volume ducking for short prompts. Full focus loss still pauses playback.
+    $source = [IO.File]::ReadAllText($service)
+    $focusSetting = [regex]'(?m)^    invoke-virtual \{v0, v1\}, Landroid/media/AudioFocusRequest\$Builder;->setWillPauseWhenDucked\(Z\)Landroid/media/AudioFocusRequest\$Builder;\r?$'
+    if ($focusSetting.Matches($source).Count -ne 1) { throw 'Unexpected audio focus implementation in base APK.' }
+    if ($source -notmatch '(?m)^    const/4 v1, 0x0\r?\n(?:\r?\n)*    invoke-virtual \{v0, v1\}, Landroid/media/AudioFocusRequest\$Builder;->setWillPauseWhenDucked') {
+        $source = $focusSetting.Replace($source, { param($match) "    const/4 v1, 0x0`n" + $match.Value })
+        [IO.File]::WriteAllText($service, $source)
     }
 
     $metadata = "$decoded/apktool.yml"
@@ -77,6 +87,13 @@ try {
     $bridge = Join-Path $temp 'bridge.jar'
     Invoke-Tool (Join-Path $JavaHome 'bin/jar.exe') @('cf',$bridge,'-C',$classes,'.')
     Invoke-Tool (Join-Path $BuildTools 'd8.bat') @('--release','--min-api','26','--lib',$AndroidJar,'--output',$dex,$bridge)
+    $legacyBridge = "$decoded/smali_classes2"
+    if (Test-Path -LiteralPath $legacyBridge) {
+        $resolvedBridge = (Resolve-Path -LiteralPath $legacyBridge).Path
+        $resolvedDecoded = (Resolve-Path -LiteralPath $decoded).Path
+        if ((Split-Path -Parent $resolvedBridge) -ne $resolvedDecoded) { throw 'Unexpected bridge location.' }
+        Move-Item -LiteralPath $resolvedBridge -Destination "$temp/original-bridge"
+    }
     Copy-Item -LiteralPath "$dex/classes.dex" -Destination "$decoded/classes2.dex" -Force
 
     $unsigned = Join-Path $temp 'unsigned.apk'

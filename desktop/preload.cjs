@@ -11,5 +11,9 @@ contextBridge.exposeInMainWorld('seeleDesktop', {
   screen: action => ipcRenderer.send('seele-screen', String(action)),
   info: () => ipcRenderer.invoke('seele-info'),
   prepareAudio: track => ipcRenderer.invoke('seele-prepare-audio',track),
+  prepareNextAudio: track => ipcRenderer.invoke('seele-prepare-audio',track,'next'),
+  refreshAudio: track => ipcRenderer.invoke('seele-prepare-audio',track,'refresh'),
+  fallbackAudio: track => ipcRenderer.invoke('seele-prepare-audio',track,'file'),
+  activateAudio: track => ipcRenderer.send('seele-activate-audio',track),
   warmAudio: track => ipcRenderer.send('seele-warm-audio',track)
 });

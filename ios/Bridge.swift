@@ -1,9 +1,12 @@
+import AVFoundation
 import SwiftUI
+import UIKit
 import WebKit
 
 @MainActor final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     let library: Library
     var showOffline: () -> Void
+    weak var webView: WKWebView?
     private struct Transfer {
         let url: URL
         let id: String
@@ -22,6 +25,26 @@ import WebKit
     init(library: Library, showOffline: @escaping () -> Void) {
         self.library = library
         self.showOffline = showOffline
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(audioRouteChanged(_:)),
+            name: AVAudioSession.routeChangeNotification, object: nil)
+    }
+
+    @objc private nonisolated func audioRouteChanged(_ notification: Notification) {
+        guard let reason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
+              let previous = notification.userInfo?[AVAudioSessionRouteChangePreviousRouteKey]
+                as? AVAudioSessionRouteDescription else { return }
+        let headphoneTypes: Set<AVAudioSession.Port> = [.headphones, .bluetoothA2DP, .bluetoothHFP, .bluetoothLE]
+        let currentOutputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        guard previous.outputs.contains(where: { old in
+            headphoneTypes.contains(old.portType) && !currentOutputs.contains(where: { $0.uid == old.uid })
+        }) else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if library.playing { library.pause() }
+            webView?.pauseAllMediaPlayback(completionHandler: nil)
+        }
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
@@ -88,6 +111,33 @@ import WebKit
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { cancel() }
 
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let origin = action.sourceFrame.securityOrigin
+        guard action.sourceFrame.isMainFrame, origin.protocol == "https",
+              origin.host == "seele-music.cc", origin.port == 0 || origin.port == 443,
+              let url = action.request.url,
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme == "https", parts.host == "seele-music.cc", parts.port == nil,
+              parts.path == "/login", parts.queryItems?.count == 1,
+              let pair = parts.queryItems?.first, pair.name == "app_pair",
+              let code = pair.value, code.utf8.count == 48,
+              code.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+            decisionHandler(.allow)
+            return
+        }
+        decisionHandler(.cancel)
+        UIApplication.shared.open(url)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                 withError error: any Error) {
+        let networkError = error as NSError
+        if networkError.domain == NSURLErrorDomain && networkError.code == NSURLErrorNotConnectedToInternet {
+            showOffline()
+        }
+    }
+
     private func cancel() {
         guard let current = transfer else { return }
         transfer = nil
@@ -132,9 +182,9 @@ import WebKit
       };
       const locale = document.documentElement.lang;
       const strings = ({
-        en:['Save offline on iPhone','Saving…','Saved','Skipped','Failed','Open offline library','Download a track in Seele first.'],
-        de:['Offline auf dem iPhone speichern','Speichern…','Gespeichert','Übersprungen','Fehlgeschlagen','Offline-Bibliothek öffnen','Lade zuerst einen Titel in Seele herunter.']
-      })[locale] || ['Сохранить для офлайна на iPhone','Сохраняем…','Сохранено','Пропущено','Ошибки','Открыть офлайн-библиотеку','Сначала скачай трек в Seele.'];
+        en:['Save offline','Saving…','Saved','Skipped','Failed','Open offline library','Download a track in Seele first.'],
+        de:['Offline speichern','Speichern…','Gespeichert','Übersprungen','Fehlgeschlagen','Offline-Bibliothek öffnen','Lade zuerst einen Titel in Seele herunter.']
+      })[locale] || ['Сохранить для офлайна','Сохраняем…','Сохранено','Пропущено','Ошибки','Открыть офлайн-библиотеку','Сначала скачай трек в Seele.'];
       let busy = false;
       const render = () => {
         if (document.documentElement.dataset.view !== 'files') return;

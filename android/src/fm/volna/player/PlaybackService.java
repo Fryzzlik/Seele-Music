@@ -141,7 +141,7 @@ public final class PlaybackService extends Service {
         createChannel();
         audioManager = getSystemService(AudioManager.class);
         focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attributes)
-                .setOnAudioFocusChangeListener(this::onFocusChange).setWillPauseWhenDucked(true).build();
+                .setOnAudioFocusChangeListener(this::onFocusChange).setWillPauseWhenDucked(false).build();
         session = new MediaSession(this, "Ongaku");
         session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
         session.setSessionActivity(openApp());

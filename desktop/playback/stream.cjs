@@ -16,6 +16,7 @@ const path = require('node:path');
 const { createHash, randomBytes } = require('node:crypto');
 const { net } = require('electron');
 const { trackUrl } = require('./track.cjs');
+const direct = require('./sources/youtube-direct.cjs');
 
 const BLOCK = 256 * 1024;            // YouTube block; SoundCloud uses one block per segment
 const CACHE_LIMIT = 1024 * 1024 * 1024;
@@ -25,7 +26,7 @@ const MIME = { webm: 'audio/webm', m4a: 'audio/mp4', mp4: 'audio/mp4', mp3: 'aud
 const err = (code, message) => Object.assign(new Error(message || code), { code });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) {
+function create({ extractor, dir, onComplete, onPrefix, route = 'stream', cacheLimit = CACHE_LIMIT }) {
   fs.mkdirSync(dir, { recursive: true });
   // A file counts as complete only once its .json metadata is written. Anything else is the leftover of
   // an interrupted download (useless without its block map) and goes.
@@ -45,10 +46,12 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
   const keyFor = (track) => createHash('sha256').update(String(track.id)).digest('hex').slice(0, 40);
   const metaPath = (key) => path.join(dir, `${key}.json`);
   const readMeta = (key) => { try { return JSON.parse(fs.readFileSync(metaPath(key), 'utf8')); } catch { return null; } };
+  const notify = (entry) => { for (const fn of entry.listeners) fn(); };
   function fail(entry, error) {
     entry.error = error;
     for (const list of entry.waiters.values()) for (const fn of list) fn(error);
     entry.waiters.clear();
+    notify(entry);
   }
 
   // ---------- resolution ----------
@@ -74,19 +77,13 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
   // Each job counts the callers that really need it; a warm-up nobody joined can be cancelled
   // (its yt-dlp process is killed) when the query changes or another track is clicked.
   const resolving = new Map();   // track id -> { promise, controller, needed }
-  function remember(track, info) {
-    resolved.delete(track.id);
-    if(resolved.size>=256)resolved.delete(resolved.keys().next().value);
-    resolved.set(track.id,{at:Date.now(),info});
-  }
   function resolveInfo(track, signal, fresh = false, format = null, { warmup = false } = {}) {
     const hit = resolved.get(track.id);
     if (!fresh && hit && usable(hit)) return Promise.resolve(hit.info);
     let job = !fresh && !format ? resolving.get(track.id) : null;
     if (!job) {
       const controller = new AbortController();
-      const activeSignal=fresh && signal?AbortSignal.any([signal,controller.signal]):controller.signal;
-      job = { controller, needed: 0, promise: runResolve(track, format, activeSignal) };
+      job = { controller, needed: 0, promise: runResolve(track, format, controller.signal) };
       if (!fresh && !format) {
         resolving.set(track.id, job);
         const mine = job;
@@ -106,13 +103,14 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
     // SoundCloud: straight from its public API (two small requests), yt-dlp only if that fails
     if (track.source === 'soundcloud' && !format) {
       try {
-        const info = await require('./soundcloud.cjs').streamInfo(track.url);
+        const info = await require('./sources/soundcloud-public.cjs').streamInfo(track.url);
         if (signal.aborted) throw err('cancelled');
-        remember(track,info);
+        resolved.set(track.id, { at: Date.now(), info });
         return info;
       } catch (e) {
         if (signal.aborted) throw err('cancelled');
-        if (e.code === 'preview' || e.code === 'restricted') throw e;
+        if (e.code === 'preview') throw err('preview', 'SoundCloud gives only a preview of this track');
+        if (e.code === 'restricted') throw e;
         console.warn(`soundcloud api for ${track.id}: ${e.code || ''} ${e.message}; using yt-dlp`);
       }
     }
@@ -124,12 +122,13 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
       size: Number(f.filesize || data.filesize) || 0, duration: Number(data.duration) || 0, format: data.format_id,
       // YouTube hands out the URL with a moment before which it answers 403; yt-dlp sleeps for it too.
       availableAt: Number(f.available_at || data.available_at) || 0,
+      json: data,
     };
     if (!info.url) throw err('unavailable', 'no audio url');
-    if (data.is_live || Number(data.age_limit)>=18 || data.has_drm || f.has_drm) throw err('unavailable','restricted stream');
+    if (data.is_live || Number(data.age_limit)>=18 || data.has_drm || f.has_drm) throw err('restricted', 'restricted stream');
     // yt-dlp happily serves SoundCloud's 30-second preview (format «…_preview»): that is not the song
-    if (/preview|snippet/i.test(String(data.format_id || '')) || isShortCut(info.duration, track.duration)) throw err('preview', 'only a preview');
-    remember(track,info);
+    if (track.source === 'soundcloud' && (/preview/i.test(String(data.format_id || '')) || isShortCut(info.duration, track.duration))) throw err('preview', 'only a preview');
+    resolved.set(track.id, { at: Date.now(), info });
     return info;
   }
 
@@ -168,8 +167,7 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
       const map = /#EXT-X-MAP:URI="([^"]+)"/.exec(text);
       const urls = [...(map ? [map[1]] : []), ...text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))]
         .map((u) => new URL(u, base).href);
-      if (!urls.length || urls.length > 2000 || !/^#EXT-X-ENDLIST\s*$/m.test(text) ||
-          /#EXT-X-(?:KEY|BYTERANGE|STREAM-INF):/.test(text)) throw err('unavailable', 'unsupported playlist');
+      if (!urls.length) throw err('unavailable', 'empty playlist');
       const sizes = new Array(urls.length);
       let next = 0;
       await Promise.all(Array.from({ length: Math.min(16, urls.length) }, async () => {
@@ -177,7 +175,7 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
           const i = next++;
           const res = await fetchOk(urls[i], { method: 'HEAD', headers: info.headers }, signal);
           sizes[i] = Number(res.headers.get('content-length'));
-          if (!Number.isSafeInteger(sizes[i]) || sizes[i]<=0) throw err('network', 'segment size unknown');
+          if (!sizes[i]) throw err('network', 'segment size unknown');
         }
       }));
       let start = 0;
@@ -187,10 +185,9 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
     if (!total) {
       const res = await fetchOk(info.url, { headers: { ...info.headers, Range: 'bytes=0-0' } }, signal);
       total = Number((res.headers.get('content-range') || '').split('/')[1]) || 0;
-      try { await res.body?.cancel(); } catch {}
+      try { await res.arrayBuffer(); } catch {}
       if (!total) throw err('network', 'stream size unknown');
     }
-    if (!Number.isSafeInteger(total) || total<=0 || total>128*1024*1024) throw err('unavailable','invalid audio file size');
     const blocks = [];
     for (let start = 0; start < total; start += BLOCK) blocks.push({ start, size: Math.min(BLOCK, total - start), url: info.url, from: start });
     return blocks;
@@ -215,6 +212,8 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
     entry.done = true;
     entry.file = final;
     trim();
+    notify(entry);
+    onComplete?.(entry.track, final);
   }
 
   // A recording much shorter than the song it stands for, ~30 s: a cut preview, not a short song.
@@ -230,8 +229,10 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
     }
     const entry = {
       key, track, controller: new AbortController(), ready: null, done: false, error: null,
+      listeners: new Set(),
       blocks: null, have: null, inflight: new Set(), waiters: new Map(), cursor: 0,
       total: 0, mime: 'audio/webm', ext: 'webm', codec: '', duration: track.duration || 0, fd: null, part: null, file: null,
+      prefixSignalled: false,
     };
     const meta = complete(key);
     if (meta) {
@@ -241,22 +242,37 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
       entry.ready = Promise.resolve(entry);
       return entry;
     }
+    entry.timing = { start: Date.now() };
     entry.ready = (async () => {
       const signal = entry.controller.signal;
-      let info = await resolveInfo(track, signal);
+      let info;
       let blocks;
-      await untilAvailable(info, signal);
-      try { blocks = await layout(info, signal); } catch (e) {
-        if (e.code !== 'expired') throw e;
-        info = await resolveInfo(track, signal, true);
+      // YouTube: the first 512 KiB straight from YouTube's player API (~0.1 s), the rest from yt-dlp's URL
+      // for the same format, which resolves meanwhile (see fastStart). Without it: yt-dlp only.
+      const fast = track.source === 'youtube' && !process.env.AKKU_NO_DIRECT ? await fastStart(entry, signal) : null;
+      if (fast) {
+        info = fast.info;
+        blocks = fast.blocks;
+      } else {
+        info = await resolveInfo(track, signal);
+        entry.timing.resolved = Date.now();
         await untilAvailable(info, signal);
-        blocks = await layout(info, signal);
+        entry.timing.available = Date.now();
+        try { blocks = await layout(info, signal); } catch (e) {
+          if (e.code !== 'expired') throw e;
+          info = await resolveInfo(track, signal, true);      // a stale URL: resolve once more
+          await untilAvailable(info, signal);
+          blocks = await layout(info, signal);
+        }
       }
+      entry.timing.laidOut = Date.now();
       entry.info = info;
       entry.blocks = blocks;
       entry.have = new Uint8Array(blocks.length);
       entry.total = blocks.at(-1).start + blocks.at(-1).size;
-      if (entry.total > 128 * 1024 * 1024) throw err('unavailable', 'audio file too large');
+      if (!Number.isSafeInteger(entry.total) || entry.total <= 0 || entry.total > 150 * 1024 * 1024) {
+        throw err('unavailable', 'audio size is unsupported');
+      }
       entry.ext = /m3u8/.test(info.protocol || '') ? (info.ext === 'mp3' ? 'mp3' : 'm4a') : info.ext || 'webm';
       entry.mime = MIME[entry.ext] || 'application/octet-stream';
       entry.codec = info.acodec || '';
@@ -266,14 +282,17 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
       try { fs.rmSync(metaPath(key), { force: true }); } catch {}
       entry.fd = fs.openSync(entry.part, 'w+');
       fs.ftruncateSync(entry.fd, entry.total);
-      for (let w = 0; w < (blocks[0].from === null ? 4 : 2); w++) worker(entry);
+      // INEY_FORCE_PIPE=1 (development) exercises the yt-dlp fallback without waiting for a refusal.
+      if (process.env.INEY_FORCE_PIPE && blocks[0].from !== null) pipe(entry);
+      else for (let w = 0; w < (blocks[0].from === null ? 4 : 2); w++) worker(entry);
       return entry;
     })();
     entry.ready.catch((e) => fail(entry, e));
     return entry;
   }
 
-  // Next block to fetch: from the cursor forward, then any gap left behind it.
+  // Next block to fetch: from the cursor forward, then any gap left behind it. A block whose URL is
+  // not known yet (past the fast-start prefix, before yt-dlp has answered) waits.
   function pick(entry) {
     const n = entry.blocks.length;
     for (let k = 0; k < n; k++) {
@@ -283,11 +302,60 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
     return -1;
   }
 
+  // ---------- fast start (YouTube) ----------
+  // Lays the file out from the direct answer at once; the prefix blocks point at the direct URL, the rest
+  // get yt-dlp's URL for the very same format (same itag, same size — checked) when it arrives.
+  async function fastStart(entry, signal) {
+    const track = entry.track;
+    let d;
+    try {
+      d = await Promise.race([direct.audioPrefix(track.sid, signal), sleep(2500).then(() => { throw new Error('slow'); })]);
+    } catch (e) {
+      if (signal.aborted) throw err('cancelled');
+      console.warn(`fast start for ${track.id}: ${e.message}; yt-dlp only`);
+      return null;
+    }
+    entry.timing.resolved = Date.now();
+    entry.timing.available = entry.timing.resolved;
+    entry.timing.fast = true;
+    const blocks = [];
+    for (let start = 0; start < d.size; start += BLOCK) {
+      const size = Math.min(BLOCK, d.size - start);
+      const inPrefix = start + size <= d.prefix;
+      blocks.push({ start, size, from: start, url: inPrefix ? d.url : null, headers: inPrefix ? d.headers : null, direct: inPrefix });
+    }
+    const info = { url: null, headers: {}, format: String(d.itag), ext: d.ext, acodec: d.acodec, size: d.size, duration: d.duration, protocol: 'https' };
+    entry.full = (async () => {
+      let full = await resolveInfo(track, signal);   // joins a warm-up of this track, if one runs
+      if (String(full.format) !== String(d.itag) || (full.size && full.size !== d.size)) full = await resolveInfo(track, signal, true, String(d.itag));
+      if (String(full.format) !== String(d.itag) || (full.size && full.size !== d.size)) {
+        throw err('network', 'format changed');
+      }
+      await untilAvailable(full, signal);
+      entry.info = full;
+      for (const b of entry.blocks) if (!b.url || b.failedDirect) { b.url = full.url; b.headers = null; }
+      entry.timing.full = Date.now();
+    })();
+    entry.full.catch(() => {});
+    return { info, blocks };
+  }
+
   async function worker(entry) {
     const signal = entry.controller.signal;
     let failures = 0;
-    while (!signal.aborted && !entry.done && !entry.error && !entry.pipe) {
+    while (!signal.aborted && !entry.done && !entry.pipe) {
       const i = pick(entry);
+      if (i < 0 && entry.full && entry.blocks.some((b) => !b.url)) {
+        // the rest of the file needs yt-dlp's URL: wait for it (a failure there: yt-dlp streams it)
+        try { await entry.full; } catch (e) {
+          if (signal.aborted) return;
+          console.warn(`stream ${entry.track.id}: full URL failed (${e.code || ''} ${e.message}), yt-dlp streams it`);
+          entry.full = null;
+          pipe(entry);
+          return;
+        }
+        continue;
+      }
       if (i < 0) {
         if (entry.have.every(Boolean) && !entry.done && entry.inflight.size === 0) {
           try { finish(entry); } catch (e) { fail(entry, e); }
@@ -305,14 +373,22 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
         if (entry.fd === null) return;
         fs.writeSync(entry.fd, buf, 0, buf.length, b.start);
         entry.have[i] = 1;
+        if (!entry.timing.firstBlock) entry.timing.firstBlock = Date.now();
         failures = 0;
         if (entry.cursor === i) entry.cursor = (i + 1) % entry.blocks.length;
         for (const fn of entry.waiters.get(i) || []) fn();
         entry.waiters.delete(i);
-
+        signalPrefix(entry);
+        notify(entry);
       } catch (e) {
         if (signal.aborted || entry.pipe) return;
         console.warn(`stream ${entry.track.id} block ${i}: ${e.code} ${e.message}`);
+        if (b.direct && !b.failedDirect) {
+          // the direct prefix was refused: this block waits for yt-dlp's URL like the rest
+          b.failedDirect = true;
+          if (entry.info.url) { b.url = entry.info.url; b.headers = null; } else b.url = null;
+          continue;
+        }
         if (e.code === 'expired' && b.from !== null) {
           // A first refusal is often a hiccup: one more try a moment later. After that, YouTube refuses
           // direct requests for this URL, and yt-dlp fetches the bytes itself, in order.
@@ -371,7 +447,8 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
             entry.waiters.delete(next);
             next++;
           }
-
+          signalPrefix(entry);
+          notify(entry);
         },
       });
       if (pos < entry.total) throw err('network', `stream ended at ${pos} of ${entry.total}`);
@@ -384,6 +461,16 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
   }
 
   // Loudness can be estimated as soon as the first ~minute is on disk.
+  function signalPrefix(entry) {
+    if (entry.prefixSignalled || !onPrefix) return;
+    let bytes = 0;
+    for (let i = 0; i < entry.blocks.length && entry.have[i]; i++) bytes = entry.blocks[i].start + entry.blocks[i].size;
+    if (bytes >= Math.min(entry.total, 1200 * 1024)) {
+      entry.prefixSignalled = true;
+      onPrefix(entry.track, entry.part, bytes === entry.total);
+    }
+  }
+
   function waitBlock(entry, i) {
     if (entry.have[i]) return Promise.resolve();
     if (entry.error) return Promise.reject(entry.error);
@@ -398,11 +485,6 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
 
   function drop(entry) {
     entry.controller.abort();
-    const pending=resolving.get(entry.track.id);
-    if(pending) {
-      resolving.delete(entry.track.id);
-      pending.controller.abort();
-    }
     fail(entry, err('cancelled'));
     if (!entry.done && entry.fd !== null) {
       try { fs.closeSync(entry.fd); } catch {}
@@ -440,13 +522,86 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
     if (!entry) { entry = makeEntry(track); entries.set(key, entry); }
     wanted.add(key);
     await entry.ready;
-    return `/${route}/${token}/${key}`;
+    return {
+      url: `/${route}/${token}/${key}`, mime: entry.mime, codec: entry.codec, duration: entry.duration,
+      cached: entry.done, file: entry.done ? entry.file : null,
+      // milliseconds: getting the stream (yt-dlp), the site's mandatory wait, laying out the file
+      timing: entry.timing && entry.timing.resolved ? {
+        resolve: entry.timing.resolved - entry.timing.start,
+        wait: entry.timing.available - entry.timing.resolved,
+        layout: (entry.timing.laidOut || entry.timing.available) - entry.timing.available,
+      } : null,
+    };
   }
 
   // The player tells which tracks it still needs; every other download stops.
   function keep(tracks) {
     wanted = new Set(tracks.filter(Boolean).map(keyFor));
     for (const entry of [...entries.values()]) if (!wanted.has(entry.key)) drop(entry);
+  }
+
+  function fileOf(track) {
+    const entry = entries.get(keyFor(track));
+    if (entry?.done) return entry.file;
+    const meta = complete(keyFor(track));
+    return meta ? path.join(dir, `${keyFor(track)}.${meta.ext}`) : null;
+  }
+
+  // The offline library uses its own instance, outside the player's cancellation and cache limit.
+  function cachedFile(track) {
+    const key = keyFor(track), meta = complete(key);
+    return meta ? { ...meta, file: path.join(dir, `${key}.${meta.ext}`) } : null;
+  }
+
+  function importFile(track, source) {
+    if (!MIME[source.ext] || !(source.size > 0) || fs.statSync(source.file).size !== source.size) throw err('missing');
+    if (track.source === 'soundcloud' && isShortCut(source.duration, track.duration)) throw err('preview');
+    const key = keyFor(track), file = path.join(dir, `${key}.${source.ext}`);
+    const temp = `${file}.part`;
+    try {
+      fs.copyFileSync(source.file, temp);
+      fs.renameSync(temp, file);
+      fs.writeFileSync(metaPath(key), JSON.stringify({ id: track.id, ext: source.ext, mime: MIME[source.ext], codec: source.codec, size: source.size, duration: source.duration }));
+    } finally { fs.rmSync(temp, { force: true }); }
+    return cachedFile(track);
+  }
+
+  async function download(track, { signal, onProgress } = {}) {
+    if (signal?.aborted) throw err('cancelled');
+    const pending = prepare(track, { background: true });
+    const entry = entries.get(keyFor(track));
+    const abort = () => drop(entry);
+    let update;
+    signal?.addEventListener('abort', abort, { once: true });
+    try {
+      await pending;
+      if (signal?.aborted) throw err('cancelled');
+      return await new Promise((resolve, reject) => {
+        update = () => {
+          if (entry.error) return reject(entry.error);
+          const downloaded = entry.done ? entry.total : entry.blocks.reduce((sum, b, i) => sum + (entry.have[i] ? b.size : 0), 0);
+          onProgress?.({ downloaded, total: entry.total });
+          if (entry.done) resolve(cachedFile(track));
+        };
+        entry.listeners.add(update);
+        update();
+      });
+    } catch (e) {
+      if (entry && !entry.done && entries.get(entry.key) === entry) drop(entry);
+      throw e;
+    } finally {
+      signal?.removeEventListener('abort', abort);
+      entry?.listeners.delete(update);
+    }
+  }
+
+  function remove(track) {
+    const key = keyFor(track), entry = entries.get(key);
+    if (entry) drop(entry);
+    const meta = readMeta(key);
+    if (meta && MIME[meta.ext]) fs.rmSync(path.join(dir, `${key}.${meta.ext}`), { force: true });
+    fs.rmSync(metaPath(key), { force: true });
+    wanted.delete(key);
   }
 
   function serve(req, res, pathname) {
@@ -468,6 +623,7 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
     }
     res.writeHead(partial ? 206 : 200, {
       'Content-Type': entry.mime, 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1,
+      'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'same-origin',
       ...(partial ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}),
     });
     if (entry.done) {
@@ -545,12 +701,15 @@ function create({ extractor, dir, route = 'stream', cacheLimit = CACHE_LIMIT }) 
     }
   }
 
+  // Which of these tracks are fully in the cache (they start instantly).
+  const cachedIds = (tracks) => (tracks || []).filter((t) => t && t.id && complete(keyFor(t))).map((t) => t.id);
+
   function stop() {
     keep([]);
-    for(const job of resolving.values())job.controller.abort();
+    for (const job of resolving.values()) job.controller.abort();
     resolving.clear();
   }
-  return { prepare, keep, serve, stop, warm, cancelWarm };
+  return { prepare, keep, serve, stop, fileOf, keyFor, warm, cachedIds, cancelWarm, cachedFile, importFile, download, remove };
 }
 
 module.exports = { create };
