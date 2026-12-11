@@ -6,6 +6,7 @@ const {createPlayback, scheme:audioScheme}=require('./playback/bridge.cjs');
 const {createDiscordPresence}=require('./discord-presence.cjs');
 const discordPresence=createDiscordPresence();
 const discordAppId='1578118832348991519';
+const windows=process.platform==='win32';
 protocol.registerSchemesAsPrivileged([{scheme:audioScheme,privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
 
 const site = 'https://seele-music.cc';
@@ -24,7 +25,7 @@ const types = {
 
 let win = null, tray = null, profile = null, quitting = false, offline = false, loadTimer = null;
 let navigation = 0;
-let settings = { dns: false, closeToTray: true, trayHintShown: false, account: '', language: 'ru' };
+let settings = { dns: false, closeToTray: windows, trayHintShown: false, account: '', language: 'ru' };
 let player = { title: '', artist: '', playing: false };
 let translations={};
 const translate=key=>translations[settings.language]?.[key]??key;
@@ -165,7 +166,7 @@ function createWindow(hidden) {
   win.webContents.on('render-process-gone', () => showScreen('offline', { reason: 'crash' }));
   win.webContents.on('will-attach-webview', event => event.preventDefault());
   win.on('close', event => {
-    if (quitting || !settings.closeToTray) return;
+    if (quitting || !settings.closeToTray || !tray) return;
     event.preventDefault();
     win.hide();
     if (!settings.trayHintShown && Notification.isSupported()) {
@@ -191,7 +192,7 @@ function command(name) { win?.webContents.send('seele-command', name); }
 // ---------- Трей ----------
 function refreshTray() {
   if (!tray) return;
-  const startup = app.getLoginItemSettings().openAtLogin;
+  const startup = windows && app.getLoginItemSettings().openAtLogin;
   tray.setToolTip(player.title ? (player.playing ? '▶ ' : '⏸ ') + player.title + (player.artist ? ' — ' + player.artist : '') : 'Seele');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: player.title ? player.title.slice(0, 48) : 'Seele', enabled: false },
@@ -201,15 +202,15 @@ function refreshTray() {
     { label: translate('Предыдущий трек'), click: () => command('previous') },
     { type: 'separator' },
     { label: translate('Открыть Seele'), click: showWindow },
-    { label: translate('Запускать вместе с Windows'), type: 'checkbox', checked: startup,
-      click: item => { app.setLoginItemSettings({ openAtLogin: item.checked, args: ['--hidden'] }); refreshTray(); } },
+    ...(windows?[{ label: translate('Запускать вместе с Windows'), type: 'checkbox', checked: startup,
+      click: item => { app.setLoginItemSettings({ openAtLogin: item.checked, args: ['--hidden'] }); refreshTray(); } }]:[]),
     { label: translate('Закрывать в трей'), type: 'checkbox', checked: settings.closeToTray,
       click: item => { settings.closeToTray = item.checked; saveSettings(); } },
     { label: translate('DNS для России (Comss.one)'), type: 'checkbox', checked: settings.dns,
       click: item => { settings.dns = item.checked; saveSettings(); applyDns(); openSite(); } },
-    updateReady
+    ...(windows?[updateReady
       ? { label: translate('Установить обновление и перезапустить'), click: () => updater.quitAndInstall(false, true) }
-      : { label: translate('Проверить обновления'), click: () => checkUpdates(true) },
+      : { label: translate('Проверить обновления'), click: () => checkUpdates(true) }]:[]),
     { type: 'separator' },
     { label: translate('Выход'), click: () => { quitting = true; app.quit(); } }
   ]));
@@ -226,7 +227,7 @@ function notifyUpdate(body, title = 'Seele') {
   return notice;
 }
 function checkUpdates(manual = false) {
-  if (!app.isPackaged || updateReady) return;
+  if (!windows || !app.isPackaged || updateReady) return;
   try {
     if (!updater) {
       updater = require('electron-updater').autoUpdater;
@@ -310,7 +311,7 @@ ipcMain.on('seele-warm-audio', (event,track) => {if(canUseNativePlayback(event))
 if (!app.isPackaged && process.env.SEELE_USER_DATA) app.setPath('userData', process.env.SEELE_USER_DATA);
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.setAppUserModelId('cc.seele.music');
+  if(windows)app.setAppUserModelId('cc.seele.music');
   app.on('second-instance', showWindow);
   app.on('before-quit', () => { quitting = true; discordPresence.close(); nativePlayback?.dispose(); nativePlayback=null; });
   app.whenReady().then(async () => {
@@ -328,12 +329,16 @@ else {
       const origin = details.requestingUrl || contents?.getURL() || '';
       callback(['mediaKeySystem', 'notifications'].includes(permission) && origin.startsWith(site + '/'));
     });
-    tray = new Tray(nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 }));
-    tray.on('click', showWindow);
-    refreshTray();
+    try {
+      tray = new Tray(nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 }));
+      tray.on('click', showWindow);
+      refreshTray();
+    } catch (error) {
+      console.warn('Seele tray unavailable:',error.message);
+    }
     createWindow(process.argv.includes('--hidden'));
     checkUpdates();
     setInterval(() => checkUpdates(), 6 * 3600 * 1000);
   }).catch(error => { console.error(error); app.exit(1); });
-  app.on('window-all-closed', () => { if (quitting) app.quit(); });
+  app.on('window-all-closed', () => { if (quitting || !windows) app.quit(); });
 }

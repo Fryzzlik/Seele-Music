@@ -4,7 +4,14 @@ const path = require('node:path');
 const fs = require('node:fs');
 function create(bin) {
   const children = new Set();
-  const available = () => ['yt-dlp.exe', 'ffmpeg.exe', 'node.exe'].every(n => fs.existsSync(path.join(bin, n)));
+  const windows=process.platform==='win32';
+  const extractor=path.join(bin,windows?'yt-dlp.exe':'yt-dlp');
+  const ffmpeg=windows?path.join(bin,'ffmpeg.exe'):'/usr/bin/ffmpeg';
+  const runtime=windows?path.join(bin,'node.exe'):process.execPath;
+  const tools=['--js-runtimes',`node:${runtime}`,'--ffmpeg-location',windows?bin:ffmpeg];
+  const options={windowsHide:true,stdio:['ignore','pipe','pipe']};
+  if(!windows && process.versions.electron)options.env={...process.env,ELECTRON_RUN_AS_NODE:'1'};
+  const available=()=>[extractor,ffmpeg,runtime].every(file=>fs.existsSync(file));
   function kill(child) {
     if (process.platform === 'win32' && child.pid) {
       const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
@@ -14,11 +21,11 @@ function create(bin) {
   function run(args, { signal, timeout = 90000, json = true } = {}) {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) return reject(Object.assign(new Error('Cancelled'), { code: 'cancelled' }));
-      const child = spawn(path.join(bin, 'yt-dlp.exe'), [
+      const child = spawn(extractor, [
         '--ignore-config', '--no-cache-dir', '--no-colors', '--no-progress',
-        '--js-runtimes', `node:${path.join(bin, 'node.exe')}`, '--ffmpeg-location', bin,
+        ...tools,
         '--socket-timeout', '20', '--retries', '1', '--extractor-retries', '1', ...args,
-      ], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      ], options);
       children.add(child);
       let stdout = '', stderr = '', reason = null;
       const stop = code => { reason = code; kill(child); };
@@ -43,10 +50,10 @@ function create(bin) {
   function stream(args, { signal, onData, timeout = 600000 } = {}) {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) return reject(Object.assign(new Error('Cancelled'), { code: 'cancelled' }));
-      const child = spawn(path.join(bin, 'yt-dlp.exe'), [
+      const child = spawn(extractor, [
         '--ignore-config', '--no-cache-dir', '--no-colors', '--no-progress', '--quiet', '--no-warnings',
-        '--js-runtimes', `node:${path.join(bin, 'node.exe')}`, '--ffmpeg-location', bin, ...args,
-      ], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+        ...tools, ...args,
+      ], options);
       children.add(child);
       let stderr = '', reason = null;
       const stop = code => { reason = code; kill(child); };

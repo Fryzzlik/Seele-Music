@@ -1,0 +1,63 @@
+name: Build Seele Linux packages
+on:
+  workflow_dispatch:
+  push:
+    branches: [build/linux-5.2.6]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libarchive-tools xvfb ffmpeg
+          npm ci
+          npm ci --prefix desktop
+      - name: Prepare Linux playback tools
+        run: |
+          mkdir -p desktop/playback-bin
+          curl --fail --location --retry 3 https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_linux --output desktop/playback-bin/yt-dlp
+          echo 'babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046  desktop/playback-bin/yt-dlp' | sha256sum --check
+          chmod +x desktop/playback-bin/yt-dlp
+          curl --fail --location --retry 3 https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.12.06/LICENSE --output desktop/playback-bin/yt-dlp-LICENSE.txt
+      - name: Build Debian, Ubuntu and Arch packages
+        run: npm run build:linux --prefix desktop
+      - name: Inspect packages and smoke-test Electron
+        run: |
+          set -euo pipefail
+          deb=$(find desktop/release -maxdepth 1 -name '*.deb' -print -quit)
+          arch=$(find desktop/release -maxdepth 1 \( -name '*.pacman' -o -name '*.pkg.tar.*' \) -print -quit)
+          test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+          bsdtar -xOf "$arch" .PKGINFO | tee /tmp/seele-arch-pkginfo
+          grep -q '^arch = x86_64$' /tmp/seele-arch-pkginfo
+          desktop/release/linux-unpacked/resources/playback-bin/yt-dlp --version
+          ELECTRON_RUN_AS_NODE=1 desktop/release/linux-unpacked/seele --version
+          status=0
+          timeout 12s xvfb-run -a desktop/release/linux-unpacked/seele --user-data-dir="$RUNNER_TEMP/seele-profile" || status=$?
+          test "$status" = 124
+          mkdir -p "$RUNNER_TEMP/seele-release"
+          cp "$deb" "$RUNNER_TEMP/seele-release/Seele-Linux-amd64.deb"
+          compression=$(file -b "$arch")
+          case "$compression" in
+            *Zstandard*) extension=zst ;;
+            *XZ*) extension=xz ;;
+            *gzip*) extension=gz ;;
+            *) echo "Unsupported Arch package compression: $compression"; exit 1 ;;
+          esac
+          cp "$arch" "$RUNNER_TEMP/seele-release/Seele-Linux-x86_64.pkg.tar.$extension"
+          cd "$RUNNER_TEMP/seele-release"
+          sha256sum Seele-Linux-* > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Seele-Linux-x86_64
+          path: ${{ runner.temp }}/seele-release/
+          if-no-files-found: error
