@@ -2,6 +2,7 @@
   "name": "seele-desktop",
   "version": "5.2.6",
   "description": "Seele — музыкальный плеер",
+  "homepage": "https://seele-music.cc",
   "author": "Seele",
   "private": true,
   "main": "main.cjs",

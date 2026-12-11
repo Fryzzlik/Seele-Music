@@ -41,8 +41,9 @@ jobs:
           grep -q '^arch = x86_64$' /tmp/seele-arch-pkginfo
           desktop/release/linux-unpacked/resources/playback-bin/yt-dlp --version
           ELECTRON_RUN_AS_NODE=1 desktop/release/linux-unpacked/seele --version
+          sudo apt-get install -y "$(realpath "$deb")"
           status=0
-          timeout 12s xvfb-run -a desktop/release/linux-unpacked/seele --user-data-dir="$RUNNER_TEMP/seele-profile" || status=$?
+          timeout 12s xvfb-run -a seele --no-sandbox --user-data-dir="$RUNNER_TEMP/seele-profile" || status=$?
           test "$status" = 124
           mkdir -p "$RUNNER_TEMP/seele-release"
           cp "$deb" "$RUNNER_TEMP/seele-release/Seele-Linux-amd64.deb"
