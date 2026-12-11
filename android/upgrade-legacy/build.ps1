@@ -9,7 +9,8 @@ param(
     [ValidateRange(35,2100000000)][int]$VersionCode = 35,
     [string]$KeyStore,
     [string]$KeyAlias,
-    [string]$WebRoot
+    [string]$WebRoot,
+    [string]$CoreSmaliRoot
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,6 +34,7 @@ if ($KeyStore) {
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 if (!$WebRoot) { $WebRoot = $repo }
 $WebRoot = (Resolve-Path -LiteralPath $WebRoot).Path
+if ($CoreSmaliRoot) { $CoreSmaliRoot = (Resolve-Path -LiteralPath $CoreSmaliRoot).Path }
 $tempRoot = (Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path.TrimEnd('\','/')
 $temp = Join-Path $tempRoot ('seele-android-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
@@ -61,6 +63,11 @@ try {
     if ($source -notmatch '(?m)^    const/4 v1, 0x0\r?\n(?:\r?\n)*    invoke-virtual \{v0, v1\}, Landroid/media/AudioFocusRequest\$Builder;->setWillPauseWhenDucked') {
         $source = $focusSetting.Replace($source, { param($match) "    const/4 v1, 0x0`n" + $match.Value })
         [IO.File]::WriteAllText($service, $source)
+    }
+    if ($CoreSmaliRoot) {
+        $files = @(Get-ChildItem -LiteralPath $CoreSmaliRoot -File -Filter '*.smali')
+        if (!$files.Count) { throw 'The core override directory contains no Smali files.' }
+        $files | Copy-Item -Destination (Split-Path -Parent $service) -Force
     }
 
     $metadata = "$decoded/apktool.yml"

@@ -1,6 +1,6 @@
 # Seele Music
 
-Исходники музыкального плеера Seele, сборки для Android и Windows и материалы проекта.
+Веб-плеер v224 и приложения Seele для Android 4.14, Windows 5.2.5 и iOS/iPadOS 1.4.
 
 [Скачать установщики Windows и Android](https://github.com/Fryzzlik/Seele-Music/releases/latest)
 
@@ -11,7 +11,7 @@
 - `drizzle/` — миграции базы D1.
 - `translations.psv` — переводы `русский|english|deutsch`.
 - `android/` — исходники Android-приложения.
-- [`android/upgrade-legacy/`](android/upgrade-legacy/) — исходники обновляемой части Android 4.7 и сборка на базе опубликованного APK.
+- [`android/upgrade-legacy/`](android/upgrade-legacy/) — исходники веб-моста, офлайн-режима и загрузчика Android 4.14. См. инструкцию сборки для правок основного DEX.
 - `desktop/` — приложение Windows и автообновление из GitHub Releases.
 - `ios/` — исходники экспериментального iOS-плеера с офлайн-библиотекой.
 - `tests/` — тесты (`node tests/<имя>.mjs`).

@@ -9,7 +9,7 @@ import {searchTypes,groupedTracks,recentQuery} from './phone.js?v=9';
 import {blankCatalog,entityLabels,combineSearch,searchCatalog,searchCatalogGroup,searchPlan,searchQuery} from './catalog-search.js?v=19';
 import {platforms, normalize, trackKey, sameTrack, trackQuery, rank, bestMatch, urlValue, readLink, json, supportedTrack, providerSearch,
   youtubeSearch, directAudio, soundCloudStream, metadata, collectionDetails, alternateAudioTrack, creditedSoundtrack, sameRecording} from './music-214.js';
-import {createAudio} from './audio-222.js';
+import {createAudio} from './audio-224.js';
 import {communityAudioUrl,communityRequest,isCommunityCover,prepareCommunityCover,uploadCommunityTrack} from './community.js?v=2';
 import {createAndroidAudio} from './android-audio.js?v=4';
 import {watchWinterTheme,winterPreference,setWinterPreference} from './winter.js?v=2';
@@ -1413,7 +1413,7 @@ function syncAndroidControls(track,state) {
   const buffering=state.buffering || (!state.mode && playback.loading);
   const key=state.android
     ? JSON.stringify(['native',track.id,liked,wave])
-    : JSON.stringify([track.id,state.mode,state.isPlaying,buffering,Math.floor(position/1000),duration,liked,wave]);
+    : JSON.stringify([track.id,state.mode,state.isPlaying,buffering,Math.floor(position/5000),state.generation,duration,liked,wave]);
   if(androidMirrorKey===key)return;
   const sent=state.android
     ? androidAudio.send('liked',{id:track.id,value:liked,wave})
@@ -4431,7 +4431,7 @@ document.addEventListener('click',async event => {
     case 'eq-preset':data.bands=presets[value].slice();data.eqEnabled=true;save(data);soundUI();audio.settings(data);break;
     case 'mix-toggle':
       if(!listener.authorized() && !await verifyPlaybackAccess())break;
-      audio.unlock();data.mixer[value].on=!data.mixer[value].on;save(data);soundUI();audio.settings(data);break;
+      data.mixer[value].on=!data.mixer[value].on;save(data);soundUI();audio.settings(data);audio.unlock();break;
     case 'theme':
       if (themes[value] && !themes[value].free && !premiumActive) {premiumOnly('Этот акцент');break;}
       if (Object.hasOwn(themes,value)) {data.style.accent='';data.theme=value;updateDesign(control);}

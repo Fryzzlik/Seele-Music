@@ -106,6 +106,24 @@ assert.equal(completed,1);
 player.reset();
 assert.equal(commands.at(-1).type,'release');
 
+let graphAttempts=0;
+window.SeeleNative={};
+window.AudioContext=class {
+  constructor(){graphAttempts++;throw new Error('No audio device in this test');}
+};
+const standby=new BrowserAudio();
+const webViewPlayer=createAudio({audio:new BrowserAudio(),standby,frame:{replaceChildren(){}}},{update(){}});
+webViewPlayer.settings({volume:80,crossfade:0});
+webViewPlayer.unlock();
+webViewPlayer.prepareMedia(source);
+assert.equal(graphAttempts,0);
+assert.equal(standby.src,source);
+webViewPlayer.settings({volume:80,crossfade:4,mixer:{rain:{on:true}}});
+webViewPlayer.unlock();
+webViewPlayer.prepareMedia(source);
+assert.equal(graphAttempts,1);
+assert.equal(standby.src,source);
+
 globalThis.window=new EventTarget();
 document.documentElement={lang:'en'};
 const messages=[], snapshots=[], controls=[];

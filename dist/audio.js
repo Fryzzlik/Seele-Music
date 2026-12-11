@@ -66,6 +66,9 @@ export function createAudio(elements, callbacks) {
   const setVolume=value=>{audio.volume=value;};
   const preferNative=/iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+  const installedAndroid=()=>!!(window.SeeleNative || android?.supportsControls?.());
+  const usesMediaEffects=()=>Boolean(fx.gain || fx.rotate || fx.echo || fx.bands.some(Boolean));
+  const usesAmbience=()=>Object.values(config?.mixer||{}).some(mix=>mix.on);
   if(preferNative)standby=null;
   // local — свои файлы с устройства («Мои файлы»), играют из blob: без интернета.
   const nativeModes=new Set(['direct','sc-direct','local']);
@@ -77,6 +80,7 @@ export function createAudio(elements, callbacks) {
 
   function connectMedia(element) {
     if(!context || sources.has(element) || preferNative)return;
+    if(installedAndroid() && (!usesMediaEffects() || androidId))return;
     context.createMediaElementSource(element).connect(filters[0]);
     sources.add(element);
   }
@@ -106,6 +110,7 @@ export function createAudio(elements, callbacks) {
     if(navigator.audioSession && navigator.audioSession.type!=='playback') {
       try {navigator.audioSession.type='playback';} catch {}
     }
+    if(installedAndroid() && !context && !usesAmbience() && (androidId || !usesMediaEffects()))return;
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     if (!AudioContext) return;
     if (!context) {
@@ -184,6 +189,10 @@ export function createAudio(elements, callbacks) {
     for(const element of [audio,standby])applyRate(element);
     driver?.rate?.(fx.speed);
     if(androidId)android.send('effects',fx);
+    if(installedAndroid() && nativeMode() && usesMediaEffects()) {
+      if(!context)unlock();
+      connectMedia(audio);
+    }
     if(!fxNodes)return;
     const now=context.currentTime;
     fxNodes.eq.forEach((node,i)=>node.gain.setTargetAtTime(fx.bands[i]||0,now,.04));
@@ -490,6 +499,7 @@ export function createAudio(elements, callbacks) {
     clearStaged();
     // On iOS keep the same authorized element active until its source changes.
     reset(true,false,preferNative && nativeMode());
+    if(installedAndroid() && usesMediaEffects())unlock();
     const epoch = state.epoch;
     const candidates=urls.slice(0,3);
     const deadline=performance.now()+(startLimit??(urls[0]?.hls?8500:Math.max(4800,candidates.length*2400)));
