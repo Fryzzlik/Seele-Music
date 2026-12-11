@@ -1,20 +1,20 @@
 import {urlValue} from './music.js?v=13';
 import {FX_FREQUENCIES} from './effects.js?v=3';
 
-function requestScript(url, readyName, readyValue) {
-  if (window[readyName]) return Promise.resolve(window[readyName]);
+function requestScript(url, readyName, readyValue, page=window) {
+  if (page[readyName]) return Promise.resolve(page[readyName]);
   return new Promise((resolve,reject) => {
     const name = readyValue;
     const timeout = setTimeout(() => reject(new Error('Player API timeout')), 10500);
-    if (name) window[name] = value => { clearTimeout(timeout); resolve(value || window[readyName]); };
-    const tag = document.createElement('script');
+    if (name) page[name] = value => { clearTimeout(timeout); resolve(value || page[readyName]); };
+    const tag = page.document.createElement('script');
     tag.src = url;
     tag.async = true;
     tag.onerror = () => {clearTimeout(timeout);reject(new Error('Player API unavailable'));};
     tag.onload = () => {
-      if (!name && window[readyName]) { clearTimeout(timeout);resolve(window[readyName]); }
+      if (!name && page[readyName]) { clearTimeout(timeout);resolve(page[readyName]); }
     };
-    document.head.append(tag);
+    page.document.head.append(tag);
   });
 }
 const sdk = {};
@@ -27,7 +27,7 @@ function getSDK(kind) {
   return sdk[kind];
 }
 function warmProvider(kind) {
-  if(['soundcloud','spotify','youtube'].includes(kind))getSDK(kind).catch(()=>{});
+  if(['soundcloud','spotify'].includes(kind))getSDK(kind).catch(()=>{});
 }
 const frequencies = [60,250,1000,4000,12000];
 const mediaUrl = source => typeof source==='string' ? source : source?.url;
@@ -50,19 +50,20 @@ function loadHls() {
 }
 
 export function createAudio(elements, callbacks) {
-  const {frame,youtube,android} = elements;
+  const {frame,android,browserVideo} = elements;
   let androidId='', androidTerminal=false, androidStart, androidNext='', androidPrevious='';
   let syncAndroid=true;
   let audio=elements.audio, standby=elements.standby, staged;
   const sources=new WeakSet();
   const mediaInputs=new WeakMap();
   const state = {mode:'',android:false,isPlaying:false,buffering:false,providerBuffering:false,buffered:0,time:0,total:0,volume:.72,epoch:0,generation:0,blocked:false};
-  let context, analyser, filters = [], noise = {}, driver = null, retryTimer, youtubeTimer, stallTimer, recovery;
+  let context, analyser, filters = [], noise = {}, driver = null, retryTimer, stallTimer, recovery;
   let providerStallTimer, providerRetried=false;
   let fxNodes=null, fx={speed:1,bands:[0,0,0,0,0,0],gain:0,rotate:0,echo:0};
   let config, holding=false, began=false, finished=false, wantsPlay=false, pendingSeek=null;
+  let alternateStreams=[];
   let fade=null, fadeAttempt=null, fadeStarting=null;
-  const setVolume=value=>state.mode==='youtube'?driver?.volume?.(value):(audio.volume=value);
+  const setVolume=value=>{audio.volume=value;};
   const preferNative=/iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
   if(preferNative)standby=null;
@@ -88,14 +89,17 @@ export function createAudio(elements, callbacks) {
     else setVolume(state.volume);
     if(!next.crossfade)cancelFadeStart();
     if(androidId)android.send('volume',{value:state.volume});
-    if(state.mode!=='youtube')driver?.volume?.(state.volume);
+    driver?.volume?.(state.volume);
     connectMedia(audio);
     filters.forEach((filter, i) => {
       filter.gain.setTargetAtTime(0, context.currentTime, .035);
     });
-    for (const [key, gain] of Object.entries(noise)) {
-      const mix = next.mixer[key];
-      gain.gain.setTargetAtTime(mix.on ? mix.level / 100 * state.volume * .32 : 0,context.currentTime,.07);
+    updateNoise();
+  }
+  function updateNoise() {
+    for (const [key,gain] of Object.entries(noise)) {
+      const mix=config?.mixer?.[key];
+      gain.gain.setTargetAtTime(state.isPlaying && mix?.on ? mix.level / 100 * state.volume * .32 : 0,context.currentTime,.07);
     }
   }
   function unlock() {
@@ -191,7 +195,9 @@ export function createAudio(elements, callbacks) {
     fxNodes.wet.gain.setTargetAtTime(fx.echo===2?.42:fx.echo?.26:0,now,.05);
   }
   function update(data) {
+    const wasPlaying=state.isPlaying;
     Object.assign(state,data);
+    if(wasPlaying!==state.isPlaying)updateNoise();
     callbacks.update(state);
   }
   function begin(kind,total=0) {
@@ -318,6 +324,7 @@ export function createAudio(elements, callbacks) {
   }
   function reset(keepNative=false,keepAndroid=false,keepRunning=false) {
     pendingSeek=null;
+    alternateStreams=[];
     cancelFadeStart();
     finishFade();
     settleAndroidStart(false);
@@ -326,7 +333,6 @@ export function createAudio(elements, callbacks) {
     clearTimeout(retryTimer);
     clearRecovery();
     clearProviderStall();
-    clearInterval(youtubeTimer);
     state.mode = '';
     holding=false;
     wantsPlay=false;
@@ -345,10 +351,6 @@ export function createAudio(elements, callbacks) {
     driver?.destroy?.();
     driver = null;
     frame.replaceChildren();
-    if(youtube) {
-      youtube.panel.hidden=true;
-      youtube.frame.replaceChildren();
-    }
     update({android:false,isPlaying:false,buffering:false,providerBuffering:false,buffered:0,time:0,total:0,blocked:false});
   }
   async function switchToPrepared(source,kind,signal) {
@@ -359,7 +361,7 @@ export function createAudio(elements, callbacks) {
     const next=staged;
     if(!next || next.url!==url || signal?.aborted)return false;
     const epoch=state.epoch;
-    next.element.volume=state.volume;
+    next.element.volume=0;
     let timer,abort;
     try {
       const cancelled=new Promise((_,reject)=>{
@@ -426,7 +428,7 @@ export function createAudio(elements, callbacks) {
     const seconds=config?.crossfade||0;
     const next=staged;
     if(!seconds || !next || !nativeModes.has(kind) || fade || fadeStarting ||
-      !(nativeMode() && !audio.paused || state.mode==='youtube' && driver?.ready) ||
+      !nativeMode() || audio.paused ||
       next.url!==mediaUrl(source) || next.element.readyState<3 || !withinFade(seconds))return;
     const generation=state.generation;
     if(fadeAttempt?.generation===generation && fadeAttempt.url===next.url)return;
@@ -438,13 +440,7 @@ export function createAudio(elements, callbacks) {
       if(staged!==next || state.generation!==generation || !wantsPlay || !config?.crossfade || !withinFade(seconds) || !claim())return;
       const duration=Math.min(seconds,remainingTime())*1000;
       const previous=audio;
-      let tail=mediaTail(previous);
-      if(state.mode==='youtube') {
-        const retiring=driver;
-        clearInterval(youtubeTimer);
-        driver=null;
-        tail={ended:()=>retiring.ended,volume:retiring.volume,release:()=>retiring.destroy()};
-      }
+      const tail=mediaTail(previous);
       next.cleanup();
       staged=null;
       audio=next.element;
@@ -486,14 +482,18 @@ export function createAudio(elements, callbacks) {
     const progressive=urls.filter(source=>!source?.hls && !communityMedia(source)).map(mediaUrl);
     if(kind!=='local' && progressive.length && track?.id && android?.available() && await playOnAndroid(progressive,kind,track,signal))return !signal?.aborted;
     if(signal?.aborted)return false;
-    const deadline=performance.now()+(startLimit??(urls[0]?.hls?7000:4800));
-    if(standby && await switchToPrepared(urls[0],kind,signal))return true;
+    if(standby && await switchToPrepared(urls[0],kind,signal)) {
+      alternateStreams=urls.slice(1);
+      return true;
+    }
     if(signal?.aborted)return false;
     clearStaged();
     // On iOS keep the same authorized element active until its source changes.
     reset(true,false,preferNative && nativeMode());
     const epoch = state.epoch;
-    for (const source of urls.slice(0,2)) {
+    const candidates=urls.slice(0,3);
+    const deadline=performance.now()+(startLimit??(urls[0]?.hls?8500:Math.max(4800,candidates.length*2400)));
+    for (const [index,source] of candidates.entries()) {
       if (!(remoteMedia(source) || (kind==='local' && /^blob:/.test(mediaUrl(source)||''))) || epoch !== state.epoch || signal?.aborted) continue;
       const remaining=deadline-performance.now();
       if(remaining<=0)break;
@@ -501,14 +501,24 @@ export function createAudio(elements, callbacks) {
       begin(kind);
       try {
         const input=setMediaInput(audio,source);
-        const limit=source?.hls?4200:urls.length>1?2400:4000;
-        await Promise.race([startMedia(audio,input),new Promise((_,reject)=>{
+        const limit=source?.hls?4200:candidates.length>1?2400:4000;
+        const element=audio;
+        let abort;
+        const stop=new Promise((_,reject)=>{
+          abort=()=>reject(new DOMException('Playback cancelled','AbortError'));
+          signal?.addEventListener('abort',abort,{once:true});
           timeout=setTimeout(()=>reject(new Error('Audio unavailable')),Math.min(remaining,limit));
-        })]);
-        if(epoch===state.epoch && !signal?.aborted && !began && !audio.paused)playing();
-        return state.epoch === epoch && !signal?.aborted;
+        });
+        try {await Promise.race([startMedia(element,input),stop]);}
+        finally {signal?.removeEventListener('abort',abort);}
+        if(epoch!==state.epoch)return false;
+        if(signal?.aborted){reset();return false;}
+        alternateStreams=candidates.slice(index+1);
+        if(!began && !element.paused)playing();
+        return true;
       } catch(error) {
         if(epoch!==state.epoch)return false;
+        if(signal?.aborted){reset();return false;}
         if(error.name==='NotAllowedError') {
           if(backupOnBlock)break;
           block('Нажми ▶, чтобы продолжить воспроизведение.');
@@ -527,6 +537,7 @@ export function createAudio(elements, callbacks) {
   function recoverNative(at) {
     const source=mediaInputs.get(audio)?.source || audio.currentSrc || audio.src;
     if(holding || !wantsPlay || !began || !(at>2) || resumeTries>=2 || !remoteMedia(source))return false;
+    if(nativeDesktopUrl(source) && window.seeleDesktop?.refreshAudio)return false;
     clearRecovery();
     resumeTries++;
     const element=audio,epoch=state.epoch,attemptNumber=resumeTries;
@@ -541,7 +552,7 @@ export function createAudio(elements, callbacks) {
     const attempt={element,restore};
     recovery=attempt;
     element.addEventListener('loadedmetadata',restore,{once:true});
-    const input=setMediaInput(element,source);
+    const input=setMediaInput(element,alternateStreams.shift() || source);
     update({time:at,isPlaying:false,buffering:true});
     const failed=error=>{
       if(element!==audio || state.epoch!==epoch || attemptNumber!==resumeTries || holding || !wantsPlay)return;
@@ -640,16 +651,12 @@ export function createAudio(elements, callbacks) {
       if(!recoverNative(at))callbacks.error(state.mode,at);
     }));
   }
-  function youtubeVisible(iframe) {
-    if(document.hidden)return false;
-    const rect=iframe.getBoundingClientRect?.();
-    if(!rect)return true;
-    const width=Math.min(rect.right,innerWidth)-Math.max(rect.left,0);
-    const height=Math.min(rect.bottom,innerHeight)-Math.max(rect.top,0);
-    return rect.width>=200 && rect.height>=200 && width>0 && height>0 && width*height>rect.width*rect.height/2;
-  }
-  function openYoutube(track,startAt) {
-    const iframe=document.createElement('iframe');
+  function openBrowserVideo(track,startAt,{pip=null,surface=window,autoplay=true}={}) {
+    const {panel,frame:slot,title,link}=browserVideo;
+    const page=surface;
+    const doc=page.document;
+    const container=pip?doc.body:slot;
+    const iframe=doc.createElement('iframe');
     const args=new URLSearchParams({enablejsapi:'1',origin:location.origin,playsinline:'1',rel:'0'});
     if(startAt>0)args.set('start',Math.floor(startAt));
     iframe.src='https://www.youtube.com/embed/'+track.video+'?'+args;
@@ -657,85 +664,171 @@ export function createAudio(elements, callbacks) {
     iframe.referrerPolicy='strict-origin-when-cross-origin';
     iframe.allow='autoplay; encrypted-media; fullscreen; picture-in-picture';
     iframe.allowFullscreen=true;
-    youtube.link.href='https://www.youtube.com/watch?v='+track.video;
-    youtube.frame.replaceChildren(iframe);
-    youtube.panel.hidden=false;
-    let player,target,startTimer;
-    const session={
-      play:()=>{
-        if(target && youtubeVisible(iframe))target.playVideo();
-        else if(target)block('Открой плеер YouTube и нажми ▶.');
-      },
-      pause:()=>target?.pauseVideo(),
-      seek:time=>target?.seekTo(time,true),
-      volume:value=>target?.setVolume(value*100),
-      rate:value=>{try {target?.setPlaybackRate(value);} catch {}},
-      speed:()=>target?.getPlaybackRate?.(),
-      clock:()=>target?.getCurrentTime(),
-      load:(item,start=0)=>{
-        youtube.link.href='https://www.youtube.com/watch?v='+item.video;
-        if(!youtubeVisible(iframe)){block('Открой плеер YouTube и нажми ▶.');return;}
-        target.loadVideoById({videoId:item.video,startSeconds:start});
-        session.rate(fx.speed);
-      },
-      activate:()=>{
-        youtubeTimer=setInterval(()=>{
-          if(!active() || holding)return;
-          update({time:session.clock()||0,total:target.getDuration()||state.total,
-            buffered:Math.min(1,Math.max(0,Number(target.getVideoLoadedFraction?.())||0))});
-        },300);
-      },
-      destroy:()=>{
-        clearTimeout(startTimer);
-        player?.destroy();
-        iframe.remove?.();
-        if(!youtube.frame.firstChild)youtube.panel.hidden=true;
-      }
+    title.textContent=track.title;
+    const watchUrl='https://www.youtube.com/watch?v='+track.video;
+    link.href=watchUrl;
+    if(pip) {
+      pip.document.title=track.title+' · YouTube';
+      doc.body.style.cssText='margin:0;background:#000';
+      iframe.style.cssText='display:block;width:100vw;height:100dvh;min-width:200px;min-height:200px;border:0';
+    }
+    container.replaceChildren(iframe);
+    panel.hidden=!!pip;
+    let player,target,poll,timer;
+    let playWhenVisible=autoplay;
+    const position=()=>target?.getCurrentTime()||state.time||startAt;
+    const openAtCurrentTime=()=>{
+      const time=Math.floor(position());
+      link.href=time>0?watchUrl+'&t='+time+'s':watchUrl;
+    };
+    const visible=()=>{
+      if(doc.hidden)return false;
+      const rect=iframe.getBoundingClientRect();
+      const width=Math.min(rect.right,page.innerWidth)-Math.max(rect.left,0);
+      const height=Math.min(rect.bottom,page.innerHeight)-Math.max(rect.top,0);
+      return rect.width>=200 && rect.height>=200 && width>0 && height>0 && width*height>rect.width*rect.height/2;
     };
     const active=()=>driver===session && state.mode==='youtube';
-    const fail=()=>{if(active())callbacks.error('youtube');};
+    const syncPosition=()=>{
+      if(active() && target && !holding)update({
+        time:target.getCurrentTime()||0,total:target.getDuration()||state.total,
+        buffered:Math.max(0,Math.min(1,Number(target.getVideoLoadedFraction?.())||0))
+      });
+    };
+    const resumeWhenVisible=()=>{
+      if(!active() || !target || holding || !wantsPlay || !visible())return;
+      playWhenVisible=false;
+      target.playVideo();
+    };
+    const suspend=()=>{
+      playWhenVisible=wantsPlay;
+      clearProviderStall();
+      target?.pauseVideo();
+      update({isPlaying:false,buffering:false,providerBuffering:false});
+    };
+    const syncVisibility=()=>{
+      if(!active())return;
+      if(visible()) {
+        if(playWhenVisible)resumeWhenVisible();
+      } else if(state.isPlaying || state.providerBuffering)suspend();
+    };
+    const observer=new page.IntersectionObserver(syncVisibility,{threshold:.51});
+    const transfer=(destination,at,shouldPlay)=>{
+      session.destroy();
+      wantsPlay=shouldPlay;
+      update({time:at,isPlaying:false,buffering:shouldPlay,providerBuffering:false,blocked:false});
+      openBrowserVideo(track,at,{...destination,autoplay:shouldPlay});
+    };
+    const returnToPage=()=>{
+      if(active())transfer({},state.time||startAt,wantsPlay);
+    };
+    const session={
+      play:()=>{
+        playWhenVisible=true;
+        resumeWhenVisible();
+      },
+      pause:()=>{
+        playWhenVisible=false;
+        target?.pauseVideo();
+      },
+      seek:time=>target?.seekTo(time,true),
+      volume:value=>target?.setVolume(value*100),
+      rate:value=>target?.setPlaybackRate(value),
+      speed:()=>target?.getPlaybackRate(),
+      clock:()=>target?.getCurrentTime(),
+      popOut:async()=>{
+        const floating=await window.documentPictureInPicture.requestWindow({width:380,height:230});
+        if(!active() || pip) {floating.close();return;}
+        const host=floating.document.createElement('iframe');
+        host.title='Seele';
+        host.allow=iframe.allow;
+        host.allowFullscreen=true;
+        host.style.cssText='position:fixed;inset:0;width:100%;height:100%;border:0';
+        host.src=new URL('/youtube-window.html',location.origin).href;
+        try {
+          await new Promise((resolve,reject)=>{
+            const timeout=setTimeout(()=>reject(new Error('Picture-in-picture document timeout')),5000);
+            host.onload=()=>{clearTimeout(timeout);resolve();};
+            floating.document.body.replaceChildren(host);
+          });
+          const surface=host.contentWindow;
+          if(!active() || floating.closed) {floating.close();return;}
+          if(surface.location.pathname!=='/youtube-window.html')throw new Error('Picture-in-picture document unavailable');
+          transfer({pip:floating,surface},position(),wantsPlay);
+        } catch(error) {
+          floating.close();
+          throw error;
+        }
+      },
+      destroy:()=>{
+        clearTimeout(timer);
+        clearInterval(poll);
+        observer.disconnect();
+        doc.removeEventListener('visibilitychange',syncVisibility);
+        link.removeEventListener('click',openAtCurrentTime);
+        player?.destroy();
+        container.replaceChildren();
+        panel.hidden=true;
+        if(pip) {
+          pip.removeEventListener('pagehide',returnToPage);
+          if(!pip.closed)pip.close();
+        }
+      }
+    };
+    const fail=()=>{
+      if(!active())return;
+      if(pip) {
+        returnToPage();
+        callbacks.message('Не удалось открыть YouTube в отдельном окне.');
+      } else callbacks.error('youtube');
+    };
     driver=session;
-    startTimer=setTimeout(fail,10500);
-    getSDK('youtube').then(YT=>{
+    observer.observe(iframe);
+    doc.addEventListener('visibilitychange',syncVisibility);
+    if(pip)pip.addEventListener('pagehide',returnToPage);
+    else link.addEventListener('click',openAtCurrentTime);
+    timer=setTimeout(fail,14000);
+    const youtube=pip?requestScript('https://www.youtube.com/iframe_api','YT','onYouTubeIframeAPIReady',page):getSDK('youtube');
+    youtube.then(YT=>{
       if(!active())return;
       player=new YT.Player(iframe,{events:{
         onReady:({target:ready})=>{
           if(!active())return;
           target=ready;
-          session.ready=true;
-          clearTimeout(startTimer);
-          session.rate(fx.speed);
+          clearTimeout(timer);
           session.volume(state.volume);
-          session.activate();
-          if(wantsPlay && !holding)session.play();
+          session.rate(fx.speed);
+          poll=setInterval(syncPosition,300);
+          resumeWhenVisible();
         },
-        onStateChange:({data,target})=>{
-          if(data===YT.PlayerState.ENDED)session.ended=true;
-          if(data===YT.PlayerState.PLAYING)session.ended=false;
+        onStateChange:({data})=>{
           if(!active() || holding)return;
-          if(data===YT.PlayerState.BUFFERING && wantsPlay) {
+          if(data===YT.PlayerState.PLAYING) {
+            wantsPlay=true;
+            if(!visible()){suspend();return;}
+            playWhenVisible=false;
+            finished=false;
+            playing();
+          } else if(data===YT.PlayerState.BUFFERING && wantsPlay) {
+            if(!visible()){suspend();return;}
             update({isPlaying:false,buffering:true,providerBuffering:true});
-            watchProviderBuffer(()=>{
-              target.seekTo(state.time,true);
-              session.play();
-            },callbacks.error);
-          }
-          if(data===YT.PlayerState.PLAYING && wantsPlay)playing();
-          if(data===YT.PlayerState.PAUSED || data===YT.PlayerState.ENDED) {
+            watchProviderBuffer(()=>{if(wantsPlay && visible())target.playVideo();},fail);
+          } else if(data===YT.PlayerState.PAUSED || data===YT.PlayerState.ENDED) {
             clearProviderStall();
-            update({isPlaying:false,buffering:false,providerBuffering:false});
+            if(data===YT.PlayerState.ENDED)ended();
+            else update({isPlaying:false,buffering:false,providerBuffering:false});
           }
-          if(data===YT.PlayerState.ENDED && (state.total<=0 || session.clock()>=state.total-3))ended();
         },
         onAutoplayBlocked:()=>{
-          if(active() && !holding && wantsPlay && !state.isPlaying)block('Нажми ▶ в плеере YouTube.');
+          if(active() && wantsPlay && !state.isPlaying)block('Нажми ▶ в плеере YouTube.');
         },
         onError:fail
       }});
     }).catch(fail);
   }
   function embed(kind, track, {startAt=0}={}) {
-    if(state.mode===kind && driver?.load && (kind!=='youtube' || driver.ready)) {
+    if(kind==='youtube' && (!browserVideo || !/^[\w-]{11}$/.test(track.video||'')))return;
+    if(state.mode===kind && driver?.load) {
       begin(kind,track.duration||0);
       driver.load(track,startAt);
       return;
@@ -749,7 +842,7 @@ export function createAudio(elements, callbacks) {
     const finish = guard(ended);
     begin(kind,track.duration||0);
     if(kind==='youtube') {
-      openYoutube(track,startAt);
+      openBrowserVideo(track,startAt);
     } else if (kind === 'soundcloud') {
       const iframe=document.createElement('iframe');
       iframe.title=track.title;
@@ -768,6 +861,12 @@ export function createAudio(elements, callbacks) {
           if(holding)return;
           driver.volume(state.volume);
           widget.getDuration(guard(n=>set({total:n/1000})));
+          // Окно SoundCloud тоже может дать только отрывок (Go+ или закрыто в стране) — тогда это ошибка,
+          // и плеер ищет звук в другом месте, а не играет 30 секунд.
+          widget.getCurrentSound?.(guard(sound=>{
+            const full=Number(sound?.full_duration)||0, length=Number(sound?.duration)||0;
+            if(['SNIP','BLOCK'].includes(sound?.policy) || (full && length && length<full-5000)){widget.pause();fail();}
+          }));
           if(wantsPlay)widget.play();
         });
         driver = {pause:()=>widget.pause(),play:()=>widget.play(),
@@ -915,7 +1014,6 @@ export function createAudio(elements, callbacks) {
     } else if (state.mode) {
       if(state.isPlaying){pause();return;}
       resume();
-      if(state.mode==='youtube')return;
       const {epoch,generation,mode}=state;
       clearTimeout(retryTimer);
       retryTimer=setTimeout(()=>{
@@ -967,7 +1065,7 @@ export function createAudio(elements, callbacks) {
     const track=status?.track;
     if(androidStart) {
       if(track?.id!==androidId || track.playRequest!==androidStart.request)return;
-      if(status.event==='error') {
+      if(status.event==='error' || status.event==='ended') {
         settleAndroidStart(false);
         return;
       }
@@ -996,12 +1094,17 @@ export function createAudio(elements, callbacks) {
     }
     androidNext=status.nextId||'';
     androidPrevious=status.previousId||'';
-    if(status.event==='error' && !androidTerminal) {
+    if(status.event==='error' || status.event==='ended') {
+      if(androidTerminal)return;
       androidTerminal=true;
-      callbacks.error(state.mode);
+      const position=Math.max(state.time,Number(status.position)/1000||0);
+      const duration=Number(status.duration)/1000||state.total;
+      if(status.event==='error' || duration>15 && duration-position>Math.max(3,duration*.05)) {
+        callbacks.error(state.mode,position);
+      } else ended();
       return;
     }
-    if(status.event==='ended') {ended();return;}
+    androidTerminal=false;
     wantsPlay=!!status.playing || !!status.buffering;
     if(status.playing)began=true;
     update({isPlaying:!!status.playing,buffering:!!status.buffering,time:status.position/1000,
@@ -1018,6 +1121,8 @@ export function createAudio(elements, callbacks) {
   }
   const canPlayHls=()=>android?.available() || nativeHls(audio) || !!globalThis.MediaSource;
   return {state,unlock,settings,effects,reset,hold,warmProvider,prepareMedia,playMedia,crossfade,embed,toggle,seek,bins,pause,resume,retryStart,queueAndroid,skipAndroid,canPlayHls,
+    popOutVideo:()=>state.mode==='youtube'?driver?.popOut?.():null,
+    usesDesktopStream:()=>nativeDesktopUrl(mediaInputs.get(audio)?.source || audio.currentSrc || audio.src),
     systemPlaying:()=>nativeMode()?(!audio.paused && !audio.ended && !state.blocked):state.isPlaying,
     canCrossfade:()=>!!standby,
     canStageCrossfade:()=>!!standby && !fade,

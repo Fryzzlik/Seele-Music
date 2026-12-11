@@ -1,5 +1,5 @@
-import {prepareAvatar,prepareBanner} from './listener.js?v=9';
-import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui.js?v=22';
+import {prepareAvatar,prepareBanner} from './listener.js?v=10';
+import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-194.js';
 
 function durationText(milliseconds) {
   const seconds=Math.floor(milliseconds/1000);
@@ -7,6 +7,7 @@ function durationText(milliseconds) {
   return hours ? hours+' ч '+minutes+' мин' : minutes ? minutes+' мин '+seconds%60+' с' : seconds+' с';
 }
 const avatarPath=/^\/api\/profile\/avatar\/[0-9a-f-]{36}$/;
+const followerNumber=count=>new Intl.NumberFormat(document.documentElement.lang||undefined).format(count??0);
 
 const founderLabel=person=>person.seeleFounder?'<span class="person-founder">Создатель Seele</span>':'';
 export function createListenerViews({page,session,head,icon,escape,signOut,syncLikes,rows,go,toast,onOwnProfile}) {
@@ -48,11 +49,14 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       (person.handle?'<span class="person-handle">@'+escape(person.handle)+'</span>':'')+
       founderLabel(person)+
       (person.bio?'<p class="person-bio">'+escape(person.bio)+'</p>':'')+
+      '<p class="person-followers" aria-live="polite">Подписчики <b>'+followerNumber(person.followerCount)+'</b></p>'+
       '<small class="person-time">Слушает Seele · '+durationText(person.listeningMs||0)+'</small>'+
       '<button type="button" class="person-rank'+(person.rank&&person.rank<=3?' top':'')+'" data-view="leaders">'+icon('activity')+
       (person.rank?'<b>#'+person.rank+'</b><span>место из '+person.ranked+' в таблице лидеров</span>':'<span>'+(self?'Включи музыку, чтобы попасть в таблицу лидеров':'Пока нет в таблице лидеров')+'</span>')+
       '</button></div>'+
-      (self?'<button type="button" class="outline-button person-edit" id="person-edit">'+icon('settings')+'Редактировать</button>':'')+'</div>'+
+      (self?'<button type="button" class="outline-button person-edit" id="person-edit">'+icon('settings')+'Редактировать</button>':
+        '<button type="button" class="person-follow '+(person.following?'outline-button':'primary-button')+'">'+
+        (person.following?'Отписаться':'Подписаться')+'</button>')+'</div>'+
       '<h2 class="person-section">Музыка в профиле</h2><div class="person-music"></div></section>';
   }
   function fillShell(person,self) {
@@ -62,6 +66,24 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     if(!music)return;
     music.innerHTML=person.pinned?.length?rows(person.pinned,'page'):
       '<p class="person-empty">'+(self?'Закрепи треки через ⋮ → «Закрепить в профиле», и они появятся здесь.':'Пока ничего не закреплено.')+'</p>';
+  }
+  function bindFollow(person) {
+    const button=page.querySelector('.person-follow');
+    const count=page.querySelector('.person-followers b');
+    button.addEventListener('click',async()=>{
+      button.disabled=true;
+      try {
+        const updated=await session.followPerson(person.key,!person.following);
+        if(!button.isConnected)return;
+        Object.assign(person,updated);
+        button.textContent=person.following?'Отписаться':'Подписаться';
+        button.classList.toggle('outline-button',person.following);
+        button.classList.toggle('primary-button',!person.following);
+        count.textContent=followerNumber(person.followerCount);
+      } catch {
+        if(button.isConnected)toast('Не удалось изменить подписку. Попробуй ещё раз.');
+      } finally {button.disabled=false;}
+    });
   }
   const handleError={invalid_handle:'Юзернейм: 3–24 символа, латиница, цифры, «_» и «.».',handle_taken:'Этот юзернейм уже занят.',handle_required:'Придумай @юзернейм — без него нельзя продолжить.',
     invalid_nickname:'Введи имя длиной до 40 символов.',invalid_bio:'Описание — до 160 символов.',
@@ -191,6 +213,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       page.innerHTML='<button type="button" class="text-button person-back" data-view="profile">'+icon('chevron')+'Мой профиль</button>'+profileShell(person,person.self)+
         (viewer?.admin?badgeAdmin(person)+premiumViews.adminBlock(person):'');
       fillShell(person,person.self);
+      bindFollow(person);
       premiumViews.bindAdmin(handle,()=>userPage(handle));
       bindBadgeAdmin(person,person.key,()=>userPage(handle));
       page.querySelector('#person-edit')?.addEventListener('click',()=>go('profile'));

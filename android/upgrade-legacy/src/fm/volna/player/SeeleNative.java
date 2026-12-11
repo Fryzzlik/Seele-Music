@@ -60,6 +60,8 @@ public final class SeeleNative {
 
     @JavascriptInterface
     public boolean hasYoutubeDownload() { return client.hasYoutubeDownload(); }
+    @android.webkit.JavascriptInterface
+    public boolean hasSoundCloudAudio() { return client.hasYoutubeDownload(); }
 
     private boolean open(Intent intent) {
         try {

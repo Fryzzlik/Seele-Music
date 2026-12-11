@@ -63,7 +63,7 @@ test('SoundCloud keeps its HLS format and offers progressive playback on fallbac
     stream('hls-aac','hls','audio/mp4; codecs="mp4a.40.2"'),
     stream('preview','hls','audio/aac',true)
   ];
-  let resolution={};
+  let resolution={duration:180000};
   const upstream=t.mock.method(globalThis,'fetch',async target=>{
     const url=new URL(target,'https://seele.example');
     if(url.hostname==='seele.example')return api(new Request(url),url);
@@ -74,12 +74,20 @@ test('SoundCloud keeps its HLS format and offers progressive playback on fallbac
   const link='https://soundcloud.com/artist/song';
   const preferred=await soundCloudStream(link,undefined,true);
   assert.deepEqual([...preferred],[{url:cdn+'hls-aac',hls:true},{url:cdn+'progressive',hls:false}]);
+  assert.equal(preferred.widget,true);
   assert.ok(!upstream.mock.calls.some(call=>String(call.arguments[0]).includes('/media/preview')));
   const withoutHls=await soundCloudStream(link);
   assert.deepEqual([...withoutHls],[{url:cdn+'progressive',hls:false}]);
+  resolution={duration:180000,media:{transcodings:[]}};
+  const widgetOnly=await soundCloudStream(link,undefined,true);
+  assert.equal(widgetOnly.widget,true);
+  assert.equal(widgetOnly.length,0);
+  resolution={duration:180000,sharing:'private',embeddable_by:'none'};
+  assert.equal((await soundCloudStream(link,undefined,true)).widget,false);
   resolution={duration:30000,full_duration:180000};
   const truncated=await soundCloudStream(link,undefined,true);
   assert.equal(truncated.snipped,true);
+  assert.equal(truncated.widget,false);
   assert.equal(truncated.length,0);
 });
 

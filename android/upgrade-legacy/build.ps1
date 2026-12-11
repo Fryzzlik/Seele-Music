@@ -8,7 +8,8 @@ param(
     [ValidatePattern('^\d+\.\d+(\.\d+)?$')][string]$Version = '4.7',
     [ValidateRange(35,2100000000)][int]$VersionCode = 35,
     [string]$KeyStore,
-    [string]$KeyAlias
+    [string]$KeyAlias,
+    [string]$WebRoot
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,6 +31,8 @@ if ($KeyStore) {
 }
 
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+if (!$WebRoot) { $WebRoot = $repo }
+$WebRoot = (Resolve-Path -LiteralPath $WebRoot).Path
 $tempRoot = (Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path.TrimEnd('\','/')
 $temp = Join-Path $tempRoot ('seele-android-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
@@ -56,10 +59,10 @@ try {
     $yaml = $yaml -replace '(?m)^(\s*versionName:\s*)\S+', ('${1}' + $Version)
     [IO.File]::WriteAllText($metadata, $yaml)
 
-    Push-Location $repo
+    Push-Location $WebRoot
     try { Invoke-Tool 'node' @('build.mjs') }
     finally { Pop-Location }
-    $site = Join-Path $repo 'dist'
+    $site = Join-Path $WebRoot 'dist'
     $offline = Join-Path $decoded 'assets/seele'
     foreach ($lang in @('ru','en','de')) {
         Get-ChildItem -LiteralPath "$site/public/_/$lang" -File | Copy-Item -Destination "$offline/ui/$lang"

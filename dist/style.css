@@ -28,3 +28,7 @@
 
 /* Импорт: выбор файла (YourLibrary.json, CSV, TXT) */
 .import-file{display:grid;gap:6px;margin-top:10px;overflow-wrap:anywhere}.import-file input{max-width:100%;font:inherit;color:var(--muted)}.import-howto{overflow-wrap:anywhere}
+
+/* Импорт: выбор «куда добавить» и список ненайденных треков. */
+.import-target{display:grid;gap:8px;margin-top:10px}.import-target select{max-width:100%}
+.import-missing{margin-top:8px;font-size:.85rem;color:var(--muted)}.import-missing summary{cursor:pointer;color:var(--text)}.import-missing ol{max-height:180px;overflow:auto;margin:6px 0 0;padding-left:22px;overflow-wrap:anywhere}

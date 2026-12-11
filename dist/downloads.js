@@ -1,4 +1,4 @@
-import {alternateAudioTrack,bestMatch,directAudio,normalize,providerSearch,readLink,trackKey,trackQuery,youtubeSearch} from './music.js?v=17';
+import {alternateAudioTrack,bestMatch,creditedSoundtrack,directAudio,normalize,providerSearch,readLink,trackKey,trackQuery,youtubeSearch} from './music-208.js';
 import {communityAudioUrl,isCommunityCover} from './community.js?v=2';
 import {savedDownload,saveDownloadedCover,saveDownloadedTrack} from './local-files.js?v=7';
 
@@ -36,8 +36,9 @@ async function findDownloadSources(track,signal) {
   if(signal.aborted || !lookupTrack.title || !lookupTrack.artist)return [];
   const query=trackQuery(lookupTrack);
   const lookup=AbortSignal.any([signal,AbortSignal.timeout(6000)]);
+  const soundtrack=creditedSoundtrack(track);
   const [soundcloud,youtube]=await Promise.all([
-    providerSearch('soundcloud',query,lookup).catch(()=>[]),providerSearch('youtube',query,lookup).catch(()=>[])
+    providerSearch('soundcloud',soundtrack||query,lookup).catch(()=>[]),providerSearch('youtube',query,lookup).catch(()=>[])
   ]);
   const match=items=>bestMatch(lookupTrack,items.filter(item=>!track.duration || !item.duration || Math.abs(track.duration-item.duration)<=15));
   const candidateLinks=(items,source)=>{
@@ -62,7 +63,11 @@ async function findDownloadSources(track,signal) {
     const direct=await youtubeSearch(query,AbortSignal.any([signal,AbortSignal.timeout(4500)])).catch(()=>[]);
     videos.push(...videoLinks(direct));
   }
-  return [...candidateLinks(soundcloud,'soundcloud'),...videos];
+  const audio=soundtrack
+    ? soundcloud.filter(item=>item.duration>35 && normalize(item.title)===normalize(soundtrack)).slice(0,3)
+      .flatMap(item=>downloadSources({soundcloud:item.url}).map(source=>({...source,cover:item.cover})))
+    : candidateLinks(soundcloud,'soundcloud');
+  return [...audio,...videos];
 }
 
 export function downloadSources(track) {
@@ -99,6 +104,16 @@ async function fetchMedia(url,signal,{timeout,limit,types,headers}) {
   } finally {reader.releaseLock();}
   if(!bytes)throw new Error('media_unavailable');
   return {blob:new Blob(chunks,{type}),duration:Number(response.headers.get('X-Seele-Audio-Duration'))||0};
+}
+
+export async function fetchSoundCloudAudio(link,signal) {
+  const source=readLink(link);
+  if(source?.platform!=='soundcloud' || source.type!=='track')return null;
+  const path='./api/soundcloud/download?'+new URLSearchParams({url:source.url});
+  const audio=await fetchMedia(path,signal,{
+    timeout:8000,limit:maxBytes,types:/^audio\/(?:mpeg|mp3|mp4|aac|x-m4a)$/i
+  });
+  return audio.blob;
 }
 
 async function downloadCover(track,source,signal) {
@@ -151,10 +166,17 @@ export async function downloadTrack(track,signal) {
         } catch {signal.throwIfAborted();}
         finally {deadline.removeEventListener('abort',cancel);}
       }
-      const urls=source.platform==='soundcloud'
-        ? ['./api/soundcloud/download?'+new URLSearchParams({url:source.url})]
-        : await directAudio(source.video,signal,track.instance);
+      if(source.platform==='soundcloud') {
+        if(await save('./api/soundcloud/download?'+new URLSearchParams({url:source.url}),source))return true;
+        continue;
+      }
+      const formats={preferMp4:!document.createElement('audio').canPlayType('audio/webm; codecs="opus"')};
+      const urls=await directAudio(source.video,signal,track.instance,formats);
       for(const url of urls)if(await save(url,source))return true;
+      if(urls.instanceUrl && !signal.aborted) {
+        const backups=await directAudio(source.video,signal,null,{...formats,excludeInstance:urls.instanceUrl});
+        for(const url of backups)if(!urls.includes(url) && await save(url,source))return true;
+      }
     }
     return false;
   }

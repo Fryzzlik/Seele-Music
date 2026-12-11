@@ -1,12 +1,18 @@
 package fm.volna.player;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -43,6 +49,7 @@ public final class SeeleClient extends WebViewClient {
     private WebView web;
     private volatile boolean offline = false;
     private boolean siteLoaded = false;
+    private boolean rendererGone;
     private final Runnable loadTimeout = new Runnable() {
         @Override public void run() { if (!siteLoaded && !offline) openOffline(); }
     };
@@ -54,6 +61,30 @@ public final class SeeleClient extends WebViewClient {
         this.web = web;
         this.prefs = activity.getSharedPreferences("seele", Context.MODE_PRIVATE);
         handler.postDelayed(loadTimeout, LOAD_LIMIT);
+        pauseWhenHeadphonesDisconnect(web);
+    }
+
+    private void pauseWhenHeadphonesDisconnect(WebView view) {
+        BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent intent) {
+                String url = view.getUrl();
+                if (!AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())
+                        || url == null || !isSeele(Uri.parse(url))) return;
+                // Use the player's normal pause button so its WebView and native audio stay in sync.
+                view.evaluateJavascript("if(location.origin==='https://seele-music.cc')"
+                        + "document.querySelector('#play-main > [data-i=pause]')?.parentElement.click()", null);
+            }
+        };
+        View.OnAttachStateChangeListener listener = new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View attached) {
+                activity.registerReceiver(receiver, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+            }
+            @Override public void onViewDetachedFromWindow(View detached) {
+                activity.unregisterReceiver(receiver);
+            }
+        };
+        view.addOnAttachStateChangeListener(listener);
+        if (view.isAttachedToWindow()) listener.onViewAttachedToWindow(view);
     }
 
     // ---------- то, что умел старый обработчик ----------
@@ -97,11 +128,20 @@ public final class SeeleClient extends WebViewClient {
 
     // Движок страницы упал (нехватка памяти и т. п.) — раньше оставался чёрный экран. Перезапускаем экран приложения.
     @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-        activity.runOnUiThread(new Runnable() { @Override public void run() { activity.recreate(); } });
+        if (rendererGone) return true;
+        rendererGone = true;
+        handler.removeCallbacks(loadTimeout);
+        if (view.getParent() instanceof ViewGroup) {
+            ((ViewGroup) view.getParent()).removeView(view);
+        }
+        handler.post(() -> {
+            if (!activity.isFinishing() && !activity.isDestroyed()) activity.recreate();
+        });
         return true;
     }
 
     void retry() {
+        if (rendererGone) return;
         offline = false;
         siteLoaded = false;
         handler.removeCallbacks(loadTimeout);
@@ -109,7 +149,7 @@ public final class SeeleClient extends WebViewClient {
         web.loadUrl(SITE);
     }
     void openOffline() {
-        if (offline) return;
+        if (offline || rendererGone) return;
         offline = true;
         handler.removeCallbacks(loadTimeout);
         String html = offlinePage(prefs.getString("language", "ru"));
@@ -152,18 +192,46 @@ public final class SeeleClient extends WebViewClient {
 
     boolean hasYoutubeDownload() { return youtubeDownload.available(); }
 
+    private WebResourceResponse bundledPlaybackScript(WebResourceRequest request) {
+        Uri url = request.getUrl();
+        if (request.isForMainFrame() || !"GET".equals(request.getMethod()) || !isSeele(url)) return null;
+        String path = url.getPath();
+        if (path == null || !path.matches("/(?:_/(?:ru|en|de)/)?(?:app\\.js|audio-183a\\.js|music-183b\\.js)"))
+            return null;
+        String asset = path.substring(path.lastIndexOf('/') + 1);
+        if ("app.js".equals(asset)) {
+            if (!"v=182".equals(url.getEncodedQuery())) return null;
+            asset = "app-183b.js";
+        } else if (url.getEncodedQuery() != null) return null;
+        String[] parts = path.split("/");
+        String language = parts.length == 4 ? parts[2] : prefs.getString("language", "ru");
+        if (!"en".equals(language) && !"de".equals(language)) language = "ru";
+        try {
+            InputStream stream = activity.getAssets().open("seele/ui/" + language + "/" + asset);
+            return new WebResourceResponse("text/javascript", "utf-8", 200, "OK",
+                    java.util.Collections.singletonMap("Cache-Control", "no-store"), stream);
+        } catch (IOException ignored) { return null; }
+    }
+
     // ---------- режим «без интернета»: копия плеера внутри приложения ----------
     @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
         String downloadPath=request.getUrl().getPath();
         String prefix="/__seele_native_audio__/";
-        if(isSeele(request.getUrl()) && downloadPath!=null && downloadPath.startsWith(prefix)) {
-            String id=downloadPath.substring(prefix.length());
+        String soundCloudPrefix="/__seele_native_sc_audio__/";
+        if(isSeele(request.getUrl()) && downloadPath!=null &&
+            (downloadPath.startsWith(prefix) || downloadPath.startsWith(soundCloudPrefix))) {
+            boolean soundCloud=downloadPath.startsWith(soundCloudPrefix);
+            String id=downloadPath.substring((soundCloud?soundCloudPrefix:prefix).length());
             boolean allowed=request.getRequestHeaders().entrySet().stream()
                 .anyMatch(header->header.getKey().equalsIgnoreCase("X-Seele-Download") && header.getValue().equals("1"));
             if(offline || request.isForMainFrame() || !"GET".equals(request.getMethod()) ||
-                !allowed || !id.matches("[A-Za-z0-9_-]{11}") || !hasYoutubeDownload())
+                request.getUrl().getEncodedQuery()!=null || !allowed || !hasYoutubeDownload())
                 return SeeleYoutubeDownload.empty(404,"Not found");
-            return youtubeDownload.fetch(id);
+            return soundCloud?youtubeDownload.fetchSoundCloud(id):youtubeDownload.fetch(id);
+        }
+        if (!offline) {
+            WebResourceResponse script = bundledPlaybackScript(request);
+            if (script != null) return script;
         }
         if (!offline || !isSeele(request.getUrl()) || !"GET".equalsIgnoreCase(request.getMethod()))
             return original != null ? original.shouldInterceptRequest(view, request) : null;

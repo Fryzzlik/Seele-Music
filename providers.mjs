@@ -635,11 +635,14 @@ async function soundCloudStream(link,allowHls) {
   if(!page.startsWith(origins.soundcloud+'/'))return [];
   const track=await soundCloudJson('/resolve',{url:page});
   if(track?.kind!=='track')return [];
+  const transcodings=track.media?.transcodings||[];
   // BLOCK (закрыт для региона) и SNIP (платный Go+) — полного звука нет, окно SoundCloud дало бы тишину или 30 секунд.
   if(track.policy==='BLOCK' || track.policy==='SNIP' || track.streamable===false ||
     (track.duration && track.full_duration && track.duration<track.full_duration-5000) ||
-    (track.media?.transcodings||[]).every(item=>item.snipped))return {snipped:true,streams:[]};
-  const options=(track.media?.transcodings||[]).filter(item=>!item.snipped && https(item.url)
+    (transcodings.length && transcodings.every(item=>item.snipped)))return {snipped:true,streams:[]};
+  const widget=track.policy==='ALLOW' && track.sharing!=='private' && track.embeddable_by!=='none' &&
+    track.embeddable_by!=='me' && Number(track.full_duration||track.duration)>0;
+  const options=transcodings.filter(item=>!item.snipped && https(item.url)
     && !/opus|ogg/i.test(item.format?.mime_type||''));
   const progressive=options.filter(item=>item.format?.protocol==='progressive');
   const hls=allowHls?options.filter(item=>item.format?.protocol==='hls'):[];
@@ -659,7 +662,7 @@ async function soundCloudStream(link,allowHls) {
     } catch {}
     return null;
   }));
-  return streams.filter(Boolean).slice(0,2);
+  return {streams:streams.filter(Boolean).slice(0,2),widget};
 }
 // ---------- "Моя волна" on Deezer's public catalogue (similar artists, artist radio, charts) ----------
 const deezerCache=new Map();

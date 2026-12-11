@@ -155,6 +155,9 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
     async person(handle) {
       return request('/api/people/'+encodeURIComponent(handle));
     },
+    async followPerson(key,following) {
+      return request('/api/people/'+encodeURIComponent(key),{following});
+    },
     async leaderboard(period) {
       await flush();
       return request('/api/leaderboard'+(period==='week'?'?period=week':''));

@@ -33,9 +33,12 @@ const android={
   }
 };
 const element=new BrowserAudio();
+const interruptions=[];
+let completed=0;
 const player=createAudio({audio:element,android,frame:{replaceChildren(){}}},{
   update(){},
-  error(){assert.fail('Native startup should try browser playback before reporting an error');}
+  error(mode,position){interruptions.push({mode,position});},
+  ended(){completed++;}
 });
 const source='https://ongaku.test/song.mp3';
 const track={id:'song',title:'Song',duration:120};
@@ -70,6 +73,7 @@ assert.equal(commands.at(-1).type,'stop');
 assert.equal(player.state.android,false);
 assert.equal(player.state.isPlaying,true);
 assert.deepEqual(element.attempts,[source]);
+assert.deepEqual(interruptions,[]);
 observe({track:second,event:'status',playing:true,position:500,duration:120000});
 assert.equal(player.state.android,false);
 
@@ -91,6 +95,14 @@ assert.deepEqual(commands.at(-1),{type:'skip-ready',id:'next',parent:'song'});
 assert.equal(player.skipAndroid('previous'),true);
 assert.equal(player.queueAndroid('song',[]),true);
 assert.equal(Boolean(player.skipAndroid('next')),false);
+observe({track:third,event:'ended',position:1000,duration:120000});
+observe({track:third,event:'ended',position:1000,duration:120000});
+assert.deepEqual(interruptions,[{mode:'direct',position:1}]);
+assert.equal(completed,0);
+observe({track:third,event:'status',playing:true,position:119000,duration:120000});
+observe({track:third,event:'ended',position:120000,duration:120000});
+observe({track:third,event:'ended',position:120000,duration:120000});
+assert.equal(completed,1);
 player.reset();
 assert.equal(commands.at(-1).type,'release');
 

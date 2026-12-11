@@ -1,4 +1,7 @@
 import {playerReturn} from './routes.js?v=3';
+import {bindWinterControl} from './winter.js?v=1';
+
+bindWinterControl(document);
 
 const $=id=>document.getElementById(id);
 window.seeleAuthReady=true; // compat.js: скрипт входа загрузился, форму обрабатываем здесь
@@ -145,8 +148,9 @@ if(passwordForm) {
       message($('login-error'),errorText(error),true);
     } finally {submit.disabled=false;}
   });
-  // Google blocks its sign-in inside app WebViews: the Android app signs in through the real browser instead.
-  const webView=/; wv\)|Version\/[\d.]+ Chrome\/[\d.]+ Mobile/.test(navigator.userAgent) && /Android/.test(navigator.userAgent);
+  // The app sends its sign-in request to the system browser and redeems the confirmed pair.
+  const iosApp=/\bSeeleIOS\//.test(navigator.userAgent);
+  const webView=iosApp || /; wv\)|Version\/[\d.]+ Chrome\/[\d.]+ Mobile/.test(navigator.userAgent) && /Android/.test(navigator.userAgent);
   const params=new URLSearchParams(location.search);
   const pair=params.get('app_pair');
   const pairing=/^[a-f0-9]{48}$/.test(pair||'') && !webView;
@@ -215,7 +219,8 @@ if(passwordForm) {
         sessionStorage.setItem('ongaku-pair',code);
         $('google-webview').hidden=false;
         $('google-webview').textContent='Откроется браузер. Войди там через Google, нажми «Подтвердить вход в приложении» и вернись сюда.';
-        const other=location.hostname==='ongaku.vibe-code-project.online'?'https://ongaku.ongaku-danii.workers.dev':'https://ongaku.vibe-code-project.online';
+        const other=iosApp?location.origin:
+          location.hostname==='ongaku.vibe-code-project.online'?'https://ongaku.ongaku-danii.workers.dev':'https://ongaku.vibe-code-project.online';
         location.href=other+'/login?app_pair='+code;
         waitForApp(code);
       });

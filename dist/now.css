@@ -32,8 +32,12 @@
 .now-controls .icon-button svg{width:22px;height:22px}
 .now-controls .icon-button.active{color:#fff;text-shadow:0 0 10px rgba(255,255,255,.5)}
 .now-controls .icon-button.active svg{filter:drop-shadow(0 0 6px rgba(255,255,255,.5))}
+@media (width > 820px){
+  :root[data-glass="on"] .now-controls{padding:6px 10px;border-radius:999px}
+  :root[data-glass="on"] .now-controls .icon-button{border-radius:50%}
+}
 .now-play{width:62px;height:62px;border-radius:50%;display:grid;place-items:center;background:#f4f4f4;color:#080808;transition:transform .2s}
-.now-play:hover{transform:scale(1.05)}
+.now-play:hover{color:#080808;transform:scale(1.05)}
 .now-play svg{width:26px;height:26px}
 .now-lyrics{height:min(78vh,760px);display:flex;flex-direction:column;min-width:0}
 .now-lyrics .lyrics-status{color:#8d8d8d;font-size:1.1rem}
@@ -102,6 +106,7 @@
   .now-controls .icon-button svg{width:28px;height:28px}
   .now-controls .icon-button.active{color:#f3a35b}
   .now-play{width:64px;height:64px;background:none;color:#f6e9df}
+  .now-play:hover{color:#f6e9df}
   .now-play svg{width:40px;height:40px;fill:currentColor}
   .now-tools{order:4;display:flex;justify-content:space-between;gap:12px;margin-top:12px}
   .now-tools-group{display:flex;align-items:center;gap:4px;padding:6px 10px;border-radius:26px;background:rgba(255,255,255,.1);backdrop-filter:blur(16px)}

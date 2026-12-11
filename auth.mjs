@@ -1,6 +1,8 @@
 // Seele accounts: Google sign-in and email + password. Open registration; the admin is the Google account
 // whose verified e-mail equals VOLNA_ADMIN_EMAIL (mapped onto the existing VOLNA_OWNER_ID profile).
-const passwordIterations=20000; // Workers free plan has a tight CPU budget per request.
+// Число проходов PBKDF2. На тарифе Workers Paid процессорного времени хватает на 100 000;
+// старые хеши (20 000) пересчитываются при следующем удачном входе.
+const passwordIterations=100000;
 const authEncoder=new TextEncoder();
 const b64url=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const fromB64url=text=>Uint8Array.from(atob(text.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(text.length/4)*4,'=')),c=>c.charCodeAt(0));
@@ -44,17 +46,18 @@ async function verifyGoogleToken(token,clientId) {
   return claims;
 }
 
-async function openSession(db,accountId) {
+async function openSession(db,accountId,revision) {
   const token=randomSession(), now=Date.now();
-  await db.batch([
-    db.prepare('INSERT INTO volna_sessions (token_digest,account_id,expires_at) VALUES (?,?,?)')
-      .bind(await accessDigest(token),accountId,now+sessionLifetime),
-    db.prepare('UPDATE volna_members SET last_login_at=? WHERE id=?').bind(now,accountId)
+  const [created]=await db.batch([
+    db.prepare('INSERT INTO volna_sessions (token_digest,account_id,expires_at) '+
+      'SELECT ?,id,? FROM volna_members WHERE id=? AND disabled_at IS NULL AND credential_revision=? RETURNING account_id')
+      .bind(await accessDigest(token),now+sessionLifetime,accountId,revision),
+    db.prepare('UPDATE volna_members SET last_login_at=? WHERE id=? AND disabled_at IS NULL AND credential_revision=?').bind(now,accountId,revision)
   ]);
-  return {'Set-Cookie':rememberSession(token,sessionLifetime/1000)};
+  return created.results.length?{'Set-Cookie':rememberSession(token,sessionLifetime/1000)}:null;
 }
 async function memberState(db,id) {
-  return db.prepare('SELECT id,email,disabled_at AS disabledAt,email_two_step AS emailTwoStep FROM volna_members WHERE id=?').bind(id).first();
+  return db.prepare('SELECT id,email,disabled_at AS disabledAt,email_two_step AS emailTwoStep,credential_revision AS revision FROM volna_members WHERE id=?').bind(id).first();
 }
 async function createMember(db,{name,email}) {
   const id='member:'+crypto.randomUUID();
@@ -66,7 +69,8 @@ async function signedIn(db,accountId,member=null) {
   member??=await memberState(db,accountId);
   if(!member)return accessReply({error:'account_missing'},404);
   if(member.disabledAt!==null)return accessReply({error:'member_disabled'},403);
-  return accessReply({ok:true,next:'/'},200,await openSession(db,accountId));
+  const headers=await openSession(db,accountId,member.revision);
+  return headers?accessReply({ok:true,next:'/'},200,headers):accessReply({error:'credentials_changed'},409);
 }
 
 const registrationCodeLifetime=10*60000;
@@ -175,7 +179,8 @@ async function loginWithPassword(request,url,env) {
   const db=env.DB;
   if(!await loginAllowed(db,request,Date.now()))return accessReply({error:'try_later'},429);
   const row=await db.prepare(
-    "SELECT p.account_id AS id,p.salt,p.hash,p.iterations FROM volna_identities i JOIN volna_passwords p ON p.account_id=i.account_id "+
+    "SELECT p.account_id AS id,p.salt,p.hash,p.iterations,m.credential_revision AS revision FROM volna_identities i "+
+    "JOIN volna_passwords p ON p.account_id=i.account_id JOIN volna_members m ON m.id=i.account_id "+
     "WHERE i.provider='password' AND i.subject=?").bind(email).first();
   if(!row) {
     // Почта есть, но аккаунт создан через Google — подсказываем, как войти, вместо «неверный пароль».
@@ -184,7 +189,13 @@ async function loginWithPassword(request,url,env) {
   }
   if(!sameText(await passwordHash(password,row.salt,row.iterations),row.hash))
     return accessReply({error:'wrong_password'},400);
-  return startMemberLogin(request,env,row.id,true);
+  // Пароль верный, но хеш старый и слабый — пересчитываем с новой солью и большим числом проходов.
+  if((Number(row.iterations)||0)<passwordIterations) {
+    const salt=b64url(crypto.getRandomValues(new Uint8Array(16)));
+    await db.prepare('UPDATE volna_passwords SET salt=?,hash=?,iterations=? WHERE account_id=? AND hash=?')
+      .bind(salt,await passwordHash(password,salt),passwordIterations,row.id,row.hash).run().catch(()=>{});
+  }
+  return startMemberLogin(request,env,row.id,true,row.revision);
 }
 async function loginWithGoogle(request,url,env) {
   if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
@@ -208,8 +219,9 @@ async function loginWithGoogle(request,url,env) {
   }
   return startMemberLogin(request,env,id);
 }
-async function startMemberLogin(request,env,id,rateChecked=false) {
+async function startMemberLogin(request,env,id,rateChecked=false,revision) {
   const member=await memberState(env.DB,id);
+  if(revision!==undefined && member?.revision!==revision)return accessReply({error:'credentials_changed'},409);
   if(!member?.emailTwoStep || member.disabledAt!==null)return signedIn(env.DB,id,member);
   if(!rateChecked && !await loginAllowed(env.DB,request,Date.now()))return accessReply({error:'try_later'},429);
   return issueTwoStepCode(request,env,member,'login');
@@ -218,7 +230,12 @@ async function issueTwoStepCode(request,env,member,purpose) {
   if(!mailReady(env))return accessReply({error:'mail_unavailable'},503);
   if(!validEmail(member.email||''))return accessReply({error:'invalid_email'},400);
   const now=Date.now(),challenge=crypto.randomUUID(),code=newEmailCode();
-  const digest=await registrationDigest(await emailCodeKey(env),challenge+':'+code+':'+member.email);
+  const digest=await registrationDigest(await emailCodeKey(env),twoStepDigestInput(member,challenge,code));
+  return deliverAccountCodes(request,env,member,purpose,challenge,digest,now,[[member.email,code,challenge]]);
+}
+const twoStepDigestInput=(member,challenge,code)=>challenge+':'+code+':'+member.email+(member.revision?':'+member.revision:'');
+
+async function deliverAccountCodes(request,env,member,purpose,challenge,digest,now,deliveries) {
   const db=env.DB;
   const [,saved]=await db.batch([
     db.prepare('DELETE FROM volna_two_step_codes WHERE expires_at<=?').bind(now),
@@ -229,17 +246,21 @@ async function issueTwoStepCode(request,env,member,purpose) {
       .bind(member.id,purpose,challenge,digest,now+registrationCodeLifetime,now+registrationResendDelay,now)
   ]);
   if(!saved.results.length)return accessReply({error:'code_send_wait'},429);
-  if(!await sendEmailCode(env,request,member.email,code,challenge,twoStepMail).catch(()=>false)) {
+  const sent=await Promise.all(deliveries.map(([email,code,deliveryId])=>sendEmailCode(env,request,email,code,deliveryId,twoStepMail).catch(()=>false)));
+  if(sent.some(ok=>!ok)) {
     await db.prepare('UPDATE volna_two_step_codes SET attempts=? WHERE challenge=?').bind(registrationMaxAttempts,challenge).run();
     return accessReply({error:'mail_unavailable'},503);
   }
   return accessReply({challenge,resendAfter:registrationResendDelay/1000},202);
 }
 async function verifyTwoStepCode(env,member,purpose,{challenge,code}) {
-  const digest=await registrationDigest(await emailCodeKey(env),challenge+':'+code+':'+member.email);
+  const digest=await registrationDigest(await emailCodeKey(env),twoStepDigestInput(member,challenge,code));
+  return consumeAccountCode(env,member.id,purpose,challenge,digest);
+}
+async function consumeAccountCode(env,accountId,purpose,challenge,digest) {
   const result=await env.DB.prepare('UPDATE volna_two_step_codes SET attempts=CASE WHEN digest=? THEN ? ELSE attempts+1 END '+
     'WHERE account_id=? AND purpose=? AND challenge=? AND expires_at>? AND attempts<? RETURNING digest=? AS verified')
-    .bind(digest,registrationMaxAttempts,member.id,purpose,challenge,Date.now(),registrationMaxAttempts,digest).first();
+    .bind(digest,registrationMaxAttempts,accountId,purpose,challenge,Date.now(),registrationMaxAttempts,digest).first();
   return Boolean(result?.verified);
 }
 async function finishTwoStepLogin(request,url,env) {
@@ -248,7 +269,7 @@ async function finishTwoStepLogin(request,url,env) {
   if(!body || !validEmailChallenge(body))return accessReply({error:'invalid_code'},400);
   if(!mailReady(env))return accessReply({error:'mail_unavailable'},503);
   if(!await loginAllowed(env.DB,request,Date.now()))return accessReply({error:'try_later'},429);
-  const member=await env.DB.prepare('SELECT m.id,m.email,m.disabled_at AS disabledAt FROM volna_two_step_codes c '+
+  const member=await env.DB.prepare('SELECT m.id,m.email,m.disabled_at AS disabledAt,m.credential_revision AS revision FROM volna_two_step_codes c '+
     "JOIN volna_members m ON m.id=c.account_id WHERE c.challenge=? AND c.purpose='login' AND m.email_two_step=1")
     .bind(body.challenge).first();
   if(!member || member.disabledAt!==null || !await verifyTwoStepCode(env,member,'login',body))
@@ -270,12 +291,93 @@ async function emailTwoStepSettings(request,url,env,account) {
   if(body.challenge===undefined && body.code===undefined)return issueTwoStepCode(request,env,member,purpose);
   if(!validEmailChallenge(body) || !await verifyTwoStepCode(env,member,purpose,body))
     return accessReply({error:'invalid_code'},400);
-  await env.DB.batch([
-    env.DB.prepare('UPDATE volna_members SET email_two_step=? WHERE id=? AND email=? AND disabled_at IS NULL')
-      .bind(Number(body.enabled),member.id,member.email),
-    env.DB.prepare('DELETE FROM volna_two_step_codes WHERE account_id=?').bind(member.id)
+  const [updated]=await env.DB.batch([
+    env.DB.prepare('UPDATE volna_members SET email_two_step=? WHERE id=? AND credential_revision=? AND disabled_at IS NULL RETURNING id')
+      .bind(Number(body.enabled),member.id,member.revision),
+    env.DB.prepare('DELETE FROM volna_two_step_codes WHERE account_id=? AND purpose IN (\'login\',\'enable\',\'disable\') '+
+      'AND EXISTS (SELECT 1 FROM volna_members WHERE id=? AND credential_revision=?)').bind(member.id,member.id,member.revision)
   ]);
+  if(!updated.results.length)return accessReply({error:'credentials_changed'},409);
   return accessReply({enabled:body.enabled,available:true});
+}
+
+const credentialEmailAvailable='NOT EXISTS (SELECT 1 FROM volna_members WHERE email=? AND id<>?) '+
+  'AND NOT EXISTS (SELECT 1 FROM volna_identities WHERE email=? AND account_id<>?)';
+
+async function accountCredentials(request,url,env,account) {
+  const db=env.DB;
+  const member=await memberState(db,account.id);
+  if(!member || member.disabledAt!==null)return accessReply({error:'sign_in_required'},401);
+  const available=validEmail(member.email||'') && mailReady(env);
+  if(request.method==='GET') {
+    const stored=await db.prepare('SELECT 1 FROM volna_passwords WHERE account_id=?').bind(member.id).first();
+    return accessReply({email:member.email||'',hasPassword:!!stored,available});
+  }
+  if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
+  const body=await accessInput(request,url);
+  if(!body || !['email','password'].includes(body.action))return accessReply({error:'invalid_request'},400);
+  if(!available)return accessReply({error:'mail_unavailable'},503);
+  const changingEmail=body.action==='email';
+  const email=changingEmail?cleanEmail(body.email):member.email;
+  if(!validEmail(email))return accessReply({error:'invalid_email'},400);
+  if(changingEmail && email===member.email)return accessReply({error:'same_email'},400);
+  const emailParams=[email,member.id,email,member.id];
+  if(!await loginAllowed(db,request,Date.now()))return accessReply({error:'try_later'},429);
+  if(changingEmail && !(await db.prepare('SELECT '+credentialEmailAvailable+' AS available').bind(...emailParams).first())?.available)
+    return accessReply({error:'email_taken'},409);
+  const purpose='credentials-'+body.action;
+  const key=await emailCodeKey(env);
+  const currentToken=sessionToken(request);
+  const currentDigest=currentToken?await accessDigest(currentToken):'';
+  const digestFor=(challenge,code,newCode)=>registrationDigest(key,JSON.stringify([purpose,member.id,member.revision,currentDigest,member.email,email,challenge,code,newCode]));
+  if(body.challenge===undefined) {
+    const challenge=crypto.randomUUID(), code=newEmailCode(), newCode=changingEmail?newEmailCode():'';
+    const deliveries=[[member.email,code,challenge]];
+    if(changingEmail)deliveries.push([email,newCode,challenge+'-new']);
+    return deliverAccountCodes(request,env,member,purpose,challenge,await digestFor(challenge,code,newCode),Date.now(),deliveries);
+  }
+  if(!validEmailChallenge(body) || (changingEmail && !/^\d{6}$/.test(typeof body.newCode==='string'?body.newCode:'')))
+    return accessReply({error:'invalid_code'},400);
+  if(!changingEmail && (typeof body.password!=='string' || body.password.length<8 || body.password.length>200))
+    return accessReply({error:'weak_password'},400);
+  const {challenge,code}=body;
+  if(!await consumeAccountCode(env,member.id,purpose,challenge,await digestFor(challenge,code,changingEmail?body.newCode:'')))
+    return accessReply({error:'invalid_code'},400);
+
+  // Keep the initiating session and make the credential write and revocation one transaction.
+  const committed='EXISTS (SELECT 1 FROM volna_members WHERE id=? AND credential_revision=?)';
+  const commitParams=[member.id,challenge];
+  const writeMember=db.prepare('UPDATE volna_members SET email=?,credential_revision=? WHERE id=? AND credential_revision=? '+
+    'AND disabled_at IS NULL '+(changingEmail?'AND '+credentialEmailAvailable+' ':'')+'RETURNING id')
+    .bind(email,challenge,member.id,member.revision,...(changingEmail?emailParams:[]));
+  const writes=[];
+  if(changingEmail) {
+    writes.push(db.prepare("UPDATE volna_identities SET subject=?,email=? WHERE provider='password' AND account_id=? AND "+committed)
+      .bind(email,email,member.id,...commitParams));
+  } else {
+    const salt=b64url(crypto.getRandomValues(new Uint8Array(16)));
+    writes.push(
+      db.prepare("INSERT INTO volna_identities(provider,subject,account_id,email,created_at) SELECT 'password',?,?,?,? WHERE "+committed+
+        " AND NOT EXISTS (SELECT 1 FROM volna_identities WHERE provider='password' AND account_id=?)")
+        .bind(email,member.id,email,Date.now(),...commitParams,member.id),
+      db.prepare('INSERT INTO volna_passwords(account_id,salt,hash,iterations) SELECT ?,?,?,? WHERE '+committed+
+        ' ON CONFLICT(account_id) DO UPDATE SET salt=excluded.salt,hash=excluded.hash,iterations=excluded.iterations')
+        .bind(member.id,salt,await passwordHash(body.password,salt),passwordIterations,...commitParams)
+    );
+  }
+  let saved;
+  try {
+    [saved]=await db.batch([writeMember,...writes,
+      db.prepare('DELETE FROM volna_sessions WHERE account_id=? AND token_digest<>? AND '+committed).bind(member.id,currentDigest,...commitParams),
+      db.prepare('DELETE FROM volna_two_step_codes WHERE account_id=? AND '+committed).bind(member.id,...commitParams),
+      db.prepare('DELETE FROM volna_app_pairs WHERE account_id=? AND '+committed).bind(member.id,...commitParams)
+    ]);
+  } catch(error) {
+    if(/UNIQUE/i.test(String(error?.message||error)))return accessReply({error:'email_taken'},409);
+    throw error;
+  }
+  if(!saved.results.length)return accessReply({error:'credentials_changed'},409);
+  return accessReply({ok:true,email});
 }
 // Old clients can still submit the former confirmation screen.
 async function finishMusicOnboarding(request,url,account) {
@@ -314,10 +416,13 @@ async function redeemAppPair(request,url,env) {
   if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
   const body=await accessInput(request,url);
   if(!body || !validPair(body.pair))return accessReply({error:'invalid_request'},400);
-  const row=await env.DB.prepare('DELETE FROM volna_app_pairs WHERE pair_digest=? AND expires_at>? RETURNING account_id AS id')
+  const row=await env.DB.prepare('DELETE FROM volna_app_pairs WHERE pair_digest=? AND expires_at>? RETURNING account_id AS id,'+
+    '(SELECT credential_revision FROM volna_members WHERE id=account_id) AS revision')
     .bind(await pairDigest(body.pair,request),Date.now()).first();
   if(!row)return accessReply({pending:true},202);
-  return signedIn(env.DB,row.id);
+  const member=await memberState(env.DB,row.id);
+  if(member && member.revision!==row.revision)return accessReply({error:'credentials_changed'},409);
+  return signedIn(env.DB,row.id,member);
 }
 function legalPage(kind,language) {
   const privacy=kind==='privacy';
