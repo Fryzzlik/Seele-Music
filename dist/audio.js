@@ -114,7 +114,11 @@ export function createAudio(elements, callbacks) {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     if (!AudioContext) return;
     if (!context) {
-      try {context=new AudioContext();} catch {return;}
+      // Android (особенно телефоны на MediaTek: Tecno, Infinix, Nothing): обычный AudioContext берёт
+      // самый маленький буфер вывода, система не успевает его заполнять, и звук рвётся и трещит.
+      // 'playback' просит большой буфер. Само воспроизведение от этого не меняется.
+      const options=/Android/i.test(navigator.userAgent)?{latencyHint:'playback'}:undefined;
+      try {context=new AudioContext(options);} catch {return;}
       analyser = context.createAnalyser();
       analyser.fftSize = 512;
       analyser.smoothingTimeConstant = .76;
