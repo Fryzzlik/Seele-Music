@@ -93,6 +93,10 @@ dialog::backdrop { background: #000c; }
 .auth-tab.active{background:var(--control-hover);color:var(--text)}
 #password-auth input{margin-bottom:12px}
 .auth-hint{margin:-6px 0 12px;font-size:.82rem}
+.auth-link{display:block;margin:-4px 0 14px auto;padding:4px 0;border:0;background:none;color:var(--muted);font:inherit;font-size:.86rem;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.auth-link:hover,.auth-link:focus-visible{color:var(--text)}
+.auth-reset-hint{margin:0 0 14px}
+#auth-reset-back{width:100%;margin-top:10px}
 .music-steps{display:grid;gap:12px;padding:0;margin:20px 0;list-style:none;counter-reset:step}
 .music-steps li{display:grid;gap:6px;counter-increment:step}
 .music-steps li span{color:var(--muted);font-size:.85rem}
@@ -107,3 +111,4 @@ p b{color:var(--text)}
 .legal-links a{color:var(--muted)}
 .legal-page .access-card p{margin-top:.8rem}
 .field-hint{display:block;margin:-6px 0 12px;font-size:.8rem;color:var(--muted)}
+.access-card.resetting :is(.login-intro,.google-area,#google-webview,.auth-divider){display:none}

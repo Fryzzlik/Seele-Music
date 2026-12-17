@@ -1,5 +1,5 @@
 const accessAssets=new Set([
-  '/access.css','/access-ui.js','/access-ui-196.js','/compat.js','/assets/favicon.svg','/assets/icon-180.png','/assets/icon-192.png','/assets/icon-512.png',
+  '/access.css','/access-ui.js','/access-ui-196.js','/access-ui-197.js','/compat.js','/assets/favicon.svg','/assets/icon-180.png','/assets/icon-192.png','/assets/icon-512.png',
   '/manifest.webmanifest','/pwa.js','/service-worker.js','/offline.html','/youtube-window.html','/language.js','/language.css','/routes.js','/winter.js','/premium-bulk.js'
 ]);
 const readMethods=new Set(['GET','HEAD']);
@@ -58,6 +58,7 @@ const seeleApp = {
       if(path==='/api/auth/login')return await loginWithPassword(request,url,env);
       if(path==='/api/auth/google')return await loginWithGoogle(request,url,env);
       if(path==='/api/auth/login/code')return await finishTwoStepLogin(request,url,env);
+      if(path==='/api/auth/password/reset')return await resetPassword(request,url,env);
       if(path==='/api/auth/pair/redeem')return await redeemAppPair(request,url,env);
       if(readMethods.has(request.method) && (path==='/privacy' || path==='/terms'))return legalPage(path.slice(1),language);
       if(path==='/api/premium/webhook')return await premiumWebhook(request,env);

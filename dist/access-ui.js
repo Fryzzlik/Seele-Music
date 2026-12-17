@@ -23,6 +23,8 @@ const errors={
   invalid_handle:'Юзернейм: 3–24 символа, латинские буквы, цифры, _ и точка.',
   handle_taken:'Этот юзернейм уже занят. Попробуй другой.',
   wrong_password:'Неверная почта или пароль.',
+  reset_unknown:'Аккаунт с такой почтой не найден. Проверь адрес или зарегистрируйся.',
+  credentials_changed:'Данные аккаунта только что изменились. Начни заново.',
   google_account:'Эта почта зарегистрирована через Google. Нажми «Войти через Google».',
   google_failed:'Не удалось войти через Google. Попробуй ещё раз.',
   codes_disabled:'Вход по кодам отключён. Войди через Google или почту.'
@@ -70,14 +72,16 @@ if(passwordForm) {
   const updateStage=()=>{
     $('auth-credentials').hidden=!!pending;
     $('auth-verification').hidden=!pending;
-    const loginCode=pending?.login===true;
+    const loginCode=pending?.login===true, mode=passwordForm.dataset.mode;
     resend.hidden=loginCode;
     back.textContent=loginCode?'Начать вход заново':'Изменить почту';
-    submit.textContent=pending?(loginCode?'Подтвердить вход':'Подтвердить почту'):passwordForm.dataset.mode==='register'?'Получить код':'Войти';
+    submit.textContent=pending?(loginCode?'Подтвердить вход':pending.reset?'Сменить пароль и войти':'Подтвердить почту'):
+      mode==='register' || mode==='reset'?'Получить код':'Войти';
   };
   const clearVerification=()=>{
     pending=null;
     code.value='';
+    $('auth-new-password').value='';
     clearTimeout(resendTimer);
     resend.disabled=false;
     updateStage();
@@ -92,20 +96,37 @@ if(passwordForm) {
       tab.setAttribute('aria-selected',String(active));
     });
     passwordForm.querySelectorAll('.register-only').forEach(node=>{node.hidden=mode!=='register';});
+    passwordForm.querySelectorAll('.login-only').forEach(node=>{node.hidden=mode!=='login';});
+    passwordForm.querySelectorAll('.reset-only').forEach(node=>{node.hidden=mode!=='reset';});
+    // «Забыл пароль»: остаются только почта и код, вкладки «Вход / Регистрация» прячем.
+    $('auth-password-field').hidden=mode==='reset';
+    $('auth-password').required=mode!=='reset';
+    document.querySelector('.auth-tabs').hidden=mode==='reset';
+    passwordForm.closest('.access-card')?.classList.toggle('resetting',mode==='reset');
+    const title=document.querySelector('.login-title');
+    if(title)title.textContent=mode==='reset'?'Восстановление пароля':'Вход в Seele';
     $('auth-name').required=mode==='register';
     $('auth-password').autocomplete=mode==='register'?'new-password':'current-password';
     clearVerification();
   };
   document.querySelectorAll('[data-auth-tab]').forEach(tab=>tab.addEventListener('click',()=>setMode(tab.dataset.authTab)));
+  $('auth-forgot').addEventListener('click',()=>{
+    setMode('reset');
+    $('auth-email').focus();
+  });
+  $('auth-reset-back').addEventListener('click',()=>{
+    setMode('login');
+    $('auth-email').focus();
+  });
   back.addEventListener('click',()=>{
     if(submit.disabled)return;
     clearVerification();
     $('auth-email').focus();
   });
   const credentials=()=>({email:$('auth-email').value,password:$('auth-password').value,handle:$('auth-name').value});
-  async function requestCode(details) {
-    const result=await api('/api/auth/register',details,false);
-    pending={details,challenge:result.challenge};
+  async function requestCode(details,reset=false) {
+    const result=await api(reset?'/api/auth/password/reset':'/api/auth/register',details,false);
+    pending={details,challenge:result.challenge,reset};
     code.value='';
     status.textContent='Проверь почту. Код действует 10 минут.'+' ('+details.email+')';
     updateStage();
@@ -118,7 +139,7 @@ if(passwordForm) {
     if(!pending?.details || submit.disabled)return;
     submit.disabled=resend.disabled=true;
     message($('login-error'));
-    try {await requestCode(pending.details);}
+    try {await requestCode(pending.details,pending.reset);}
     catch(error) {
       message($('login-error'),errorText(error),true);
       resend.disabled=false;
@@ -131,14 +152,20 @@ if(passwordForm) {
     submit.disabled=true;
     message($('login-error'));
     try {
+      if(passwordForm.dataset.mode==='reset' && !pending){await requestCode({email:$('auth-email').value},true);return;}
       if(register && !pending){await requestCode(credentials());return;}
       if(pending && !/^\d{6}$/.test(code.value.trim())){
         message($('login-error'),'Введи шесть цифр из письма.',true);
         code.focus();return;
       }
+      if(pending?.reset && $('auth-new-password').value.length<8) {
+        message($('login-error'),'Пароль должен быть не короче 8 символов.',true);
+        $('auth-new-password').focus();return;
+      }
       if(pending) {
         const proof={challenge:pending.challenge,code:code.value.trim()};
         const result=pending.login?await api('/api/auth/login/code',proof,false):
+          pending.reset?await api('/api/auth/password/reset',{...pending.details,...proof,password:$('auth-new-password').value},false):
           await api('/api/auth/register',{...pending.details,...proof},false);
         afterLogin(result);
       } else {

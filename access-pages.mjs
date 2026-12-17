@@ -13,9 +13,9 @@ function accessPage(title,content,language,csp="default-src 'self'; base-uri 'no
     '<meta name="theme-color" content="#080808"><title>'+pageTitle+'</title>' +
     '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/assets/icon-180.png?v=3">' +
     '<meta name="apple-mobile-web-app-capable" content="yes"><script type="module" src="/pwa.js"></script>' +
-    '<link rel="icon" type="image/png" href="/assets/icon-192.png?v=3"><link rel="stylesheet" href="/access.css?v=8">' +
+    '<link rel="icon" type="image/png" href="/assets/icon-192.png?v=3"><link rel="stylesheet" href="/access.css?v=9">' +
     '<link rel="stylesheet" href="/language.css"><script type="module" src="/language.js"></script>'+
-    '<script src="/compat.js?v=4"></script><script type="module" src="/access-ui-196.js"></script></head><body>'+content+'</body></html>';
+    '<script src="/compat.js?v=4"></script><script type="module" src="/access-ui-197.js"></script></head><body>'+content+'</body></html>';
   return new Response(language==='ru'?html:localizeMarkup(html,translations[language],language),{
       headers:{...accountHeaders,'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'same-origin',
         'Content-Language':language,'Vary':'Cookie',
@@ -35,7 +35,7 @@ function loginPage(language,signedIn=false) {
           <p id="app-pair-status" class="access-message" role="status" hidden></p>
         </div>
         <h1 class="login-title">Вход в Seele</h1>
-        <p>Войди через Google или по почте. Нет аккаунта — он создастся сразу.</p>
+        <p class="login-intro">Войди через Google или по почте. Нет аккаунта — он создастся сразу.</p>
         <div id="google-area" class="google-area" hidden><div id="google-button"></div></div>
         <p id="google-webview" class="access-message" hidden>В приложении вход через Google недоступен — войди по почте и паролю.</p>
         <div class="auth-divider"><span>или по почте</span></div>
@@ -46,20 +46,30 @@ function loginPage(language,signedIn=false) {
         <form id="password-auth" data-mode="login" method="post" action="/login" novalidate>
           <div id="auth-credentials">
           <div class="register-only" hidden><label for="auth-name">Юзернейм</label><input id="auth-name" name="handle" maxlength="24" minlength="3" pattern="@?[A-Za-z0-9_][A-Za-z0-9_.]{2,23}" placeholder="@username" autocomplete="username" autocapitalize="none" spellcheck="false"><small class="field-hint">3–24 символа: латиница, цифры, _ и точка.</small></div>
+          <p class="reset-only auth-hint auth-reset-hint" hidden>Введи почту своего аккаунта — пришлём код для сброса пароля.</p>
           <label for="auth-email">Почта</label>
           <input id="auth-email" name="email" type="email" autocomplete="email" required>
+          <div id="auth-password-field">
           <label for="auth-password">Пароль</label>
           <input id="auth-password" name="password" type="password" minlength="8" autocomplete="current-password" required>
+          </div>
           <p class="register-only auth-hint" hidden>Минимум 8 символов.</p>
+          <button type="button" class="auth-link login-only" id="auth-forgot">Забыл пароль?</button>
           </div>
           <div id="auth-verification" hidden>
             <p id="auth-code-status" class="auth-hint" role="status"></p>
             <label for="auth-code">Код из письма</label>
             <input id="auth-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}">
+            <div class="reset-only" hidden>
+              <label for="auth-new-password">Новый пароль</label>
+              <input id="auth-new-password" type="password" minlength="8" maxlength="200" autocomplete="new-password">
+              <p class="auth-hint">Минимум 8 символов. После смены пароля Seele выйдет из аккаунта на всех других устройствах.</p>
+            </div>
             <button type="button" class="access-button" id="auth-resend">Отправить код ещё раз</button>
             <button type="button" class="access-button" id="auth-change-email">Изменить почту</button>
           </div>
           <button class="access-primary" type="submit">Войти</button>
+          <button type="button" class="access-button reset-only" id="auth-reset-back" hidden>Вернуться ко входу</button>
           <p id="login-error" class="access-message" role="alert" hidden></p>
         </form>
         <p class="legal-links"><a href="/privacy">Конфиденциальность</a> · <a href="/terms">Условия</a></p>
