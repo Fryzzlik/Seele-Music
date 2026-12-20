@@ -195,6 +195,24 @@ if(passwordForm) {
     updateStage();
     code.focus();
   }
+  // Добавление второго аккаунта: прошлый вход отложен, его можно вернуть кнопкой «Отмена».
+  if(params.get('add')==='1' && !pairing) {
+    document.querySelector('.login-title').textContent='Добавить аккаунт';
+    document.querySelector('.login-intro').textContent='Войди во второй аккаунт. Потом между ними можно переключаться в настройках.';
+    const back=document.createElement('button');
+    back.type='button';
+    back.className='access-button';
+    back.textContent='Отмена — вернуться в прошлый аккаунт';
+    back.addEventListener('click',async()=>{
+      back.disabled=true;
+      try {
+        const response=await fetch('/api/accounts/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',credentials:'same-origin',cache:'no-store'});
+        if(response.ok){location.replace('/');return;}
+        back.textContent='Прошлый аккаунт не найден — войди заново';
+      } catch {back.disabled=false;}
+    });
+    document.querySelector('.login-intro').after(back);
+  }
   if(pairing) {
     $('app-pair').hidden=false;
     document.querySelector('.login-title').hidden=true;
@@ -246,9 +264,12 @@ if(passwordForm) {
         sessionStorage.setItem('ongaku-pair',code);
         $('google-webview').hidden=false;
         $('google-webview').textContent='Откроется браузер. Войди там через Google, нажми «Подтвердить вход в приложении» и вернись сюда.';
-        const other=iosApp?location.origin:
-          location.hostname==='ongaku.vibe-code-project.online'?'https://ongaku.ongaku-danii.workers.dev':'https://ongaku.vibe-code-project.online';
-        location.href=other+'/login?app_pair='+code;
+        // Приложение открывает чужой адрес в обычном браузере. www.seele-music.cc сразу возвращает браузер
+        // на seele-music.cc, поэтому вход через Google идёт на основном адресе сайта.
+        const target=new URL(!iosApp && location.hostname==='seele-music.cc'?
+          'https://www.seele-music.cc/app-sign-in':'/login',location.origin);
+        target.searchParams.set('app_pair',code);
+        location.href=target.href;
         waitForApp(code);
       });
       $('google-area').replaceChildren(button);

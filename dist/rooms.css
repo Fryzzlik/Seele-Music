@@ -1,0 +1,227 @@
+/* «Комнаты»: панель справа поверх сайта, над плеером. */
+.top-rooms{position:relative}
+.top-rooms.active{color:var(--bright)}
+.room-badge{position:absolute;top:2px;right:0;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--accent);color:#fff;font-size:.6875rem;font-weight:800;line-height:17px;text-align:center}
+.room-panel{position:fixed;z-index:60;top:12px;right:12px;bottom:calc(var(--player) + 12px);width:min(400px,calc(100vw - 24px));display:flex;
+  border:1px solid color-mix(in srgb,var(--line) 80%,transparent);border-radius:22px;
+  background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(28px) saturate(1.3);-webkit-backdrop-filter:blur(28px) saturate(1.3);
+  box-shadow:0 24px 70px rgba(0,0,0,.45);animation:room-in .22s ease-out}
+@keyframes room-in{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
+.room-inner{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto;padding:18px 16px 14px;gap:12px}
+.room-head{display:flex;align-items:flex-start;gap:6px}
+.room-head>div{flex:1;min-width:0}
+.room-head h2{font-size:1.35rem;font-weight:800;letter-spacing:-.5px;overflow-wrap:anywhere}
+.room-head p{color:var(--muted);font-size:.8125rem;margin-top:2px}
+.room-panel h3{font-size:.8125rem;font-weight:700;color:var(--muted);margin:4px 0 8px}
+.room-create,.room-join,.room-invite,.room-recent{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:16px;background:color-mix(in srgb,var(--surface) 80%,transparent);border:1px solid var(--line)}
+.room-create h3,.room-join h3{color:var(--text);font-size:1rem;margin:0}
+.room-field{display:flex;flex-direction:column;gap:6px}
+.room-field span{font-size:.8125rem;color:var(--muted)}
+.room-panel input:not([type=checkbox]){width:100%;min-width:0;padding:11px 13px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+.room-perms{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.room-perms legend{font-size:.8125rem;color:var(--muted);margin-bottom:6px;padding:0}
+.room-perm{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 4px;cursor:pointer}
+.room-perm span{display:flex;align-items:center;gap:10px}
+.room-perm input{width:38px;height:22px;appearance:none;-webkit-appearance:none;border-radius:11px;background:var(--line);position:relative;cursor:pointer;transition:background .15s;flex:none}
+.room-perm input::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}
+.room-perm input:checked{background:var(--bright)}
+.room-perm input:checked::after{transform:translateX(16px);background:var(--bg)}
+.room-primary,.room-secondary,.room-danger,.room-add,.room-follow{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:11px 16px;border-radius:12px;font-weight:700}
+.room-primary{background:var(--text);color:var(--bg)}
+.room-secondary{background:var(--raised);color:var(--text)}
+.room-danger{background:rgba(255,90,120,.12);color:#ff7d97}
+.room-primary:hover,.room-secondary:hover,.room-add:hover{filter:brightness(1.12)}
+.room-primary:hover{color:var(--bg)}
+.room-play:hover{color:#111}
+.room-danger:hover{background:rgba(255,90,120,.2);color:#ff9aae}
+.small.room-secondary,.small.room-danger{padding:7px 11px;font-size:.8125rem;border-radius:10px}
+.small svg{width:16px;height:16px}
+.room-inline{display:flex;gap:8px}
+.room-recent-row{display:flex;align-items:center;gap:10px;padding:9px 6px;border-radius:10px;text-align:left}
+.room-recent-row:hover{background:var(--raised)}
+.room-now,.room-player{display:flex;align-items:center;gap:12px;padding:10px;border-radius:16px;background:color-mix(in srgb,var(--raised) 75%,transparent);position:relative;overflow:hidden}
+.room-now>span,.room-player-text{display:flex;flex-direction:column;min-width:0;flex:1}
+.room-now small{color:var(--muted)}
+.room-now b,.room-player-text b,.room-track-text b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.room-now em,.room-player-text em,.room-track-text em{font-style:normal;color:var(--muted);font-size:.8125rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.room-cover{width:48px;height:48px;border-radius:10px;overflow:hidden;flex:none;display:grid;place-items:center;background:var(--line);color:var(--muted)}
+.room-player .room-cover{width:58px;height:58px}
+.room-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.room-play{width:42px;height:42px;border-radius:50%;background:#fff;color:#111;display:grid;place-items:center;flex:none}
+.room-play:hover{color:#111;transform:scale(1.05)}
+.room-progress{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.08)}
+.room-progress i{display:block;height:100%;background:var(--bright);transition:width 1s linear}
+.room-follow{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--bright);border:1px solid color-mix(in srgb,var(--accent) 40%,transparent)}
+.room-people{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.room-people>b{margin-right:auto;font-size:.875rem}
+.room-faces{display:flex}
+.room-faces .room-avatar+.room-avatar{margin-left:-8px}
+.room-avatar{width:28px;height:28px;border-radius:50%;overflow:hidden;flex:none;display:grid;place-items:center;background:linear-gradient(135deg,var(--accent),#5b8cff);color:#fff;font-weight:800;font-size:.75rem;border:2px solid var(--panel)}
+.room-avatar.large{width:40px;height:40px;font-size:.9375rem}
+.room-avatar img{width:100%;height:100%;object-fit:cover}
+.room-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:13px;background:color-mix(in srgb,var(--bg) 60%,transparent)}
+.room-tabs button{padding:8px 4px;border-radius:10px;color:var(--muted);font-weight:700;font-size:.875rem;position:relative}
+.room-tabs button[aria-selected=true]{background:var(--raised);color:var(--text)}
+.room-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);vertical-align:middle}
+.room-body{display:flex;flex-direction:column;gap:10px;flex:1;min-height:0}
+.room-queue{display:flex;flex-direction:column;gap:2px}
+.room-track{display:flex;align-items:center;gap:6px;border-radius:12px;padding:4px}
+.room-track.current{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.room-track.played{opacity:.55}
+.room-track-main{display:flex;align-items:center;gap:10px;flex:1;min-width:0;text-align:left;padding:2px;border-radius:10px}
+button.room-track-main:disabled{opacity:1;cursor:default}
+.room-track-main .room-cover{width:42px;height:42px}
+.room-track-text{display:flex;flex-direction:column;min-width:0}
+.room-track-text small{display:flex;align-items:center;gap:4px;color:var(--dim);font-size:.75rem}
+.room-track-text small svg{width:13px;height:13px}
+.room-track-side{display:flex;align-items:center;gap:0;flex:none;color:var(--dim)}
+.room-track-side small{margin-right:4px}
+.room-track-side .icon-button{width:30px;height:30px;display:grid;place-items:center}
+.room-track-side svg{width:17px;height:17px}
+.room-add{margin-top:auto;background:var(--raised);width:100%}
+.room-note,.room-empty{color:var(--muted);font-size:.8125rem;text-align:center;padding:8px}
+.room-empty{padding:28px 8px}
+.room-picker{display:flex;flex-direction:column;gap:6px}
+.room-picker-head{display:flex;align-items:center;gap:6px}
+.room-picker-head svg{transform:rotate(90deg)}
+.room-filter{margin-bottom:4px}
+.room-picker-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px}
+.room-picker-row h3{margin:0}
+.room-picker .room-track-side .room-secondary{width:auto;height:auto}
+.room-chat{flex:1;min-height:160px;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px}
+.room-message{display:flex;gap:9px;align-items:flex-start}
+.room-message>div{min-width:0}
+.room-message p{overflow-wrap:anywhere;font-size:.9rem}
+.room-message-meta{font-size:.8125rem!important}
+.room-message-meta time{color:var(--dim);font-size:.75rem;margin-left:3px}
+.room-message.mine .room-message-meta b{color:var(--bright)}
+.room-system{text-align:center;color:var(--dim);font-size:.75rem;padding:2px 10px}
+.room-system b{color:var(--muted)}
+.room-compose{display:flex;gap:8px;align-items:center;position:sticky;bottom:0}
+.room-compose .icon-button{width:42px;height:42px;border-radius:12px;background:var(--text);color:var(--bg);display:grid;place-items:center;flex:none}
+.room-people-list{display:flex;flex-direction:column;gap:6px}
+.room-person{display:flex;align-items:center;gap:11px;padding:6px;border-radius:12px}
+.room-person>span{flex:1;min-width:0;display:flex;flex-direction:column}
+.room-person small{color:var(--muted)}
+.room-person b span{color:var(--dim);font-weight:500}
+.room-perms-view{padding:12px;border-radius:14px;background:color-mix(in srgb,var(--surface) 80%,transparent)}
+.room-perms-view p{display:flex;align-items:center;gap:9px;padding:5px 0;font-size:.875rem}
+.room-perms-view svg{width:16px;height:16px;color:var(--bright)}
+.room-invite p{font-size:.875rem}
+.room-invite p span{color:var(--muted)}
+.room-actions{display:flex;justify-content:center}
+@media (max-width:760px){
+  .room-panel{top:auto;left:0;right:0;bottom:0;width:auto;height:min(86dvh,720px);border-radius:22px 22px 0 0;z-index:200;animation-name:room-up}
+  @keyframes room-up{from{opacity:0;transform:translateY(30px)}to{opacity:1;transform:none}}
+  .room-inner{padding-bottom:calc(14px + env(safe-area-inset-bottom))}
+}
+
+/* Телефон, медиатека: с «Перекрасить весь Seele» или Liquid Glass у карточек появляется рамка и фон.
+   Без отступов текст упирался в край и вылезал за рамку (особенно с крупным шрифтом в настройках телефона). */
+@media (max-width:760px){
+  :root:is([data-paint="on"],[data-glass="on"]) .library-grid .library-card{padding:6px 6px 8px!important;overflow:hidden}
+  :root:is([data-paint="on"],[data-glass="on"]) .library-grid .library-card .cover{border-radius:clamp(8px,calc(var(--radius) - 6px),16px)}
+  :root:is([data-paint="on"],[data-glass="on"]) .library-grid .library-card strong{margin:8px 2px 2px}
+  :root:is([data-paint="on"],[data-glass="on"]) .library-grid .library-card small{margin:0 2px}
+  .library-grid .library-card :is(strong,small),.track :is(strong,small,.track-title,.track-artist){min-width:0;overflow:hidden;text-overflow:ellipsis}
+}
+
+/* Разделы панели «Общение»: комната, общий чат, личные */
+.room-sections{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:14px;background:color-mix(in srgb,var(--bg) 65%,transparent);flex:none}
+.room-sections button{display:flex;align-items:center;justify-content:center;gap:5px;padding:8px 4px;border-radius:10px;color:var(--muted);font-weight:700;font-size:.8125rem;min-width:0}
+.room-sections button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.room-sections button[aria-selected=true]{background:var(--raised);color:var(--text)}
+.room-count{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--bright);color:var(--bg);font-style:normal;font-size:.6875rem;font-weight:800;flex:none}
+.room-name{padding:0;font-weight:700;color:var(--text)}
+.room-name:hover{text-decoration:underline}
+.room-tag{display:inline-block;padding:1px 6px;border-radius:6px;background:var(--bright);color:var(--bg);font-size:.625rem;font-weight:800;vertical-align:1px}
+.room-message-tool{margin-left:4px;width:20px;height:20px;display:inline-grid;place-items:center;vertical-align:middle;color:var(--dim);opacity:.5}
+.room-message-tool:hover{opacity:1;color:#ff7d97}
+.room-message-tool svg{width:13px;height:13px}
+.room-text{white-space:pre-wrap}
+.room-menu{display:flex;flex-direction:column;gap:2px;margin-top:6px;padding:4px;border-radius:12px;background:var(--raised);width:fit-content;max-width:100%}
+.room-menu button{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:9px;font-size:.8125rem;text-align:left}
+.room-menu button:hover{background:color-mix(in srgb,var(--text) 8%,transparent)}
+.room-menu button.danger{color:#ff7d97}
+.room-menu svg{width:16px;height:16px}
+.room-day{align-self:center;padding:3px 10px;border-radius:9px;background:color-mix(in srgb,var(--raised) 70%,transparent);color:var(--dim);font-size:.6875rem!important}
+.room-hint{color:var(--dim);font-size:.6875rem;text-align:center;margin-top:-4px}
+.room-lock{display:flex;gap:10px;align-items:flex-start;padding:11px 12px;border-radius:14px;background:color-mix(in srgb,var(--bright) 10%,transparent);color:var(--muted);font-size:.8125rem}
+.room-lock svg{color:var(--bright);flex:none}
+.room-threads{display:flex;flex-direction:column;gap:2px}
+.room-thread{display:flex;align-items:center;gap:11px;padding:8px;border-radius:12px;text-align:left;width:100%}
+.room-thread:hover{background:var(--raised)}
+.room-thread>span:not(.room-avatar){flex:1;min-width:0;display:flex;flex-direction:column}
+.room-thread>.room-avatar{flex:none}
+.room-thread b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.room-thread small{color:var(--dim)}
+.room-thread .room-avatar{width:40px;height:40px;font-size:.9375rem}
+.room-head .room-avatar{width:36px;height:36px;margin-top:2px}
+.room-head>.icon-button:first-child svg{transform:rotate(90deg)}
+.room-dm-title{font-size:1.1rem!important}
+.room-head p svg{width:13px;height:13px;vertical-align:-2px;margin-right:3px;color:var(--bright)}
+.room-dm-tools{display:flex;gap:8px;flex-wrap:wrap}
+.room-code{display:flex;flex-direction:column;gap:6px;padding:11px 12px;border-radius:14px;background:var(--raised);font-size:.8125rem;color:var(--muted)}
+.room-code b{font-family:ui-monospace,Consolas,monospace;font-size:1rem;letter-spacing:1px;color:var(--text);word-spacing:6px}
+.room-dm{gap:6px}
+.room-bubble{max-width:82%;align-self:flex-start;padding:8px 11px 6px;border-radius:16px 16px 16px 5px;background:var(--raised)}
+.room-bubble.mine{align-self:flex-end;border-radius:16px 16px 5px 16px;background:color-mix(in srgb,var(--bright) 22%,var(--raised))}
+.room-bubble p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9rem}
+.room-bubble em{color:var(--dim);font-size:.8125rem}
+.room-bubble time{display:block;text-align:right;color:var(--dim);font-size:.6875rem;margin-top:2px}
+.room-person .room-secondary.small{margin-left:auto}
+
+/* Профиль по нажатию, поиск людей, код комнаты */
+.room-face{padding:0;border-radius:50%;flex:none;align-self:flex-start}
+.room-face:hover .room-avatar{filter:brightness(1.15)}
+.room-search{display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--muted)}
+.room-search svg{width:18px;height:18px;flex:none}
+.room-panel .room-search input{border:0!important;background:none!important;padding:11px 0!important}
+.room-search input:focus-visible{outline:none}
+.room-search:focus-within{outline:2px solid var(--bright);outline-offset:2px}
+.room-found{gap:8px}
+.room-found .room-face .room-avatar{width:40px;height:40px;font-size:.9375rem}
+.room-found small{color:var(--dim)}
+.room-code-row{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:13px;background:color-mix(in srgb,var(--raised) 70%,transparent)}
+.room-code-row span{color:var(--muted);font-size:.8125rem}
+.room-code-row b{font-family:ui-monospace,Consolas,monospace;font-size:1.05rem;letter-spacing:1.5px;margin-right:auto;user-select:all}
+.room-link-field{display:flex;flex-direction:column;gap:5px;font-size:.8125rem;color:var(--muted)}
+.room-person .room-secondary.small+.room-secondary.small{margin-left:0}
+
+/* Несколько аккаунтов на устройстве */
+.account-switcher{display:grid;gap:10px;margin-bottom:6px}
+.account-list{display:grid;gap:6px}
+.account-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:14px;background:color-mix(in srgb,var(--raised) 70%,transparent);min-width:0}
+.account-row.current{outline:1px solid color-mix(in srgb,var(--text) 22%,transparent)}
+.account-face{width:38px;height:38px;border-radius:50%;flex:none;display:grid;place-items:center;overflow:hidden;background:var(--raised);font-weight:700}
+.account-face img{width:100%;height:100%;object-fit:cover}
+.account-text{display:flex;flex-direction:column;min-width:0;margin-right:auto}
+.account-text b,.account-text small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.account-text small{color:var(--muted);font-size:.8125rem}
+.account-badge{font-size:.75rem;color:var(--muted);flex:none}
+.account-row .outline-button{flex:none}
+.account-switcher>.outline-button{justify-self:start}
+.premium-owner-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.premium-owner-head h3{margin:0}
+.account-setting>h3{margin-top:18px}
+
+/* Переход между «Комнатой», «Общим чатом» и «Личными» */
+.room-sections{position:relative;isolation:isolate}
+.room-sections::before{content:"";position:absolute;z-index:-1;top:4px;bottom:4px;left:4px;width:calc((100% - 16px) / 3);border-radius:10px;
+  background:var(--raised);box-shadow:0 2px 10px rgba(0,0,0,.18);transform:translateX(calc(var(--at,0) * (100% + 4px)))}
+.room-sections button,.room-sections button[aria-selected=true]{background:none;transition:color .25s ease}
+.room-sections::before{will-change:transform}
+.room-sections[data-move]::before{animation:room-pill .26s cubic-bezier(.32,.72,.24,1)}
+@keyframes room-pill{from{transform:translateX(calc(var(--from,0) * (100% + 4px)))}}
+.room-inner[data-enter=right]>:not(.room-sections),.room-inner[data-enter=left]>:not(.room-sections){animation:room-fade .18s ease-out}
+@keyframes room-fade{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){
+  .room-sections[data-move]::before,.room-inner[data-enter]>:not(.room-sections){animation:none}
+}
+
+/* Производительность: размытие фона под панелью пересчитывается на каждом кадре. */
+.room-panel{backdrop-filter:blur(16px) saturate(1.2);-webkit-backdrop-filter:blur(16px) saturate(1.2)}
+.room-inner{contain:layout paint}
+@media (max-width:760px){
+  .room-panel{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--panel)}
+}

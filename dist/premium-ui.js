@@ -392,9 +392,15 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
       '<h3>Выдать часы прослушивания</h3><form class="premium-owner-form hours-form"><input class="field" id="hours-person" placeholder="@юзернейм" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="40" aria-label="Никнейм" required>'+
       '<input class="field hours-input" id="hours-amount" type="number" step="0.5" min="-100000" max="100000" value="10" aria-label="Часы" required><span class="hours-unit">ч</span>'+
       '<button class="primary-button" type="submit">Выдать</button></form><p class="listener-status hours-status" role="status">Можно и себе. Минус перед числом — забрать часы.</p>'+
-      '<h3>У кого есть Premium</h3><div class="premium-owner-list" role="status">Загружаем…</div></section>';
+      '<div class="premium-owner-head"><h3>У кого есть Premium</h3><button type="button" class="text-button" data-owner-list-toggle aria-expanded="'+!ownerListHidden()+'">'+(ownerListHidden()?'Показать':'Скрыть')+'</button></div>'+
+      '<div class="premium-owner-list" role="status"'+(ownerListHidden()?' hidden':'')+'>Загружаем…</div></section>';
+  }
+  // Список «У кого есть Premium» можно скрыть; выбор запоминается на этом устройстве.
+  function ownerListHidden() {
+    try {return localStorage.getItem('seele-owner-premium-list')==='hidden';} catch {return false;}
   }
   async function fillOwnerList(box) {
+    if(ownerListHidden())return;
     try {
       const {people}=await session.premiumList();
       if(!box.isConnected)return;
@@ -441,6 +447,14 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
     const form=panel.querySelector('form'), out=form.nextElementSibling, list=panel.querySelector('.premium-owner-list');
     fillOwnerList(list);
     bindBulkPremium(panel,()=>fillOwnerList(list));
+    panel.querySelector('[data-owner-list-toggle]')?.addEventListener('click',event=>{
+      const hide=!ownerListHidden();
+      try {localStorage.setItem('seele-owner-premium-list',hide?'hidden':'shown');} catch {}
+      event.currentTarget.textContent=hide?'Показать':'Скрыть';
+      event.currentTarget.setAttribute('aria-expanded',String(!hide));
+      list.hidden=hide;
+      if(!hide){list.textContent='Загружаем…';fillOwnerList(list);}
+    });
     const syncAmount=bindTerm(form);
     form.addEventListener('submit',async event=>{
       event.preventDefault();

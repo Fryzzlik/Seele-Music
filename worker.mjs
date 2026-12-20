@@ -1,5 +1,5 @@
 const accessAssets=new Set([
-  '/access.css','/access-ui.js','/access-ui-196.js','/access-ui-197.js','/compat.js','/assets/favicon.svg','/assets/icon-180.png','/assets/icon-192.png','/assets/icon-512.png',
+  '/access.css','/access-ui.js','/access-ui-196.js','/access-ui-197.js','/access-ui-198.js','/access-ui-199.js','/access-ui-200.js','/compat.js','/assets/favicon.svg','/assets/icon-180.png','/assets/icon-192.png','/assets/icon-512.png',
   '/manifest.webmanifest','/pwa.js','/service-worker.js','/offline.html','/youtube-window.html','/language.js','/language.css','/routes.js','/winter.js','/premium-bulk.js'
 ]);
 const readMethods=new Set(['GET','HEAD']);
@@ -48,6 +48,21 @@ const seeleApp = {
     const language=selectedLanguage(request);
     const translate=phrase=>translations[language]?.[phrase]??phrase;
     try {
+      // Вход через Google из приложения: приложение открывает www.seele-music.cc в обычном браузере
+      // (для него это чужой адрес), а сайт сразу возвращает браузер на seele-music.cc/login.
+      if(readMethods.has(request.method) && url.hostname==='www.seele-music.cc' &&
+        (path==='/app-sign-in' || path==='/login')) {
+        const pair=url.searchParams.get('app_pair');
+        if(path==='/app-sign-in' && !validPair(pair))return accessReply({error:'invalid_request'},400);
+        const login=new URL('https://seele-music.cc/login');
+        if(validPair(pair))login.searchParams.set('app_pair',pair);
+        else {
+          const next=playerReturn(url.searchParams.get('next'));
+          if(next)login.searchParams.set('next',next);
+        }
+        return new Response(null,{status:303,headers:{Location:login.href,
+          'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+      }
       if(path==='/api/access/login')return accessReply({error:'codes_disabled'},410);
       if(path==='/api/auth/config')return authConfig(env);
       if(path==='/api/site/winter' && request.method==='GET')return await winterTheme(request,url,env.DB);
@@ -63,6 +78,7 @@ const seeleApp = {
       if(readMethods.has(request.method) && (path==='/privacy' || path==='/terms'))return legalPage(path.slice(1),language);
       if(path==='/api/premium/webhook')return await premiumWebhook(request,env);
       if(path==='/api/access/logout')return await endSession(request,url,env);
+      if(path==='/api/accounts' || path.startsWith('/api/accounts/'))return await switchAccounts(request,url,env);
       if(path==='/api/admin/owner-code')return await manageOwnerCode(request,url,env);
       if(path==='/api/admin/members')return await manageMembers(request,url,env);
       if(readMethods.has(request.method) && accessAssets.has(path))return serveVolnaAsset(request,path);
@@ -78,6 +94,8 @@ const seeleApp = {
         if(path==='/api/admin/creator-badge')return await setCreatorBadge(request,url,env,account);
         if(path.startsWith('/api/community/'))return await communityApi(request,url,env.DB,account);
         if(path==='/api/devices/socket')return await deviceSocket(request,url,env,account);
+        if(path==='/api/chat/socket')return await chatSocket(request,url,env,account);
+        if(path==='/api/rooms' || path==='/api/rooms/socket')return await roomsApi(request,url,env,account);
         if(path==='/api/premium')return await premiumStatus(request,env,account);
         if(path==='/api/premium/checkout')return await premiumCheckout(request,url,env,account);
         if(path==='/api/premium/portal')return await premiumPortal(request,url,env,account);

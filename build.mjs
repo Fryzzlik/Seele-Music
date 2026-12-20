@@ -31,7 +31,12 @@ for(const language of Object.keys(localized)) {
 // Cloudflare can retain static scripts by path even after their query version changes.
 assets['/now-216.css']=assets['/now.css'];
 assets['/transport-220.css']=assets['/transport.css'];
-for(const [name,version] of [['/app.js',224],['/app.js',225],['/access-ui.js',196],['/access-ui.js',197],['/audio.js',224],['/audio.js',225],['/music.js',208],['/music.js',214],['/downloads.js',208],['/listener-ui.js',194],['/premium-ui.js',194]]) {
+assets['/rooms-2.css']=assets['/rooms.css'];
+assets['/rooms-3.css']=assets['/rooms.css'];
+assets['/rooms-4.css']=assets['/rooms.css'];
+assets['/rooms-5.css']=assets['/rooms.css'];
+assets['/rooms-6.css']=assets['/rooms.css'];
+for(const [name,version] of [['/app.js',224],['/app.js',225],['/app.js',226],['/app.js',227],['/app.js',228],['/app.js',229],['/app.js',230],['/app.js',231],['/rooms.js',2],['/rooms.js',3],['/rooms.js',4],['/chat.js',2],['/access-ui.js',196],['/access-ui.js',197],['/access-ui.js',198],['/access-ui.js',199],['/access-ui.js',200],['/audio.js',224],['/audio.js',225],['/music.js',208],['/music.js',214],['/downloads.js',208],['/listener-ui.js',194],['/listener-ui.js',195],['/premium-ui.js',194],['/premium-ui.js',195]]) {
   const versioned=name.replace('.js','-'+version+'.js');
   assets[versioned]=assets[name];
   for(const variant of Object.values(localized))variant[versioned]=variant[name];
@@ -86,6 +91,8 @@ const worker = [
   'const localized='+JSON.stringify(localized)+';\nconst translations='+JSON.stringify(translations)+';',
   await readFile(new URL('./premium.mjs',import.meta.url),'utf8'),
   await readFile(new URL('./devices.mjs',import.meta.url),'utf8'),
+  await readFile(new URL('./rooms.mjs',import.meta.url),'utf8'),
+  await readFile(new URL('./chat.mjs',import.meta.url),'utf8'),
   await readFile(new URL('./worker.mjs',import.meta.url),'utf8')
 ].join('\n');
 await writeFile(index,worker);

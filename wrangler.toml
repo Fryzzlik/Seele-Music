@@ -30,3 +30,19 @@ class_name = "DeviceHub"
 [[migrations]]
 tag = "devices-v1"
 new_sqlite_classes = ["DeviceHub"]
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "RoomHub"
+
+[[migrations]]
+tag = "rooms-v1"
+new_sqlite_classes = ["RoomHub"]
+
+[[durable_objects.bindings]]
+name = "CHAT"
+class_name = "ChatHub"
+
+[[migrations]]
+tag = "chat-v1"
+new_sqlite_classes = ["ChatHub"]

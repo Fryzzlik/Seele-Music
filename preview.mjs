@@ -39,7 +39,35 @@ export function previewDatabase() {
 if (import.meta.main) {
   const port = Number(process.env.VOLNA_PREVIEW_PORT || 4317);
   const origin = 'http://127.0.0.1:' + port;
-  const env={DB:previewDatabase(),VOLNA_TRUST_OAI_HEADERS:'1',VOLNA_OWNER_ID:'local-preview-owner',VOLNA_INVITE_SECRET:randomBytes(32).toString('hex')};
+  // «Комнаты» в превью: те же RoomHub, хранилище в памяти.
+  const roomHubs=new Map();
+  const roomHub=async name=>{
+    if(!roomHubs.has(name)) {
+      const {RoomHub}=await import('./dist/server/index.js');
+      const sockets=new Set(), kept=new Map();
+      const hub=new RoomHub({acceptWebSocket:socket=>sockets.add(socket),getWebSockets:()=>[...sockets],
+        storage:{get:async key=>kept.get(key),put:async(key,value)=>{kept.set(key,structuredClone(value));},deleteAll:async()=>kept.clear()}});
+      hub.previewSockets=sockets;
+      roomHubs.set(name,hub);
+    }
+    return roomHubs.get(name);
+  };
+  const rooms={idFromName:name=>name,get:name=>({fetch:async request=>(await roomHub(name)).fetch(request)})};
+  // «Общение» в превью: общий чат и личные сообщения, хранилище в памяти.
+  let chatHub=null;
+  const previewStorage=()=>{
+    const kept=new Map();
+    return {get:async key=>structuredClone(kept.get(key)),put:async(key,value)=>{kept.set(key,structuredClone(value));},
+      delete:async keys=>{for(const key of [].concat(keys))kept.delete(key);},deleteAll:async()=>kept.clear(),
+      list:async({prefix='',reverse=false,limit=Infinity}={})=>{let keys=[...kept.keys()].filter(key=>key.startsWith(prefix)).sort();if(reverse)keys.reverse();
+        return new Map(keys.slice(0,limit).map(key=>[key,structuredClone(kept.get(key))]));}};
+  };
+  const chatSockets=new Set();
+  const getChatHub=async()=>{
+    if(!chatHub){const {ChatHub}=await import('./dist/server/index.js');chatHub=new ChatHub({acceptWebSocket:socket=>chatSockets.add(socket),getWebSockets:()=>[...chatSockets],storage:previewStorage()});}
+    return chatHub;
+  };
+  const env={ROOMS:rooms,DB:previewDatabase(),VOLNA_TRUST_OAI_HEADERS:'1',VOLNA_OWNER_ID:'local-preview-owner',VOLNA_INVITE_SECRET:randomBytes(32).toString('hex')};
   const server = createServer(async (req, res) => {
     try {
       const headers = new Headers(req.headers);
@@ -67,6 +95,40 @@ if (import.meta.main) {
     const wss=new WebSocketServer({noServer:true});
     server.on('upgrade',(req,socket,head)=>{
       const url=new URL(req.url,origin);
+      if(url.pathname==='/api/chat/socket' && req.headers.origin===origin) {
+        wss.handleUpgrade(req,socket,head,async ws=>{
+          const hub=await getChatHub();
+          let attachment=null;
+          ws.serializeAttachment=value=>{attachment=value;};
+          ws.deserializeAttachment=()=>attachment;
+          ws.on('message',data=>{const text=String(data);if(text==='ping')ws.send('pong');else hub.webSocketMessage(ws,text);});
+          ws.on('close',()=>{chatSockets.delete(ws);hub.webSocketClose(ws);});
+          const as=/(?:^|;\s*)preview_as=([^;]+)/.exec(req.headers.cookie||'')?.[1];
+          const name=as?decodeURIComponent(as).slice(0,40):'Владелец';
+          let key=null;
+          if(!as)try {key=(await env.DB.prepare('SELECT handle FROM volna_listener_profiles WHERE account_id=?').bind(env.VOLNA_OWNER_ID).first())?.handle||null;} catch {}
+          await hub.accept(ws,{id:as?'preview:'+name:env.VOLNA_OWNER_ID,name,key,avatar:null,admin:!as});
+        });
+        return;
+      }
+      if(url.pathname==='/api/rooms/socket' && req.headers.origin===origin && /^[a-z2-9]{8}$/.test(url.searchParams.get('code')||'')) {
+        wss.handleUpgrade(req,socket,head,async ws=>{
+          const hub=await roomHub('room:'+url.searchParams.get('code'));
+          let attachment=null;
+          ws.serializeAttachment=value=>{attachment=value;};
+          ws.deserializeAttachment=()=>attachment;
+          ws.on('message',data=>{const text=String(data);if(text==='ping')ws.send('pong');else hub.webSocketMessage(ws,text);});
+          ws.on('close',()=>{hub.previewSockets.delete(ws);hub.webSocketClose(ws);});
+          // В превью второго участника можно открыть с ?as=Имя в адресе страницы (передаётся через куку preview_as).
+          const as=/(?:^|;\s*)preview_as=([^;]+)/.exec(req.headers.cookie||'')?.[1];
+          const name=as?decodeURIComponent(as).slice(0,40):'Владелец';
+          let key=null;
+          if(!as)try {key=(await env.DB.prepare('SELECT handle FROM volna_listener_profiles WHERE account_id=?').bind(env.VOLNA_OWNER_ID).first())?.handle||null;} catch {}
+          const refused=await hub.accept(ws,{id:as?'preview:'+name:env.VOLNA_OWNER_ID,name,key,avatar:null});
+          if(refused)ws.close(1008,refused.text);
+        });
+        return;
+      }
       if(url.pathname!=='/api/devices/socket' || req.headers.origin!==origin){socket.destroy();return;}
       wss.handleUpgrade(req,socket,head,ws=>{
         let attachment=null;

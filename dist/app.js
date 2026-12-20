@@ -14,15 +14,17 @@ import {communityAudioUrl,communityRequest,isCommunityCover,prepareCommunityCove
 import {createAndroidAudio} from './android-audio.js?v=4';
 import {watchWinterTheme,winterPreference,setWinterPreference} from './winter.js?v=2';
 import {bindCredentialSettings} from './credentials.js';
+import {bindAccountSwitcher} from './accounts.js';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
+import {createRooms} from './rooms-4.js';
 import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute} from './routes.js?v=3';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
 import {createLyricsView} from './lyrics.js?v=4';
 import {createListenerSession} from './listener.js?v=10';
-import {createListenerViews} from './listener-ui-194.js';
-import {creatorBadge} from './premium-ui-194.js';
+import {createListenerViews} from './listener-ui-195.js';
+import {creatorBadge} from './premium-ui-195.js';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-208.js';
 import {playlistCoverStorage} from './playlist-covers.js?v=1';
@@ -142,6 +144,7 @@ function seekableDuration(state=audio.state) {
 }
 
 function seekCurrent(time) {
+  if(rooms.onSeek(time))return;
   const duration=seekableDuration();
   if(duration && Number.isFinite(time))audio.seek(Math.min(duration,Math.max(0,time)));
 }
@@ -160,6 +163,25 @@ const youtubePopOut=$('#browser-youtube-popout');
 if(youtubePopOut && window.documentPictureInPicture)youtubePopOut.hidden=false;
 const audio = createAudio({audio:primaryAudio,standby:$('#audio-next'),frame:$('#provider-playback'),android:androidAudio,browserVideo},
   {update:refreshPlayer,ended:onEnd,error:onPlaybackError,message:toast,androidTrack:adoptAndroidTrack});
+// «Комнаты»: общая очередь с другими людьми. Комната говорит, что играет, а плеер включает это обычным способом.
+const rooms=createRooms({
+  toast,artUrl,cleanTrack:cleanRemoteTrack,
+  play:(track,list)=>{cancelWave();setQueue(track,list.length?list:[track]);playback.context='Комната';startTrack(track);},
+  pause:()=>{if(playback.loading)stopPlayback({keepControls:true});else audio.pause();},
+  resume:()=>{if(audio.state.mode){if(!audio.state.isPlaying)audio.resume();}else if(playback.current)startTrack(playback.current);},
+  seek:time=>audio.seek(time),
+  time:()=>audio.state.time||0,
+  total:()=>audio.state.total||Number(playback.current?.duration)||0,
+  isPlaying:()=>!!audio.state.isPlaying,
+  loading:()=>!!playback.loading,
+  seekable:()=>seekableDuration()>0,
+  currentTrack:()=>playback.current||null,
+  unlock:()=>audio.unlock(),
+  likes:()=>visibleTracks(data.likes||[]),
+  playlists:()=>data.playlists.map(item=>({name:item.name,tracks:visibleTracks(item.tracks||[])})).filter(item=>item.tracks.length),
+  // Вошёл в комнату или вышел: на странице появляется или пропадает «Всё в комнату».
+  changed:()=>{if(['likes','playlist','published-playlist','search'].includes(view.name))renderPage();},
+});
 function enableBrowserVideoDrag(panel,handle) {
   let drag;
   const place=(left,top)=>{
@@ -313,6 +335,8 @@ function classActive(flag) { return flag ? ' active' : ''; }
 function chip(text,action,selected,attrs = '') {
   return '<button class="chip' + classActive(selected) + '" data-action="' + action + '" aria-pressed="' + !!selected + '" ' + attrs + '>' + text + '</button>';
 }
+// «Всё в комнату»: кнопка видна, только когда ты в комнате.
+const roomAllButton=()=>rooms.active()?btn('Всё в комнату','room-add-all','room'):'';
 function btn(text,action,glyph,primary = false,attrs = '') {
   return '<button class="' + (primary ? 'primary-button' : 'outline-button') + '" data-action="' + action + '" ' + attrs + '>' +
     (glyph ? icon(glyph) : '') + text + '</button>';
@@ -916,7 +940,7 @@ function renderPage() {
       const playlistUrl=collection.type==='playlist'?collection.url:'';
       const actions=(playlistUrl?playlistLikeButton(playlistUrl)+playlistCoverButton(playlistUrl):'')+
         (list.length?btn('Слушать','play-search-collection','play')+
-          btn('Добавить треки в плейлист','add-collection-to-playlist','plus')+collectionLikeButton(list):'');
+          btn('Добавить треки в плейлист','add-collection-to-playlist','plus')+roomAllButton()+collectionLikeButton(list):'');
       page.innerHTML=head(collection.name||'Коллекция',[platforms[collection.platform],list.length?list.length+' доступных треков':''].filter(Boolean).join(' · '),
         back+actions+original,playlistUrl?playlistArtwork(playlistUrl):'')+
         (collection.partial ? '<p class="page-status">Показаны доступные треки с этой страницы источника.</p>' : '')+
@@ -935,8 +959,8 @@ function renderPage() {
   if (view.name === 'settings') { renderSettings(); return; }
   const playlist = data.playlists.find(p => p.id === view.playlist);
   const title = view.name === 'group' ? view.playlist : view.name === 'playlist' ? playlist?.name || 'Плейлист' : view.name === 'likes' ? 'Мои лайки' : 'История';
-  const actions = view.name === 'likes' ? btn('Случайные из лайков','shuffle-likes','shuffle',true)+btn('Перемешать список','reorder-likes','shuffle')+btn('Аккаунт','account','person')+btn('Лайкнуть по ссылке','bulk','heart')+btn('Импорт','import','download')+btn('Новый плейлист','new-playlist','plus') :
-    view.name === 'playlist' && playlist ? btn('Слушать плейлист','play-local-collection','play')+
+  const actions = view.name === 'likes' ? btn('Случайные из лайков','shuffle-likes','shuffle',true)+btn('Перемешать список','reorder-likes','shuffle')+btn('Аккаунт','account','person')+btn('Лайкнуть по ссылке','bulk','heart')+btn('Импорт','import','download')+btn('Новый плейлист','new-playlist','plus')+roomAllButton() :
+    view.name === 'playlist' && playlist ? btn('Слушать плейлист','play-local-collection','play')+roomAllButton()+
       collectionLikeButton(playlist.tracks)+btn('Скопировать список','copy-playlist','list-music')+
       (!offlineMode?btn(playlist.published?'Обновить публикацию':'Опубликовать плейлист','publish-playlist','link')+
         (playlist.published?btn('Открыть публикацию','view-published-playlist','folder'):''):'')+
@@ -966,6 +990,7 @@ function renderSettings() {
     '<div class="settings-stack"><section class="setting">'+languagePicker('Язык интерфейса')+'</section>'+
     '<section class="setting account-setting"><h2>Аккаунт</h2><div class="listener-nav">'+
     '<button class="outline-button" data-view="profile">'+icon('person')+'Мой профиль</button></div>'+
+    (offlineMode?'':'<h3>Аккаунты на этом устройстве</h3><div class="account-switcher" id="account-switcher"></div>')+
     (offlineMode?'':'<div id="account-credentials"><h3>Почта и пароль</h3><p class="studio-note" data-current-email></p>'+
       '<div class="listener-nav"><button type="button" class="outline-button" data-change-email disabled>Изменить почту</button>'+
       '<button type="button" class="outline-button" data-change-password disabled>Изменить пароль</button></div>'+
@@ -979,6 +1004,7 @@ function renderSettings() {
   if(!offlineMode) {
     bindEmailTwoStep();
     bindCredentialSettings($('#account-credentials'),{modal,dialog,toast});
+    bindAccountSwitcher($('#account-switcher'),{esc,icon,toast,beforeLeave:()=>listener.flush()});
   }
 }
 async function twoStepRequest(body) {
@@ -2706,6 +2732,8 @@ async function onEnd() {
   const audioEpoch=audio.state.epoch;
   if(!listener.canContinuePlayback() && !listener.authorized() && !await verifyPlaybackAccess(playback.current))return;
   if(epoch!==playback.epoch || audioEpoch!==audio.state.epoch || playback.loading)return;
+  // В комнате следующий трек выбирает комната, а не своя очередь.
+  if(rooms.onEnded())return;
   if (data.repeat && !playback.likedShuffle && audio.state.total > 0) {audio.seek(0);audio.resume();return;}
   if(tooManySkips()){stopSkipping();return;}
   advance(1,{automatic:true});
@@ -2732,6 +2760,7 @@ function followingTrack() {
   return next<0?null:{track:queue[next],index:next};
 }
 async function advance(direction,{automatic=false,mediaControl=false}={}) {
+  if(rooms.onAdvance(direction,automatic))return;
   if(automatic && playback.loading && !mediaControl)return;
   const next=direction>0?followingTrack():null;
   const track=direction<0
@@ -3082,7 +3111,7 @@ async function renderCommunityPage() {
     const details=mine?'':(collection?.own || track?.own?'Видно другим пользователям Seele':'');
     let actions=mine?btn('Опубликовать трек','upload-own-track','plus',true):btn('Скопировать ссылку','copy-public-link','link');
     if(collection)actions+=playlistLikeButton(collection.url)+playlistCoverButton(collection.url)+collectionLikeButton(communityPageTracks);
-    if(!mine && communityPageTracks.length)actions+=btn('Слушать','play-public-tracks','play',true)+btn('Скачать треки','download-public-tracks','download');
+    if(!mine && communityPageTracks.length)actions+=btn('Слушать','play-public-tracks','play',true)+roomAllButton()+btn('Скачать треки','download-public-tracks','download');
     if(collection && communityPageTracks.length)actions+=btn('Добавить треки в плейлист','add-collection-to-playlist','plus');
     if(track?.own)actions+=btn('Изменить обложку','edit-community-cover','',false,'data-id="'+storeTrack(track)+'"');
     if(collection?.own || track?.own)actions+=btn('Снять с публикации','unpublish-community','x');
@@ -3349,7 +3378,7 @@ function devicesSheet() {
   modal('Устройства','<div class="devices-sheet"><p>Где играет музыка. Открой Seele на другом устройстве под этим же аккаунтом — оно появится здесь.</p>'+
     '<div class="sheet-list">'+row(self)+others.map(row).join('')+'</div>'+
     (devices.connected()?'':'<p class="page-status">Подключаемся…</p>')+
-    (others.length?'':'<p class="page-status">Других устройств пока нет.  seele.vibe-code-project.online на компьютере или в приложении.</p>')+
+    (others.length?'':'<p class="page-status">Других устройств пока нет. Открой seele-music.cc на компьютере или в приложении.</p>')+
     '<div class="form-actions"><button type="button" class="outline-button" data-action="device-rename">Переименовать это устройство</button></div></div>');
 }
 async function pickDevice(id) {
@@ -3472,6 +3501,7 @@ function trackMenu(track,playlist) {
       sheetRow('wave','Волна по треку','Подборка похожего','wave-from-track','data-id="'+id+'"')+
       (track.artist?sheetRow('person','Перейти к артисту',track.artist,'sheet-artist','data-id="'+id+'"'):'')+
       sheetRow('lyrics','Текст песни','','lyrics','data-id="'+id+'"')+
+      (rooms.active()?sheetRow('room','Добавить в комнату','В общую очередь','room-add','data-id="'+id+'"'):'')+
       sheetRow('list-music','Добавить в очередь','Сыграет следующим','queue-add','data-id="'+id+'"')+
       (!offlineMode && canDownload(track)?sheetRow('download','Скачать трек','Сохранить в «Мои файлы»','download-track','data-id="'+id+'"'):'')+
       (track.platform==='seele'?sheetRow('link','Открыть публикацию','','view-published-track','data-id="'+id+'"'):'')+
@@ -3931,6 +3961,7 @@ function setVolume(value) {
   save(data);audio.settings(data);refreshPlayer();
 }
 async function togglePlay() {
+  if(rooms.onToggle())return;
   // Во время поиска источника ▶ всегда работает как «отмена»: раньше кнопка не реагировала,
   // и если загрузка зависала, выйти можно было только перезапуском Seele. Повторное нажатие включит трек заново.
   if (playback.loading) {
@@ -4407,6 +4438,12 @@ document.addEventListener('click',async event => {
       } catch {toast('Не удалось снять публикацию.');}
       break;
     }
+    case 'room-add-all': {
+      const tracks=view.name==='likes'?data.likes:view.name==='playlist'?data.playlists.find(item=>item.id===view.playlist)?.tracks:
+        view.name==='published-playlist'||view.name==='uploads'?communityPageTracks:view.name==='search'?search.tracks:null;
+      if(tracks?.length)rooms.addTracks(visibleTracks(tracks));
+      break;
+    }
     case 'add-collection-to-playlist': {
       if(view.name==='search' && search.collection)playlistSheet(search.tracks,search.collection.name,true);
       if(view.name==='published-playlist' && communityPagePlaylist)playlistSheet(communityPageTracks,communityPagePlaylist.title,true);
@@ -4424,6 +4461,7 @@ document.addEventListener('click',async event => {
       break;
     }
     case 'queue':queueDialog();break;
+    case 'room-add':if(track)rooms.addTracks([track]);dialog.close();break;
     case 'queue-add':
       if (track && !playback.queue.some(item => sameTrack(item,track))) playback.queue.push(track);
       dialog.close();toast('Трек в очереди');break;
@@ -4782,8 +4820,10 @@ function openAccount() {
     '<a class="primary-button" id="account-sign-in" href="/login" hidden>Войти</a>'+
     '<a class="primary-button" id="account-admin" href="/admin" hidden>Админ-панель</a>'+
     btn('Выйти','account-logout','',false,'id="account-logout" hidden')+
-    btn('Синхронизировать','sync-likes','repeat',false,'id="account-sync-now"')+'</div>');
+    btn('Синхронизировать','sync-likes','repeat',false,'id="account-sync-now"')+'</div>'+
+    (offlineMode?'':'<h3>Аккаунты на этом устройстве</h3><div class="account-switcher" id="account-switcher-dialog"></div>'));
   renderAccountStatus();
+  if(!offlineMode)bindAccountSwitcher($('#account-switcher-dialog'),{esc,icon,toast,beforeLeave:()=>listener.flush()});
 }
 async function signOutMember(button) {
   button.disabled=true;
@@ -4792,7 +4832,10 @@ async function signOutMember(button) {
     const response=await fetch('/api/access/logout',{method:'POST',headers:{'Content-Type':'application/json'},
       body:'{}',credentials:'same-origin',cache:'no-store'});
     if(!response.ok)throw new Error('Sign out failed');
-    if((await response.json()).chatgpt)lockPlayer('/signout-with-chatgpt?return_to=%2Flogin');
+    const result=await response.json();
+    // На устройстве был ещё один аккаунт — сервер уже переключил на него.
+    if(result.switched){location.replace('/');return;}
+    if(result.chatgpt)lockPlayer('/signout-with-chatgpt?return_to=%2Flogin');
     else listener.expire();
   } catch {
     toast('Не удалось выйти. Попробуй ещё раз.');
@@ -4820,6 +4863,7 @@ if(!offlineMode) {
   });
   listener.start();
   devices.start();
+  rooms.start();
 }
 androidAudio.onControl(onAndroidControl);
 androidAudio.onReady(()=>{androidMirrorKey='';refreshPlayer();});

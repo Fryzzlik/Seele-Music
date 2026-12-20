@@ -168,7 +168,101 @@ async function endSession(request,url,env) {
     if(!env?.DB)return accessReply({error:'storage_unavailable'},503);
     await env.DB.prepare('DELETE FROM volna_sessions WHERE token_digest=?').bind(await accessDigest(token)).run();
   }
-  return accessReply({ok:true,chatgpt:Boolean(ownerAccount(request,env))},200,{'Set-Cookie':rememberSession('',0)});
+  // Если на этом устройстве запомнены другие аккаунты, после выхода переходим в следующий из них.
+  const saved=env?.DB?await savedSessions(env,savedTokens(request).filter(value=>value!==token)):[];
+  const next=saved[0];
+  if(next)return cookieReply({ok:true,switched:true},[rememberSession(next.token,sessionLifetime/1000),rememberAccounts(saved.slice(1).map(entry=>entry.token))]);
+  return cookieReply({ok:true,chatgpt:Boolean(ownerAccount(request,env))},[rememberSession('',0),rememberAccounts([])]);
+}
+
+// Несколько аккаунтов на одном устройстве. Входы в другие аккаунты лежат в отдельной куке:
+// HttpOnly (код страницы её не видит), Secure, только для этого сайта. Сами входы хранятся в базе как обычные сессии.
+const accountsCookie='__Host-volna_accounts';
+const accountsLimit=5;
+function savedTokens(request) {
+  const cookie=request.headers.get('Cookie')||'';
+  const prefix=accountsCookie+'=';
+  const value=cookie.split(';').map(part=>part.trim()).find(part=>part.startsWith(prefix))?.slice(prefix.length)||'';
+  return [...new Set(value.split('.').filter(token=>/^[a-f0-9]{64}$/.test(token)))].slice(0,accountsLimit);
+}
+function rememberAccounts(tokens) {
+  return accountsCookie+'='+tokens.join('.')+'; Path=/; Max-Age='+(tokens.length?sessionLifetime/1000:0)+'; Secure; HttpOnly; SameSite=Lax';
+}
+function cookieReply(data,cookies,status=200) {
+  const headers=new Headers(accountHeaders);
+  headers.set('Content-Type','application/json');
+  for(const cookie of cookies)headers.append('Set-Cookie',cookie);
+  return new Response(JSON.stringify(data),{status,headers});
+}
+const hiddenEmail=email=>{
+  const [name,domain]=String(email||'').split('@');
+  return name&&domain?name.slice(0,2)+'•••@'+domain:'';
+};
+// Проверяет сохранённые входы: возвращает только живые, в том же порядке, по одному на аккаунт.
+async function savedSessions(env,tokens) {
+  if(!tokens.length)return [];
+  const db=env.DB.withSession?env.DB.withSession('first-primary'):env.DB;
+  const now=Date.now(), seen=new Set(), list=[];
+  for(const token of tokens) {
+    let row=null;
+    try {
+      row=await db.prepare(
+        'SELECT m.id,coalesce(p.nickname,m.name) AS name,p.handle,p.avatar_key AS avatarKey,m.email FROM volna_sessions s '+
+        'JOIN volna_members m ON m.id=s.account_id LEFT JOIN volna_listener_profiles p ON p.account_id=m.id '+
+        "WHERE s.token_digest=? AND s.expires_at>? AND m.disabled_at IS NULL AND (m.id=? OR m.id GLOB 'member:*')"
+      ).bind(await accessDigest(token),now,env.VOLNA_OWNER_ID||'').first();
+    } catch {}
+    if(!row || seen.has(row.id))continue;
+    seen.add(row.id);
+    list.push({token,id:row.id,name:row.name||'Слушатель',handle:row.handle||'',email:hiddenEmail(row.email),
+      avatar:row.avatarKey?'/api/profile/avatar/'+row.avatarKey:null});
+  }
+  return list;
+}
+const publicAccount=(entry,extra={})=>({name:entry.name,handle:entry.handle,email:entry.email,avatar:entry.avatar,...extra});
+async function switchAccounts(request,url,env) {
+  if(!env?.DB)return accessReply({error:'storage_unavailable'},503);
+  const path=url.pathname, current=sessionToken(request);
+  const active=current?(await savedSessions(env,[current]))[0]:null;
+  const others=async()=>(await savedSessions(env,savedTokens(request).filter(token=>token!==current))).filter(entry=>entry.id!==active?.id);
+  if(path==='/api/accounts') {
+    if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
+    const list=await others();
+    return accessReply({current:active?publicAccount(active):null,
+      accounts:list.map((entry,slot)=>publicAccount(entry,{slot})),limit:accountsLimit});
+  }
+  if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
+  const body=await accessInput(request,url);
+  if(!body)return accessReply({error:'invalid_request'},403);
+  const list=await others();
+  if(path==='/api/accounts/switch') {
+    const target=list[body.slot];
+    if(!Number.isInteger(body.slot) || !target)return accessReply({error:'account_missing'},404);
+    const rest=list.filter(entry=>entry!==target).map(entry=>entry.token);
+    const stash=(active?[current,...rest]:rest).slice(0,accountsLimit);
+    return cookieReply({ok:true},[rememberSession(target.token,sessionLifetime/1000),rememberAccounts(stash)]);
+  }
+  if(path==='/api/accounts/add') {
+    // Текущий вход откладываем в список, а сам выходим — дальше человек входит во второй аккаунт на странице входа.
+    if(!active)return accessReply({error:'sign_in_required'},401);
+    if(list.length>=accountsLimit-1)return accessReply({error:'too_many_accounts'},409);
+    return cookieReply({ok:true},[rememberSession('',0),rememberAccounts([current,...list.map(entry=>entry.token)])]);
+  }
+  if(path==='/api/accounts/restore') {
+    // «Отмена» на странице входа: возвращаемся в последний отложенный аккаунт.
+    if(active)return accessReply({ok:true});
+    const target=list[0];
+    if(!target)return cookieReply({error:'account_missing'},[rememberAccounts([])],404);
+    return cookieReply({ok:true},[rememberSession(target.token,sessionLifetime/1000),rememberAccounts(list.slice(1).map(entry=>entry.token))]);
+  }
+  if(path==='/api/accounts/forget') {
+    // Убрать аккаунт из списка на этом устройстве: его вход удаляется из базы.
+    const target=list[body.slot];
+    if(!Number.isInteger(body.slot) || !target)return accessReply({error:'account_missing'},404);
+    await env.DB.prepare('DELETE FROM volna_sessions WHERE token_digest=?').bind(await accessDigest(target.token)).run();
+    return cookieReply({ok:true},[rememberAccounts(list.filter(entry=>entry!==target).map(entry=>entry.token))]);
+  }
+  return accessReply({error:'not_found'},404);
 }
 
 async function manageOwnerCode(request,url,env) {

@@ -538,7 +538,7 @@ OLED-чёрный|OLED black|OLED-Schwarz
 Устройства|Devices|Geräte
 Где играет музыка. Открой Seele на другом устройстве под этим же аккаунтом — оно появится здесь.|Where the music plays. Open Seele on another device with the same account — it will show up here.|Wo die Musik läuft. Öffne Seele auf einem anderen Gerät mit demselben Konto — es erscheint hier.
 Подключаемся…|Connecting…|Verbinde…
-Других устройств пока нет.  seele.vibe-code-project.online на компьютере или в приложении.|No other devices yet.  seele.vibe-code-project.online on a computer or in the app.|Noch keine anderen Geräte.  seele.vibe-code-project.online am Computer oder in der App.
+Других устройств пока нет. Открой seele-music.cc на компьютере или в приложении.|No other devices yet. Open seele-music.cc on a computer or in the app.|Noch keine anderen Geräte. Öffne seele-music.cc am Computer oder in der App.
 Переименовать это устройство|Rename this device|Dieses Gerät umbenennen
 Устройство отключилось|The device disconnected|Das Gerät wurde getrennt
 Музыка переключена на «|Music switched to «|Musik umgeschaltet auf «
@@ -1221,3 +1221,149 @@ Seele — нет связи|Seele — offline|Seele — offline
 Аккаунт с такой почтой не найден. Проверь адрес или зарегистрируйся.|No account with this email. Check the address or sign up.|Kein Konto mit dieser E-Mail. Prüfe die Adresse oder registriere dich.
 Данные аккаунта только что изменились. Начни заново.|Your account details just changed. Please start again.|Deine Kontodaten wurden gerade geändert. Bitte fang neu an.
 Восстановление пароля|Reset password|Passwort zurücksetzen
+Это может только ведущий|Only the host can do this|Das kann nur der Gastgeber
+Не так быстро|Not so fast|Nicht so schnell
+Очередь комнаты заполнена|The room queue is full|Die Warteschlange des Raums ist voll
+Этот трек нельзя добавить в комнату|This track can't be added to the room|Dieser Titel kann nicht zum Raum hinzugefügt werden
+Комната|Room|Raum
+Слушать вместе|Listen together|Gemeinsam hören
+Ведущий удалил тебя из комнаты|The host removed you from the room|Der Gastgeber hat dich aus dem Raum entfernt
+Ведущий завершил комнату|The host closed the room|Der Gastgeber hat den Raum geschlossen
+Комната больше не существует|This room no longer exists|Diesen Raum gibt es nicht mehr
+Нет связи с комнатой|No connection to the room|Keine Verbindung zum Raum
+Не получилось|That didn't work|Das hat nicht geklappt
+Этот трек не играет на этом устройстве|This track can't play on this device|Dieser Titel kann auf diesem Gerät nicht abgespielt werden
+Неверная ссылка на комнату|Invalid room link|Ungültiger Raum-Link
+Не удалось создать комнату|Couldn't create the room|Der Raum konnte nicht erstellt werden
+Ссылка на комнату скопирована|Room link copied|Raum-Link kopiert
+Ссылка на комнату|Room link|Raum-Link
+Файлы с устройства нельзя добавить в комнату|Files from your device can't be added to a room|Dateien von deinem Gerät können nicht zu einem Raum hinzugefügt werden
+Треки добавлены в комнату|Tracks added to the room|Titel zum Raum hinzugefügt
+Трек добавлен в комнату|Track added to the room|Titel zum Raum hinzugefügt
+Комнаты: общая очередь, чат и музыка одновременно у всех|Rooms: a shared queue, chat and the same music for everyone at once|Räume: gemeinsame Warteschlange, Chat und dieselbe Musik für alle gleichzeitig
+Новая комната|New room|Neuer Raum
+Первый трек|First track|Erster Titel
+Название комнаты|Room name|Name des Raums
+Например, для двоих|For example, just us two|Zum Beispiel: nur wir zwei
+Что могут гости|What guests can do|Was Gäste dürfen
+Добавлять треки|Add tracks|Titel hinzufügen
+Менять порядок и удалять|Reorder and remove|Reihenfolge ändern und entfernen
+Управлять плеером|Control the player|Player steuern
+Создать комнату|Create room|Raum erstellen
+Войти по ссылке|Join by link|Per Link beitreten
+Ссылка или код комнаты|Room link or code|Raum-Link oder Code
+Недавние комнаты|Recent rooms|Letzte Räume
+Приглашение в комнату|Room invitation|Einladung in einen Raum
+Ведущий:|Host:|Gastgeber:
+Сейчас в комнате:|In the room now:|Gerade im Raum:
+Войти и слушать вместе|Join and listen together|Beitreten und gemeinsam hören
+Не сейчас|Not now|Nicht jetzt
+Выйти из комнаты|Leave room|Raum verlassen
+Вы ведущий|You're the host|Du bist der Gastgeber
+нет связи|offline|keine Verbindung
+Настройки комнаты|Room settings|Raumeinstellungen
+Очередь закончилась|The queue has ended|Die Warteschlange ist zu Ende
+Пока ничего не играет|Nothing is playing yet|Noch läuft nichts
+Добавь треки в очередь|Add tracks to the queue|Füge Titel zur Warteschlange hinzu
+Слушать вместе со всеми|Listen along with everyone|Mit allen zusammen hören
+Пригласить|Invite|Einladen
+Завершить|End|Beenden
+Чат|Chat|Chat
+Участники|People|Teilnehmer
+Вы|You|Du
+Выше|Move up|Nach oben
+Ниже|Move down|Nach unten
+Убрать из очереди|Remove from queue|Aus der Warteschlange entfernen
+Добавить треки|Add tracks|Titel hinzufügen
+Треки добавляет ведущий|The host adds the tracks|Titel fügt der Gastgeber hinzu
+Добавить в комнату|Add to room|Zum Raum hinzufügen
+Любой трек можно добавить через меню «⋯» → «Добавить в комнату».|You can add any track from its «⋯» menu → «Add to room».|Jeden Titel kannst du über das Menü «⋯» → «Zum Raum hinzufügen» hinzufügen.
+Сейчас играет у тебя|Playing for you now|Läuft gerade bei dir
+Поиск по лайкам|Search your likes|In deinen Likes suchen
+присоединяется к комнате|joined the room|ist dem Raum beigetreten
+добавляет в очередь|added to the queue|hat zur Warteschlange hinzugefügt
+добавляет треки:|added tracks:|hat Titel hinzugefügt:
+удалён из комнаты|was removed from the room|wurde aus dem Raum entfernt
+Сообщений пока нет. Напиши первым!|No messages yet. Say hi first!|Noch keine Nachrichten. Schreib als Erstes!
+Сообщение|Message|Nachricht
+Отправить|Send|Senden
+(вы)|(you)|(du)
+Ведущий|Host|Gastgeber
+Гость|Guest|Gast
+не в сети|offline|offline
+Удалить|Remove|Entfernen
+Ты вышел из комнаты|You left the room|Du hast den Raum verlassen
+Завершить комнату для всех?|End the room for everyone?|Den Raum für alle beenden?
+Удалить из комнаты?|Remove from the room?|Aus dem Raum entfernen?
+Не удалось открыть комнату|Couldn't open the room|Der Raum konnte nicht geöffnet werden
+Перематывает ведущий|Only the host can seek|Nur der Gastgeber kann spulen
+Треки переключает ведущий|Only the host can switch tracks|Nur der Gastgeber kann Titel wechseln
+В общую очередь|To the shared queue|In die gemeinsame Warteschlange
+Мои плейлисты|My playlists|Meine Playlists
+Все треки|All tracks|Alle Titel
+Добавить все лайки|Add all likes|Alle Likes hinzufügen
+Всё в комнату|All to the room|Alles in den Raum
+Владелец закрыл тебе доступ к общему чату|The owner has closed the public chat for you|Der Inhaber hat dir den Zugang zum öffentlichen Chat gesperrt
+Это может только владелец|Only the owner can do this|Das kann nur der Inhaber
+Собеседник ограничил тебе личные сообщения|This person doesn't accept your private messages|Diese Person nimmt keine privaten Nachrichten von dir an
+Сообщение не отправлено|Message not sent|Nachricht nicht gesendet
+Нет связи|No connection|Keine Verbindung
+Собеседник ещё не заходил в Seele после обновления. Личное сообщение можно будет отправить, когда он зайдёт.|This person hasn't opened Seele since the update. You can message them privately once they do.|Diese Person hat Seele seit dem Update noch nicht geöffnet. Sobald sie es tut, kannst du ihr privat schreiben.
+Удалить сообщение|Delete message|Nachricht löschen
+Написать лично|Message privately|Privat schreiben
+Закрыть доступ к общему чату|Close public chat for this person|Zugang zum öffentlichen Chat sperren
+Общий чат|Public chat|Öffentlicher Chat
+Все слушатели Seele|Everyone on Seele|Alle Hörer von Seele
+в сети:|online:|online:
+Сообщение для всех|Message to everyone|Nachricht an alle
+Только текст. Будь вежлив: сообщения видят все.|Text only. Be kind: everyone can see your messages.|Nur Text. Sei freundlich: Alle sehen deine Nachrichten.
+Заблокирован|Blocked|Blockiert
+Личные сообщения|Private messages|Private Nachrichten
+Защищены сквозным шифрованием|Protected with end-to-end encryption|Durch Ende-zu-Ende-Verschlüsselung geschützt
+Личные сообщения шифруются на твоём устройстве. Прочитать их можете только вы двое — даже Seele их не видит.|Private messages are encrypted on your device. Only the two of you can read them — not even Seele can see them.|Private Nachrichten werden auf deinem Gerät verschlüsselt. Nur ihr beide könnt sie lesen – nicht einmal Seele sieht sie.
+Переписок пока нет. Нажми на имя в общем чате или на участника комнаты, чтобы написать лично.|No conversations yet. Tap a name in the public chat or a person in a room to message them privately.|Noch keine Unterhaltungen. Tippe auf einen Namen im öffentlichen Chat oder auf eine Person im Raum, um privat zu schreiben.
+Сообщение зашифровано для другого устройства|This message was encrypted for another device|Diese Nachricht wurde für ein anderes Gerät verschlüsselt
+Сквозное шифрование|End-to-end encrypted|Ende-zu-Ende-verschlüsselt
+Код безопасности|Security code|Sicherheitscode
+Разблокировать|Unblock|Entsperren
+Заблокировать|Block|Blockieren
+Сравни этот код с собеседником (например, при встрече). Если коды совпадают, никто не подменил ключи шифрования.|Compare this code with the other person (for example, in person). If the codes match, nobody has swapped the encryption keys.|Vergleiche diesen Code mit der anderen Person (zum Beispiel persönlich). Stimmen die Codes überein, hat niemand die Schlüssel ausgetauscht.
+Напиши первое сообщение. Его увидите только вы двое.|Write the first message. Only the two of you will see it.|Schreib die erste Nachricht. Nur ihr beide werdet sie sehen.
+Браузер не сохраняет ключи (приватный режим): после закрытия вкладки эту переписку здесь будет не прочитать.|This browser doesn't keep keys (private mode): after you close the tab, this conversation can't be read here.|Dieser Browser speichert keine Schlüssel (privater Modus): Nach dem Schließen des Tabs ist dieser Chat hier nicht mehr lesbar.
+Ты заблокировал этого человека|You blocked this person|Du hast diese Person blockiert
+Личное сообщение|Private message|Private Nachricht
+Закрыть доступ к общему чату?|Close the public chat for this person?|Zugang zum öffentlichen Chat sperren?
+Заблокировать? Этот человек не сможет писать тебе лично.|Block? This person won't be able to message you privately.|Blockieren? Diese Person kann dir dann nicht mehr privat schreiben.
+Общение|Chats|Chats
+Написать|Message|Schreiben
+Личные|Private|Privat
+Это ты|That's you|Das bist du
+Этот человек ещё не заходил в «Общение» после обновления. Написать ему лично можно будет, когда он зайдёт.|This person hasn't opened Chats since the update. You can message them privately once they do.|Diese Person hat die Chats seit dem Update noch nicht geöffnet. Sobald sie es tut, kannst du ihr privat schreiben.
+Никого не нашли|No one found|Niemand gefunden
+Найти человека по нику или @юзернейму|Find someone by nickname or @username|Person per Nickname oder @Benutzername finden
+Найти человека|Find someone|Person finden
+Переписок пока нет. Найди человека по нику выше или нажми «Написать» у участника комнаты.|No conversations yet. Find someone by nickname above or tap «Message» next to a person in a room.|Noch keine Unterhaltungen. Suche oben nach einem Nickname oder tippe bei einer Person im Raum auf «Schreiben».
+Скопируй ссылку из панели|Copy the link from the panel|Kopiere den Link aus dem Bereich
+Код комнаты скопирован|Room code copied|Raumcode kopiert
+Код комнаты:|Room code:|Raumcode:
+Войти по коду|Join with a code|Mit Code beitreten
+Код, например ABCD-EFGH, или ссылка|Code, e.g. ABCD-EFGH, or a link|Code, z. B. ABCD-EFGH, oder Link
+Код комнаты|Room code|Raumcode
+Скопировать|Copy|Kopieren
+Неверный код комнаты|Invalid room code|Ungültiger Raumcode
+Сейчас|Now|Jetzt
+Перейти|Switch|Wechseln
+Убрать с этого устройства|Remove from this device|Von diesem Gerät entfernen
+На одном устройстве можно держать до|You can keep up to|Auf einem Gerät kannst du bis zu
+аккаунтов.|accounts on one device.|Konten behalten.
+Добавить аккаунт|Add account|Konto hinzufügen
+Переключаться можно без пароля. Список хранится только на этом устройстве.|You can switch without a password. The list is stored only on this device.|Du kannst ohne Passwort wechseln. Die Liste wird nur auf diesem Gerät gespeichert.
+Список аккаунтов сейчас недоступен.|The account list is unavailable right now.|Die Kontoliste ist gerade nicht verfügbar.
+Аккаунт убран с этого устройства|Account removed from this device|Konto von diesem Gerät entfernt
+На одном устройстве можно держать до 5 аккаунтов|You can keep up to 5 accounts on one device|Auf einem Gerät kannst du bis zu 5 Konten behalten
+Аккаунты на этом устройстве|Accounts on this device|Konten auf diesem Gerät
+Показать|Show|Anzeigen
+Скрыть|Hide|Ausblenden
+Войди во второй аккаунт. Потом между ними можно переключаться в настройках.|Sign in to another account. Then you can switch between them in settings.|Melde dich bei einem weiteren Konto an. Danach kannst du in den Einstellungen zwischen ihnen wechseln.
+Отмена — вернуться в прошлый аккаунт|Cancel — back to the previous account|Abbrechen — zurück zum vorherigen Konto
+Прошлый аккаунт не найден — войди заново|Previous account not found — sign in again|Vorheriges Konto nicht gefunden — melde dich erneut an
