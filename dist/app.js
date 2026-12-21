@@ -20,7 +20,7 @@ import {bindPrivacy} from './privacy-3.js';
 import {settingsIndex,settingsSection} from './settings-menu-2.js';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
-import {createRooms} from './rooms-9.js';
+import {createRooms} from './rooms-10.js';
 import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute} from './routes-4.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
@@ -3099,8 +3099,11 @@ $('#source').addEventListener('change',event => {
 });
 
 
+let sheetTimer;
 function modal(title,body) {
   if (dialog.open) dialog.close();
+  clearTimeout(sheetTimer);
+  dialog.classList.remove('sheet-dialog');
   dialog.innerHTML = '<div class="dialog-top"><h2>' + esc(title) + '</h2><button class="icon-button soft" data-action="close-dialog" aria-label="Закрыть">' +
     icon('x') + '</button></div>' + body;
   dialog.showModal();
@@ -3533,8 +3536,14 @@ function trackMenu(track,playlist) {
       (playlist?sheetRow('x','Убрать из плейлиста','','playlist-remove','data-id="'+id+'" data-playlist="'+esc(playlist)+'"'):'')+
       (urlValue(original)?'<a class="sheet-row" href="'+esc(original)+'" target="_blank" rel="noopener noreferrer"><span class="sheet-icon">'+icon('link')+'</span><span class="sheet-text"><b>'+openLabel+'</b></span></a>':'')+
     '</div></div>';
+  clearTimeout(sheetTimer);
   dialog.classList.add('sheet-dialog');
-  dialog.addEventListener('close',()=>dialog.classList.remove('sheet-dialog'),{once:true});
+  dialog.addEventListener('close',()=>{
+    // Вид «шторки» держим, пока она уезжает вниз.
+    const drop=()=>dialog.classList.remove('sheet-dialog');
+    clearTimeout(sheetTimer);
+    if(dialog.open)drop();else sheetTimer=setTimeout(drop,320);
+  },{once:true});
   dialog.showModal();
   listenerViews.isPinned(track).then(pinned=>{
     const row=dialog.querySelector('[data-action="sheet-pin"]');
@@ -4774,12 +4783,31 @@ document.addEventListener('pointercancel',event=>{
   seekGesture=null;
   refreshPlayer();
 });
+// Escape закрывает то, что открыто сверху, по одному за нажатие. Обычные окна (dialog) браузер закрывает сам.
+// В настройках: из раздела — к списку настроек, из списка — на главный экран.
+function escapeKey(target) {
+  if (dialog.open) return false;
+  if (!$('#vibe-view').hidden) hideVibe();
+  else if (rooms.opened()) rooms.close();
+  else if (!nowView.hidden) closeNow();
+  else if (!$('#sound-panel').hidden) focusSound();
+  else if (view.name === 'wave' && !$('#wave-settings').hidden) tuneWave();
+  else if (view.name === 'settings') {
+    // Во время ввода текста первое нажатие только убирает курсор, чтобы не потерять написанное.
+    if (target.matches?.('textarea,[contenteditable],input:not([type=range],[type=checkbox],[type=radio],[type=color],[type=file])')) target.blur();
+    else if (view.playlist) go('settings');
+    else go('wave');
+  } else return false;
+  return true;
+}
 document.addEventListener('keydown',event => {
+  if (event.key === 'Escape' && !event.isComposing) {
+    if (!event.repeat && !event.defaultPrevented && escapeKey(event.target)) event.preventDefault();
+    return;
+  }
   if (event.code === 'KeyK' && (event.ctrlKey || event.metaKey) && !dialog.open) {
     event.preventDefault();hideVibe();go('search','',true);return;
   }
-  if (event.code === 'Escape' && !nowView.hidden) {closeNow();return;}
-  if (event.code === 'Escape' && !$('#vibe-view').hidden) {hideVibe();return;}
   if (dialog.open || event.altKey || event.metaKey || event.ctrlKey || event.target.closest?.('input,select,textarea,[contenteditable]') || (event.code === 'Space' && event.target.closest?.('button,a'))) return;
   const action = {
     Space:togglePlay,ArrowLeft:()=>audio.seek(audio.state.time-5),ArrowRight:()=>audio.seek(audio.state.time+5),

@@ -112,3 +112,14 @@ p b{color:var(--text)}
 .legal-page .access-card p{margin-top:.8rem}
 .field-hint{display:block;margin:-6px 0 12px;font-size:.8rem;color:var(--muted)}
 .access-card.resetting :is(.login-intro,.google-area,#google-webview,.auth-divider){display:none}
+
+/* Анимации страницы входа */
+@media (prefers-reduced-motion:no-preference){
+  @keyframes access-in{from{opacity:0;translate:0 12px}}
+  @keyframes access-fade{from{opacity:0}}
+  .login-page>*,dialog[open]{animation:access-in .34s cubic-bezier(.22,.75,.24,1) backwards}
+  dialog[open]::backdrop{animation:access-fade .2s ease-out}
+  :is(.access-message,#auth-verification,#auth-credentials,.register-only,.login-only,.reset-only,#google-webview,.app-pair):not([hidden]){animation:access-in .26s cubic-bezier(.22,.75,.24,1) backwards}
+  .auth-tab,.access-primary,.access-button{transition:background-color .18s ease,color .18s ease,scale .17s ease}
+  :is(.auth-tab,.access-primary,.access-button):active:enabled{scale:.97}
+}

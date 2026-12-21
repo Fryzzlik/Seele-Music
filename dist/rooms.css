@@ -5,8 +5,8 @@
 .room-panel{position:fixed;z-index:60;top:12px;right:12px;bottom:calc(var(--player) + 12px);width:min(400px,calc(100vw - 24px));display:flex;
   border:1px solid color-mix(in srgb,var(--line) 80%,transparent);border-radius:22px;
   background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(28px) saturate(1.3);-webkit-backdrop-filter:blur(28px) saturate(1.3);
-  box-shadow:0 24px 70px rgba(0,0,0,.45);animation:room-in .22s ease-out}
-@keyframes room-in{from{opacity:0;transform:translateX(18px)}to{opacity:1;transform:none}}
+  box-shadow:0 24px 70px rgba(0,0,0,.45)}
+.room-scrim{position:fixed;inset:0;z-index:199;display:none;background:rgba(0,0,0,.5);touch-action:none}
 .room-inner{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto;padding:18px 16px 14px;gap:12px}
 .room-head{display:flex;align-items:flex-start;gap:6px}
 .room-head>div{flex:1;min-width:0}
@@ -111,8 +111,8 @@ button.room-track-main:disabled{opacity:1;cursor:default}
 .room-invite p span{color:var(--muted)}
 .room-actions{display:flex;justify-content:center}
 @media (max-width:760px){
-  .room-panel{top:auto;left:0;right:0;bottom:0;width:auto;height:min(86dvh,720px);border-radius:22px 22px 0 0;z-index:200;animation-name:room-up}
-  @keyframes room-up{from{opacity:0;transform:translateY(30px)}to{opacity:1;transform:none}}
+  .room-panel{top:auto;left:0;right:0;bottom:0;width:auto;height:min(86dvh,720px);border-radius:22px 22px 0 0;z-index:200}
+  .room-scrim{display:block}
   .room-inner{padding-bottom:calc(14px + env(safe-area-inset-bottom))}
 }
 

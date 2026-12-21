@@ -44,7 +44,11 @@ export function createRooms(hooks) {
   panel.id = 'room-panel';
   panel.hidden = true;
   panel.setAttribute('aria-label', 'Комната');
-  document.body.append(panel);
+  // На телефоне за панелью лежит затемнение: нажатие на него закрывает панель и не попадает на сайт под ним.
+  const scrim = document.createElement('div');
+  scrim.className = 'room-scrim';
+  scrim.hidden = true;
+  document.body.append(scrim, panel);
   // Разделы панели: комната, общий чат Seele и личные сообщения.
   let section = 'direct';
   const talk = createChat({toast: hooks.toast, changed: () => render(), visible: which => !panel.hidden && section === which});
@@ -345,8 +349,18 @@ export function createRooms(hooks) {
     panel.style.bottom = Number.isFinite(top) && top > 200 && innerWidth > 760 ? Math.max(12, innerHeight - top + 10) + 'px' : '';
   }
   window.addEventListener('resize', () => { if (!panel.hidden) place(); });
-  function open() { place(); panel.hidden = false; document.documentElement.classList.add('room-open'); if (tab === 'chat') unread = 0; render(); }
-  function close() { panel.hidden = true; talk.left(); picker = false; document.documentElement.classList.remove('room-open'); render(); }
+  function open() { place(); panel.hidden = scrim.hidden = false; document.documentElement.classList.add('room-open'); if (tab === 'chat') unread = 0; render(); }
+  function close() {
+    if (panel.contains(document.activeElement)) document.activeElement.blur();
+    panel.hidden = scrim.hidden = true; talk.left(); picker = false; document.documentElement.classList.remove('room-open'); render();
+  }
+  // Нажали на пустое место мимо панели: закрываем. Кнопки, треки, плеер и окна сайта работают как обычно, панель при этом остаётся.
+  // Нажатие должно и начаться снаружи: иначе панель закрывалась бы, когда выделяешь текст и отпускаешь мышь за её краем.
+  const empty = target => target instanceof Element && !target.closest('#room-panel,.top-rooms,dialog,.player,.toast,.sound-panel,.now-view,.vibe-view,' +
+    'button,a,input,select,textarea,label,summary,[role="button"],[contenteditable],body [data-action],body [data-view]');
+  let pressedOutside = false;
+  document.addEventListener('pointerdown', event => { pressedOutside = !panel.hidden && empty(event.target); }, true);
+  document.addEventListener('click', event => { if (pressedOutside && !panel.hidden && empty(event.target)) close(); pressedOutside = false; });
   const avatar = (person, size = '') =>
     '<span class="room-avatar' + size + '" style="--hue:' + hueOf(person?.name) + '">' + (person?.avatar ? '<img src="' + esc(person.avatar) + '" alt="" loading="lazy">' : esc((person?.name || '?').slice(0, 1).toUpperCase())) + '</span>';
   const cover = track => {
@@ -641,7 +655,7 @@ export function createRooms(hooks) {
     if (event.target.name === 'people-search') talk.search(event.target.value);
   });
   panel.addEventListener('focusin', event => { if (event.target.matches?.('[data-room-select]')) event.target.select(); });
-  panel.addEventListener('keydown', event => { if (event.key === 'Escape') close(); event.stopPropagation(); });
+  panel.addEventListener('keydown', event => { if (event.key === 'Escape' && !event.repeat && !event.isComposing) { event.preventDefault(); close(); } event.stopPropagation(); });
 
   // Ссылка-приглашение: /?room=код
   async function openFromUrl() {
@@ -676,6 +690,7 @@ export function createRooms(hooks) {
       render();
     },
     open, close,
+    opened: () => !panel.hidden,
     // Своё имя или аватарка изменились: чат и комната обновят их у всех.
     profileChanged() { talk.profileChanged(); if (code && socket?.readyState === 1) send({type: 'profile'}); },
     active: () => !!code && !!room,
