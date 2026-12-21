@@ -71,6 +71,27 @@ const lyricsView = createLyricsView(dialog,sameTrack,{seek:time=>audio.seek(time
 const nowView=$('#now-view');
 const nowLyrics=createLyricsView({get open(){return !nowView.hidden;},addEventListener(){}},sameTrack,{seek:time=>audio.seek(time)});
 let nowKey='';
+// Телефон: размытая обложка за плеером. Размываем один раз на крошечной картинке и растягиваем её,
+// иначе видеокарта заново размывает весь экран на каждом кадре, пока плеер выезжает.
+function softBackdrop(art) {
+  const box=$('#now-backdrop');
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+  const soft=matchMedia('(max-width:820px)').matches && !!ctx && 'filter' in ctx;
+  box.classList.toggle('soft',soft);
+  box.replaceChildren();
+  box.style.backgroundImage=art && !soft?'url("'+art.replace(/"/g,'%22')+'")':'';
+  if(!art || !soft)return;
+  canvas.width=canvas.height=48;
+  box.append(canvas);
+  const image=new Image();
+  image.onload=()=>{
+    const side=Math.min(image.naturalWidth,image.naturalHeight);
+    if(!side || !canvas.isConnected)return;
+    ctx.filter='blur(4px) saturate(1.25) brightness(.42)';
+    ctx.drawImage(image,(image.naturalWidth-side)/2,(image.naturalHeight-side)/2,side,side,-8,-8,64,64);
+  };
+  image.src=art;
+}
 function openNow() {
   if(!playback.current)return;
   nowView.hidden=false;
@@ -95,7 +116,7 @@ function refreshNow(state=audio.state) {
     nowKey=key;
     $('#now-cover').innerHTML=cover(track);
     const art=artUrl(track?.cover);
-    $('#now-backdrop').style.backgroundImage=art?'url("'+art.replace(/"/g,'%22')+'")':'';
+    softBackdrop(art);
     $('#now-title').textContent=track?.title||'';
     $('#now-artist').textContent=track?.artist||'';
   }
@@ -4896,7 +4917,16 @@ phoneViewport.addEventListener('change',()=>{refreshNav();if(view.name==='wave')
 theme();soundUI();refreshControls();refreshNav();recents();refreshPlayer();
 // Premium: own visualizer colour, otherwise the accent.
 const visualRGB=()=>premiumActive && data.style.visualColor ? data.style.visualColor.slice(1).match(/../g).map(hex=>parseInt(hex,16)).join(',') : accentRGB();
-startVisualizer({canvas:$("#visualizer"),audio,data,visible:()=>view.name==="wave",color:visualRGB});
+// На телефоне открытое окно закрывает фигуру: не рисуем её под ним и пока окно уезжает, чтобы анимация шла ровно.
+new MutationObserver(()=>document.documentElement.classList.toggle('dialog-open',dialog.open)).observe(dialog,{attributes:true,attributeFilter:['open']});
+let visualPause=0;
+function visualVisible() {
+  if(view.name!=='wave')return false;
+  if(!matchMedia('(max-width:820px)').matches)return true;
+  if(dialog.open || rooms.opened() || !nowView.hidden)visualPause=performance.now()+400;
+  return performance.now()>=visualPause;
+}
+startVisualizer({canvas:$("#visualizer"),audio,data,visible:visualVisible,color:visualRGB});
 if(!offlineMode) {
   likesSync.start();
   watchWinterTheme();

@@ -67,23 +67,27 @@
 :root[data-winter] #wave-view .hero[data-visual="none"] .visual-stage{display:none}
 :root[data-winter] #wave-view .wave-play{box-shadow:0 6px 26px var(--winter-glow)}
 
+/* Снег двигается готовым слоем (transform). Раньше сдвигался background-position, и весь экран
+   перерисовывался на каждом кадре: на телефоне из-за этого тормозили все анимации. */
 :root[data-winter] .winter-snow{
-  display:block;position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;
+  display:block;position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;overflow:hidden;opacity:.44;
+}
+:root[data-winter] .winter-snow::before{
+  content:"";position:absolute;inset:-180px 0 0;
   background-image:
     radial-gradient(circle at 21px 48px,var(--bright) 1px,transparent 2.4px),
     radial-gradient(circle at 76px 17px,var(--text) 1.3px,transparent 2.6px),
     radial-gradient(circle at 114px 99px,var(--accent) 1px,transparent 2.1px);
-  background-size:151px 147px,227px 199px,173px 181px;
-  opacity:.44;
-  animation:winter-snow 38s linear infinite;
+  background-size:151px 180px,227px 180px,173px 180px;
+  animation:winter-snow 40s linear infinite;
 }
-@keyframes winter-snow{
-  to{background-position:0 147px,0 199px,0 181px}
-}
-:root[data-winter] .backdrop > .winter-snow{
-  z-index:1;
-  opacity:.65;
-  animation-duration:24s;
+@keyframes winter-snow{to{transform:translateY(180px)}}
+:root[data-winter] .backdrop > .winter-snow{z-index:1;opacity:.65}
+:root[data-winter] .backdrop > .winter-snow::before{animation-duration:26s}
+/* Телефон: на фоне снег стоит, падает только на главной карточке. Под открытым окном не двигается ничего. */
+@media(max-width:820px){
+  :root[data-winter] .backdrop > .winter-snow::before{animation:none}
+  :root:is(.room-open,.dialog-open,[data-now-open="yes"]) .winter-snow::before{animation-play-state:paused}
 }
 
 :root[data-winter] .winter-trees{
@@ -173,7 +177,7 @@
   :root[data-winter] #wave-view .hero[data-visual="none"] .winter-trees{display:none}
 }
 @media(prefers-reduced-motion:reduce){
-  :root[data-winter] .winter-snow{animation:none}
+  :root[data-winter] .winter-snow::before{animation:none}
   .winter-trees.celebrate i{animation-name:winter-tree-glow}
   .winter-trees.celebrate::after{animation:none}
 }
