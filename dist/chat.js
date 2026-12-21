@@ -494,21 +494,28 @@ export function createChat({toast, changed, visible}) {
     }
     panel.addEventListener('touchend', event => finish(false, event.timeStamp));
     panel.addEventListener('touchcancel', () => finish(true));
-    // На компьютере то же самое колесом мыши: вверх — архив появляется, вниз — снова прячется.
+    // На компьютере то же самое колесом мыши: вниз — архив появляется, вверх — снова прячется.
+    let scrolledAt = -1000;
     panel.addEventListener('wheel', event => {
-      if (touch || mode || !visible('direct')) return;
-      if (event.deltaY > 0 && !wheel && !busy && pulled && prefs.archiveHidden && !open && !folder && !(panel.querySelector('.room-inner')?.scrollTop > 0)) {
+      if (touch || mode || event.ctrlKey || !event.deltaY || !visible('direct') || open || folder) return;
+      if (panel.querySelector('.room-inner')?.scrollTop > 0) { scrolledAt = event.timeStamp; return; }
+      if (event.deltaY < 0 && !wheel && !busy && pulled && prefs.archiveHidden) {
+        // Просто долистали длинный список до верха: архив не прячем, для этого нужно крутнуть ещё раз.
+        if (event.timeStamp - scrolledAt < 300) { scrolledAt = event.timeStamp; return; }
         busy = true; endPush(true); return;
       }
-      if (!wheel && (busy || !canPull())) return;
-      wheel = Math.max(0, wheel - event.deltaY * .22);
+      // Пока архив выезжает, сам список стоит на месте.
+      if (busy && !wheel) { event.preventDefault(); return; }
+      if (!wheel && (event.deltaY < 0 || !canPull())) return;
+      event.preventDefault();
+      wheel = Math.max(0, wheel + event.deltaY * .22);
       clearTimeout(wheelTimer);
       if (!wheel) { endPull(false); return; }
       busy = true;
       setPull(Math.min(READY + 4, wheel));
       const done = wheel >= READY;
       wheelTimer = setTimeout(() => { wheel = 0; endPull(done); }, done ? 90 : 260);
-    }, {passive: true});
+    }, {passive: false});
   }
   // Пока палец тянет строку или она складывается, окно не перерисовываем: иначе жест оборвётся.
   let busy = false, swipedAt = 0, undo = null, undoTimer = 0, root = null, arrivedAt = 0, menuAt = 0;

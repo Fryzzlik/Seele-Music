@@ -20,7 +20,7 @@ import {bindPrivacy} from './privacy-3.js';
 import {settingsIndex,settingsSection} from './settings-menu-2.js';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
-import {createRooms} from './rooms-10.js';
+import {createRooms} from './rooms-11.js';
 import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute} from './routes-4.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
