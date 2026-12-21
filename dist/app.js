@@ -2,7 +2,7 @@ import catalog from './catalog.js?v=2';
 import {createLikesSync} from './likes-sync.js?v=28';
 import {tasteProfile,wavePlan,orderWave,waveModes,waveLanguage,trackLanguage,artistOf,matchesWave,waveMoodEvidence} from './taste.js?v=11';
 import {previewBpm} from './wave-tempo.js';
-import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets} from './design.js?v=25';
+import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets} from './design-26.js';
 import {startVisualizer} from './visual.js?v=8';
 import {bindVisualRotation,phoneViewport} from './drag.js?v=4';
 import {searchTypes,groupedTracks,recentQuery} from './phone.js?v=9';
@@ -13,17 +13,20 @@ import {createAudio} from './audio-225.js';
 import {communityAudioUrl,communityRequest,isCommunityCover,prepareCommunityCover,uploadCommunityTrack} from './community.js?v=2';
 import {createAndroidAudio} from './android-audio.js?v=4';
 import {watchWinterTheme,winterPreference,setWinterPreference} from './winter.js?v=2';
+import {playWinterChime} from './winter-sound.js?v=1';
 import {bindCredentialSettings} from './credentials.js';
 import {bindAccountSwitcher} from './accounts.js';
+import {bindPrivacy} from './privacy-3.js';
+import {settingsIndex,settingsSection} from './settings-menu-2.js';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
-import {createRooms} from './rooms-4.js';
+import {createRooms} from './rooms-9.js';
 import {languagePicker,languageReturnView} from './language.js';
-import {playerPath,playerRoute} from './routes.js?v=3';
+import {playerPath,playerRoute} from './routes-4.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
 import {createLyricsView} from './lyrics.js?v=4';
 import {createListenerSession} from './listener.js?v=10';
-import {createListenerViews} from './listener-ui-195.js';
+import {createListenerViews} from './listener-ui-198.js';
 import {creatorBadge} from './premium-ui-195.js';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-208.js';
@@ -229,9 +232,13 @@ const premiumGroups=new Set(['clock']); // background is free, except «Своя
 // Платными остаются визуализатор (движение, размер, скорость) и перекраска всего Seele.
 const premiumSwitches=new Set(['animate']);
 const premiumRanges=new Set(['visualScale','speed']);
+let shownProfile=null;
 const listener=createListenerSession({
   browserProfile,
   onProfile:profile=>{
+    const shown=[profile.nickname,profile.avatar,profile.handle].join('|');
+    if(shownProfile!==null && shownProfile!==shown)rooms.profileChanged();
+    shownProfile=shown;
     listenerViews.updateAvatar(profile);
     listenerViews.requireHandle(profile);
     premiumActive=!!profile.premium;
@@ -240,7 +247,7 @@ const listener=createListenerSession({
     // Premium ended: go back from a premium-only theme.
     if(!premiumActive && themes[data.theme]?.premium){data.theme='aurora';data.style.accent='';save(data);}
     theme();
-    if(view.name==='settings' && page.querySelector('#studio-player-color') && !page.querySelector('#player-c1')===premiumActive)renderSettings();
+    if(view.name==='settings' && page.querySelector('.studio-layout') && page.querySelector('.settings-stack').dataset.premium!==String(premiumActive))renderSettings();
   },
   onExpired:()=>lockPlayer(useSectionUrls && playerRoute(location.pathname)?
     '/login?next='+encodeURIComponent(location.pathname+location.search):'/login')
@@ -894,6 +901,11 @@ function searchResultBody() {
   return blank(query ? 'Ничего не найдено' : 'Что будем слушать?',
     query ? 'Попробуй имя исполнителя, название без дополнительных слов или другой источник.' : 'Найди трек, исполнителя или плейлист. Можно вставить ссылку.','search');
 }
+// Аватарку могли скрыть от нас (или она удалена): вместо сломанной картинки показываем значок — в чате, комнатах и списках.
+document.addEventListener('error',event=>{
+  const image=event.target;
+  if(image instanceof HTMLImageElement && image.isConnected && image.getAttribute('src')?.startsWith('/api/profile/avatar/'))image.outerHTML=icon('person');
+},true);
 // People found by @nickname or name, shown above music results.
 const peopleCache=new Map();
 async function peopleInSearch(query) {
@@ -986,9 +998,15 @@ function renderCurrentPage() {
   else if (view.name === 'search') renderPage();
 }
 function renderSettings() {
-  page.innerHTML = head('Настройки','Настрой фон, визуализатор, плеер и расположение элементов.',btn('Вайб-режим','vibe','maximize',true)) +
-    '<div class="settings-stack"><section class="setting">'+languagePicker('Язык интерфейса')+'</section>'+
-    '<section class="setting account-setting"><h2>Аккаунт</h2><div class="listener-nav">'+
+  const state={offline:offlineMode,desktop:!!window.seeleDesktop?.discordSettings};
+  const section=settingsSection(view.playlist,state);
+  if(!section) {
+    page.innerHTML=head('Настройки','',btn('Вайб-режим','vibe','maximize',true))+settingsIndex(state,{icon,language:languagePicker('Язык интерфейса')});
+    if(state.desktop)bindDiscordSettings();
+    return;
+  }
+  const bodies={
+    account:()=>'<section class="setting account-setting"><div class="listener-nav">'+
     '<button class="outline-button" data-view="profile">'+icon('person')+'Мой профиль</button></div>'+
     (offlineMode?'':'<h3>Аккаунты на этом устройстве</h3><div class="account-switcher" id="account-switcher"></div>')+
     (offlineMode?'':'<div id="account-credentials"><h3>Почта и пароль</h3><p class="studio-note" data-current-email></p>'+
@@ -997,11 +1015,18 @@ function renderSettings() {
       '<p class="studio-note">После сохранения на других устройствах нужно будет войти заново.</p><p class="page-status" role="status"></p></div>'+
       '<div id="email-two-step" hidden><h3>Двухэтапный вход</h3>'+
       '<p class="studio-note">При входе Seele будет запрашивать код из письма.</p><button class="outline-button" type="button"></button>'+
-      '<p class="page-status" role="status" hidden></p></div>')+'</section>'+
-    discordSection()+dnsSection()+
-    designControls(data,{esc,icon,chip,btn,themes,visualNames,premium:premiumActive,winterEnabled:winterPreference()})+'</div>';
-  if(window.seeleDesktop?.discordSettings)bindDiscordSettings();
-  if(!offlineMode) {
+      '<p class="page-status" role="status" hidden></p></div>')+'</section>',
+    privacy:()=>'<section class="setting privacy-setting"><div id="privacy-settings"></div></section>',
+    dns:dnsSection
+  };
+  page.innerHTML='<button type="button" class="text-button settings-back" data-view="settings">'+icon('chevron')+'Настройки</button>'+head(section.title,section.note)+
+    '<div class="settings-stack" data-section="'+section.id+'" data-premium="'+premiumActive+'">'+(bodies[section.id]?.()??
+    designControls(data,{esc,icon,chip,btn,themes,visualNames,premium:premiumActive,winterEnabled:winterPreference(),only:section.panels}))+'</div>';
+  // Одна карточка на странице: её заголовок повторял бы заголовок раздела.
+  const cards=page.querySelectorAll('.settings-stack .setting');
+  if(cards.length===1)cards[0].querySelector(':scope>h2')?.remove();
+  if(section.id==='privacy')bindPrivacy($('#privacy-settings'),{esc,icon,toast,openPerson:key=>go('user',key)});
+  if(section.id==='account') {
     bindEmailTwoStep();
     bindCredentialSettings($('#account-credentials'),{modal,dialog,toast});
     bindAccountSwitcher($('#account-switcher'),{esc,icon,toast,beforeLeave:()=>listener.flush()});
@@ -1067,12 +1092,6 @@ async function bindEmailTwoStep() {
       status.hidden=false;
     } finally {button.disabled=!state.available;}
   });
-}
-function discordSection() {
-  if(!window.seeleDesktop?.discordSettings)return '';
-  return '<section class="setting"><h2>'+icon('activity')+'Активность в Discord</h2>'+
-    '<p class="studio-note">Показывает в профиле Discord трек, обложку и источник.</p>'+
-    '<label><input id="discord-activity" type="checkbox" disabled> Показывать активность прослушивания</label></section>';
 }
 async function bindDiscordSettings() {
   const toggle=$('#discord-activity');
@@ -4130,7 +4149,7 @@ document.addEventListener('click',async event => {
   if (!control) return;
   const {action,view:target,value,group,id,playlist,scope} = control.dataset;
   if (target) {
-    const destination=control.classList.contains('studio-nav') && view.name==='settings' ? 'wave' : target;
+    const destination=control.classList.contains('studio-nav') && view.name==='settings' && !view.playlist ? 'wave' : target;
     go(destination,id || '',destination==='search');
     return;
   }
@@ -4495,6 +4514,7 @@ document.addEventListener('click',async event => {
       control.classList.remove('celebrate');
       void control.offsetWidth;
       control.classList.add('celebrate');
+      playWinterChime();
       break;
     case 'open-premium':go('premium');break;
     case 'visual-color':data.style.visualColor=value;updateDesign(control);break;

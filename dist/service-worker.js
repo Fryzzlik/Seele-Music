@@ -28,3 +28,21 @@ self.addEventListener('fetch',event=>{
     return await cache.match(offlinePage) || Response.error();
   }));
 });
+
+// Личное сообщение пришло, пока Seele закрыт или свёрнут. Текста здесь нет: переписка зашифрована.
+self.addEventListener('push',event=>{
+  let notice={};
+  try {notice=event.data.json();} catch {}
+  event.waitUntil(self.registration.showNotification(notice.title||'Seele',{
+    body:notice.body||'',icon:'/assets/icon-192.png',tag:'seele-dm-'+(notice.id||''),renotify:true,data:{id:notice.id||''}
+  }));
+});
+self.addEventListener('notificationclick',event=>{
+  event.notification.close();
+  const id=event.notification.data?.id||'';
+  event.waitUntil(self.clients.matchAll({type:'window'}).then(async windows=>{
+    const open=windows.find(client=>client.visibilityState==='visible')||windows[0];
+    if(open){await open.focus().catch(()=>{});open.postMessage({type:'seele-chat',id});}
+    else await self.clients.openWindow('/#chat='+encodeURIComponent(id));
+  }));
+});

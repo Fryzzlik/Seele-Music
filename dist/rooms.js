@@ -2,7 +2,7 @@
 // Сервер хранит общую очередь и решает, что играет и с какой секунды. Этот модуль показывает панель комнаты
 // и подстраивает плеер под комнату через hooks из app.js (сам звук он не трогает).
 import {icon, iconPaths, escape as esc} from './ui.js?v=43';
-import {createChat} from './chat-2.js';
+import {createChat, hueOf, continues} from './chat-7.js';
 
 Object.assign(iconPaths, {
   'room':'<path d="M4 5h16v10H9l-5 4Z"/><path d="M9 10h.01M12 10h.01M15 10h.01"/>',
@@ -46,15 +46,20 @@ export function createRooms(hooks) {
   panel.setAttribute('aria-label', 'Комната');
   document.body.append(panel);
   // Разделы панели: комната, общий чат Seele и личные сообщения.
-  let section = 'room';
+  let section = 'direct';
   const talk = createChat({toast: hooks.toast, changed: () => render(), visible: which => !panel.hidden && section === which});
+  talk.bind(panel);
+  // Нажали на уведомление: открываем личные сообщения.
+  document.addEventListener('seele-open-direct', () => { section = 'direct'; if (panel.hidden) open(); else render(); });
+  const noticed = /^#chat=(.+)$/.exec(location.hash);
+  if (noticed) history.replaceState(history.state, '', location.pathname + location.search);
   const button = document.createElement('button');
   button.className = 'icon-button top-rooms';
   button.type = 'button';
   button.title = 'Общение';
   button.setAttribute('aria-label', 'Общение');
   button.innerHTML = icon('room') + '<span class="room-badge" hidden></span>';
-  button.addEventListener('click', () => (panel.hidden ? open() : close()));
+  button.addEventListener('click', () => { if (!panel.hidden) { close(); return; } section = 'direct'; open(); });
   document.querySelector('.topbar .top-profile')?.before(button);
 
   // ---------- соединение ----------
@@ -237,6 +242,7 @@ export function createRooms(hooks) {
     startedKey = '';
     if (listen) hooks.unlock();
     connect();
+    section = 'room';
     open();
   }
   function leave(message = '', quiet = false) {
@@ -340,12 +346,17 @@ export function createRooms(hooks) {
   }
   window.addEventListener('resize', () => { if (!panel.hidden) place(); });
   function open() { place(); panel.hidden = false; document.documentElement.classList.add('room-open'); if (tab === 'chat') unread = 0; render(); }
-  function close() { panel.hidden = true; picker = false; document.documentElement.classList.remove('room-open'); render(); }
+  function close() { panel.hidden = true; talk.left(); picker = false; document.documentElement.classList.remove('room-open'); render(); }
   const avatar = (person, size = '') =>
-    '<span class="room-avatar' + size + '">' + (person?.avatar ? '<img src="' + esc(person.avatar) + '" alt="" loading="lazy">' : esc((person?.name || '?').slice(0, 1).toUpperCase())) + '</span>';
+    '<span class="room-avatar' + size + '" style="--hue:' + hueOf(person?.name) + '">' + (person?.avatar ? '<img src="' + esc(person.avatar) + '" alt="" loading="lazy">' : esc((person?.name || '?').slice(0, 1).toUpperCase())) + '</span>';
   const cover = track => {
     const art = track?.cover ? hooks.artUrl(track.cover) : '';
     return '<span class="room-cover">' + (art ? '<img src="' + esc(art) + '" alt="" loading="lazy">' : icon('music')) + '</span>';
+  };
+  // Размытая обложка на фоне карточки: маленькая картинка, увеличенная в несколько раз, — почти ничего не стоит телефону.
+  const glow = track => {
+    const art = track?.cover ? hooks.artUrl(track.cover) : '';
+    return art ? '<span class="room-glow" aria-hidden="true"><img src="' + esc(art) + '" alt=""></span>' : '';
   };
   function startView() {
     let recent = [];
@@ -354,23 +365,23 @@ export function createRooms(hooks) {
     return '<header class="room-head"><div><h2>Слушать вместе</h2><p>Комнаты: общая очередь, чат и музыка одновременно у всех</p></div>' +
       '<button class="icon-button soft" data-room="close" aria-label="Закрыть">' + icon('x') + '</button></header>' +
       '<form class="room-create" data-room-form="create"><h3>Новая комната</h3>' +
-      (current && current.platform !== 'file' ? '<div class="room-now">' + cover(current) + '<span><small>Первый трек</small><b>' + esc(current.title || '') + '</b><em>' + esc(current.artist || '') + '</em></span></div>' : '') +
+      (current && current.platform !== 'file' ? '<div class="room-now">' + glow(current) + cover(current) + '<span><small>Первый трек</small><b>' + esc(current.title || '') + '</b><em>' + esc(current.artist || '') + '</em></span></div>' : '') +
       '<label class="room-field"><span>Название комнаты</span><input name="room-name" maxlength="60" placeholder="Например, для двоих" autocomplete="off"></label>' +
-      '<fieldset class="room-perms"><legend>Что могут гости</legend>' +
+      '<details class="room-perms"><summary><span>Что могут гости</span>' + icon('chevron') + '</summary>' +
       '<label class="room-perm"><span>' + icon('list-music') + 'Добавлять треки</span><input type="checkbox" name="perm-add" checked></label>' +
       '<label class="room-perm"><span>' + icon('sort') + 'Менять порядок и удалять</span><input type="checkbox" name="perm-reorder"></label>' +
-      '<label class="room-perm"><span>' + icon('play') + 'Управлять плеером</span><input type="checkbox" name="perm-control"></label></fieldset>' +
+      '<label class="room-perm"><span>' + icon('play') + 'Управлять плеером</span><input type="checkbox" name="perm-control"></label></details>' +
       '<button type="submit" class="room-primary">Создать комнату</button></form>' +
       '<form class="room-join" data-room-form="join"><h3>Войти по коду</h3><div class="room-inline"><input name="room-link" placeholder="Код, например ABCD-EFGH, или ссылка" autocomplete="off" autocapitalize="characters" spellcheck="false">' +
       '<button type="submit" class="room-secondary">Войти</button></div></form>' +
       (recent.length ? '<div class="room-recent"><h3>Недавние комнаты</h3>' + recent.map(entry =>
-        '<button type="button" class="room-recent-row" data-room="rejoin" data-code="' + esc(entry.code) + '">' + icon('room') + '<span>' + esc(entry.name || entry.code) + '</span></button>').join('') + '</div>' : '');
+        '<button type="button" class="room-recent-row" data-room="rejoin" data-code="' + esc(entry.code) + '">' + avatar({name: entry.name || entry.code}, ' tile') + '<span>' + esc(entry.name || entry.code) + '</span>' + icon('chevron-right') + '</button>').join('') + '</div>' : '');
   }
   function pendingView() {
     const info = pending;
     return '<header class="room-head"><div><h2>' + esc(info.name || 'Комната') + '</h2><p>Приглашение в комнату</p></div>' +
       '<button class="icon-button soft" data-room="close" aria-label="Закрыть">' + icon('x') + '</button></header>' +
-      '<div class="room-invite">' + (info.track ? '<div class="room-now">' + cover(info.track) + '<span><small>Сейчас играет</small><b>' + esc(info.track.title) + '</b><em>' + esc(info.track.artist || '') + '</em></span></div>' : '') +
+      '<div class="room-invite">' + (info.track ? '<div class="room-now">' + glow(info.track) + cover(info.track) + '<span><small>Сейчас играет</small><b>' + esc(info.track.title) + '</b><em>' + esc(info.track.artist || '') + '</em></span></div>' : '') +
       '<p><span>Ведущий:</span> <b>' + esc(info.hostName || '') + '</b></p><p><span>Сейчас в комнате:</span> <b>' + Number(info.listeners || 0) + '</b></p>' +
       '<button type="button" class="room-primary" data-room="accept" data-code="' + esc(info.code) + '">Войти и слушать вместе</button>' +
       '<button type="button" class="room-secondary" data-room="decline">Не сейчас</button></div>';
@@ -386,15 +397,15 @@ export function createRooms(hooks) {
       (connected ? '' : ' · <span>нет связи</span>') + '</p></div>' +
       (isHost() ? '<button class="icon-button soft" data-room="settings" aria-label="Настройки комнаты">' + icon('settings') + '</button>' : '') +
       '<button class="icon-button soft" data-room="close" aria-label="Закрыть">' + icon('x') + '</button></header>';
-    const now = '<div class="room-player">' + (entry ? cover(entry.track) + '<span class="room-player-text"><b>' + esc(entry.track.title) + '</b><em>' + esc(entry.track.artist || '') + '</em></span>' +
+    const now = '<div class="room-player' + (entry ? '' : ' idle') + '">' + (entry ? glow(entry.track) + cover(entry.track) + '<span class="room-player-text"><small>' + (room.playing ? '<i class="room-bars" aria-hidden="true"><i></i><i></i><i></i></i><span>Сейчас играет</span>' : '<span>Пауза</span>') + '</small><b>' + esc(entry.track.title) + '</b><em>' + esc(entry.track.artist || '') + '</em></span>' +
       (can('control') ? '<button type="button" class="room-play" data-room="toggle" aria-label="' + (room.playing ? 'Пауза' : 'Играть') + '">' + icon(room.playing ? 'pause' : 'play') + '</button>' : '') +
       '<span class="room-progress"><i style="width:0%"></i></span>'
-      : '<span class="room-player-text"><b>' + (room.finished ? 'Очередь закончилась' : 'Пока ничего не играет') + '</b><em>Добавь треки в очередь</em></span>') + '</div>' +
+      : '<span class="room-cover">' + icon('music') + '</span><span class="room-player-text"><b>' + (room.finished ? 'Очередь закончилась' : 'Пока ничего не играет') + '</b><em>Добавь треки в очередь</em></span>') + '</div>' +
       (following ? '' : '<button type="button" class="room-follow" data-room="follow">' + icon('audio') + '<span>Слушать вместе со всеми</span></button>');
-    const people = '<div class="room-people"><span class="room-faces">' + online.slice(0, 4).map(person => avatar(person)).join('') + '</span><b>' + online.length + '</b>' +
+    const people = '<div class="room-share"><div class="room-people"><span class="room-faces">' + online.slice(0, 4).map(person => avatar(person)).join('') + '</span><b>' + online.length + '</b>' +
       '<button type="button" class="room-secondary small" data-room="invite">' + icon('user-plus') + 'Пригласить</button>' +
       (isHost() ? '<button type="button" class="room-danger small" data-room="end">Завершить</button>' : '<button type="button" class="room-danger small" data-room="leave">Выйти</button>') + '</div>' +
-      '<div class="room-code-row"><span>Код комнаты</span><b>' + esc(prettyCode(room.code)) + '</b><button type="button" class="room-secondary small" data-room="copy-code">Скопировать</button></div>' +
+      '<div class="room-code-row"><span>Код комнаты</span><b>' + esc(prettyCode(room.code)) + '</b><button type="button" class="room-secondary small" data-room="copy-code">Скопировать</button></div></div>' +
       (shownLink ? '<label class="room-link-field"><span>Ссылка на комнату</span><input readonly value="' + esc(link()) + '" data-room-select></label>' : '');
     const tabs = '<div class="room-tabs" role="tablist">' +
       '<button type="button" role="tab" data-room="tab" data-tab="queue" aria-selected="' + (tab === 'queue') + '"><span>Очередь</span> ' + room.queue.length + '</button>' +
@@ -418,7 +429,7 @@ export function createRooms(hooks) {
         (can('reorder') || mine ? '<button type="button" class="icon-button soft" data-room="remove" data-key="' + esc(entry.key) + '" aria-label="Убрать из очереди">' + icon('trash') + '</button>' : '') +
         '</span></div>';
     }).join('');
-    return '<div class="room-queue">' + (rows || '<p class="room-empty">Очередь пуста</p>') + '</div>' +
+    return '<div class="room-queue">' + (rows || '<p class="room-empty">' + icon('list-music') + 'Очередь пуста</p>') + '</div>' +
       (can('add') ? '<button type="button" class="room-add" data-room="picker">' + icon('plus') + '<span>Добавить треки</span></button>'
         : '<p class="room-note">Треки добавляет ведущий</p>');
   }
@@ -445,13 +456,17 @@ export function createRooms(hooks) {
   let pickerTracks = {current: [], likes: []};
   const systemText = {joined: 'присоединяется к комнате', added: 'добавляет в очередь', added_many: 'добавляет треки:', kicked: 'удалён из комнаты'};
   function chatView() {
-    let day = '';
+    let before = null;
     const lines = chat.map(message => {
+      const joined = !message.system && continues(before, message);
+      before = message;
       if (message.system) return '<div class="room-system"><b>' + esc(message.name) + '</b> ' + (systemText[message.text] || '') + (message.extra ? ' <span>' + esc(message.extra) + '</span>' : '') + '</div>';
       const mine = message.from === me;
-      return '<div class="room-message' + (mine ? ' mine' : '') + '">' + avatar(message) + '<div><p class="room-message-meta"><b>' + esc(message.name) + '</b> <time>' + timeOf(message.at) + '</time></p><p>' + esc(message.text) + '</p></div></div>';
+      return '<div class="room-message' + (mine ? ' mine' : '') + (joined ? ' joined' : '') + '">' + (mine ? '' : '<span class="room-face">' + avatar(message) + '</span>') + '<div><div class="room-say">' +
+        (mine || joined ? '' : '<p class="room-message-meta"><b class="room-name" style="--hue:' + hueOf(message.name) + '">' + esc(message.name) + '</b></p>') +
+        '<p class="room-text">' + esc(message.text) + '<span class="room-foot"><time>' + timeOf(message.at) + '</time></span></p></div></div></div>';
     }).join('');
-    return '<div class="room-chat" data-room-scroll>' + (lines || '<p class="room-empty">Сообщений пока нет. Напиши первым!</p>') + '</div>' +
+    return '<div class="room-chat" data-room-scroll>' + (lines || '<p class="room-empty">' + icon('room') + 'Сообщений пока нет. Напиши первым!</p>') + '</div>' +
       '<form class="room-compose" data-room-form="chat"><input name="room-message" maxlength="500" placeholder="Сообщение" autocomplete="off" aria-label="Сообщение">' +
       '<button type="submit" class="icon-button" aria-label="Отправить">' + icon('send') + '</button></form>';
   }
@@ -479,13 +494,14 @@ export function createRooms(hooks) {
   }
   let settings = false;
   // Плавный переход между разделами: подсветка вкладки переезжает, а содержимое въезжает с нужной стороны.
-  const sectionOrder = ['room', 'global', 'direct'];
+  const sectionOrder = ['direct', 'global', 'room'];
+  const sectionIcons = {room: 'audio', global: 'room', direct: 'person'};
   let shownSection = null;
   function sectionsView(from = null) {
-    const part = (id, label, count) => '<button type="button" role="tab" data-room="section" data-section="' + id + '" aria-selected="' + (section === id) + '"><span>' + label + '</span>' +
+    const part = (id, label, count) => '<button type="button" role="tab" data-room="section" data-section="' + id + '" aria-selected="' + (section === id) + '">' + icon(sectionIcons[id]) + '<span>' + label + '</span>' +
       (count && section !== id ? '<i class="room-count">' + (count > 9 ? '9+' : count) + '</i>' : '') + '</button>';
     const at = sectionOrder.indexOf(section);
-    return '<div class="room-sections" role="tablist" style="--at:' + at + (from === null ? '' : ';--from:' + from) + '"' + (from === null ? '' : ' data-move') + '>' + part('room', 'Комната', unread) + part('global', 'Общий чат', talk.globalUnread()) + part('direct', 'Личные', talk.directUnread()) + '</div>';
+    return '<div class="room-sections" role="tablist" style="--at:' + at + (from === null ? '' : ';--from:' + from) + '"' + (from === null ? '' : ' data-move') + '>' + part('direct', 'Личные', talk.directUnread()) + part('global', 'Общий чат', talk.globalUnread()) + part('room', 'Комната', unread) + '</div>';
   }
   function render() {
     const badge = button.querySelector('.room-badge');
@@ -493,12 +509,16 @@ export function createRooms(hooks) {
     badge.hidden = !total;
     badge.textContent = total > 9 ? '9+' : String(total || '');
     button.classList.toggle('active', !!code);
-    if (panel.hidden) return;
+    if (panel.hidden || section === 'direct' && talk.busy()) return;
+    const listTop = panel.querySelector('.room-inner')?.scrollTop || 0;
     const chatBox = panel.querySelector('[data-room-scroll]');
     const stick = !chatBox || chatBox.scrollTop + chatBox.clientHeight >= chatBox.scrollHeight - 40;
     const focused = document.activeElement?.closest?.('#room-panel') ? document.activeElement.name : '';
     const drafts = {};
-    for (const field of panel.querySelectorAll('[name="room-message"],[name="global-message"],[name="dm-message"],[name="room-link"]')) drafts[field.name] = field.value;
+    for (const field of panel.querySelectorAll('[name="room-message"],[name="global-message"],[name="dm-message"],[name="room-link"],[name="room-name"]')) drafts[field.name] = field.value;
+    // Переключатели и раскрытый список прав тоже не должны сбрасываться, когда приходит чужое сообщение.
+    const checks = [...panel.querySelectorAll('[name^="perm-"]')].map(field => [field.name, field.checked]);
+    const unfolded = !!panel.querySelector('details.room-perms')?.open;
     const caretField = document.activeElement?.closest?.('#room-panel') ? document.activeElement : null;
     const caretAt = caretField && typeof caretField.selectionStart === 'number' ? caretField.selectionStart : null;
     const filter = panel.querySelector('[name="room-filter"]');
@@ -510,8 +530,11 @@ export function createRooms(hooks) {
     const before = shownSection === null || shownSection === section ? null : sectionOrder.indexOf(shownSection);
     shownSection = section;
     const enter = before === null ? '' : ' data-enter="' + (sectionOrder.indexOf(section) > before ? 'right' : 'left') + '"';
-    panel.innerHTML = '<div class="room-inner"' + enter + '>' + sectionsView(before) + body + '</div>';
+    panel.innerHTML = '<div class="room-inner"' + (enter || (section === 'direct' ? talk.slideView() : '')) + '>' + sectionsView(before) + body + '</div>';
     for (const [name, value] of Object.entries(drafts)) { const field = panel.querySelector('[name="' + name + '"]'); if (field) field.value = value; }
+    for (const [name, value] of checks) { const field = panel.querySelector('[name="' + name + '"]'); if (field) field.checked = value; }
+    if (listTop && before === null && section === 'direct' && talk.steady()) panel.querySelector('.room-inner').scrollTop = listTop;
+    if (unfolded) panel.querySelector('details.room-perms')?.setAttribute('open', '');
     const badgeTotal = unread + talk.unread();
     badge.hidden = !badgeTotal;
     badge.textContent = badgeTotal > 9 ? '9+' : String(badgeTotal || '');
@@ -628,12 +651,13 @@ export function createRooms(hooks) {
     params.delete('room');
     history.replaceState(history.state, '', location.pathname + (params.toString() ? '?' + params : '') + location.hash);
     if (!codePattern.test(invited)) { hooks.toast('Неверная ссылка на комнату'); return; }
-    if (invited === code) { open(); return; }
+    if (invited === code) { section = 'room'; open(); return; }
     try {
       const response = await fetch('/api/rooms?code=' + invited, {credentials: 'same-origin'});
       const info = await response.json();
       if (!response.ok) { forget(invited); hooks.toast('Комната больше не существует'); return; }
       pending = info;
+      section = 'room';
       open();
     } catch { hooks.toast('Не удалось открыть комнату'); }
   }
@@ -645,12 +669,15 @@ export function createRooms(hooks) {
       // После перезагрузки страницы возвращаемся в комнату, но музыку включаем только по нажатию (браузер не даст без него).
       if (code) { following = false; connect(); }
       talk.start();
+      if (noticed) try { talk.openFromNotice(decodeURIComponent(noticed[1])); } catch {}
       clearInterval(syncTimer);
       syncTimer = setInterval(check, 2000);
       openFromUrl();
       render();
     },
     open, close,
+    // Своё имя или аватарка изменились: чат и комната обновят их у всех.
+    profileChanged() { talk.profileChanged(); if (code && socket?.readyState === 1) send({type: 'profile'}); },
     active: () => !!code && !!room,
     following: () => !!code && !!room && following,
     addTracks,

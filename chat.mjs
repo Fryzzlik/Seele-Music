@@ -2,7 +2,9 @@
 // Один Durable Object на весь сайт. Общий чат — обычный текст (без картинок и видео), его видит сервер.
 // Личные сообщения шифруются в браузере (ECDH P-256 + AES-GCM): сервер хранит и пересылает только шифр
 // и не может их прочитать. Ключ расшифровки есть только на устройствах собеседников.
-const chatGlobalLimit=200, chatDirectLimit=80, chatDeviceLimit=4;
+const chatGlobalLimit=200, chatDirectLimit=80, chatDeviceLimit=8;
+// Клиент шлёт ping каждые 30 с (в фоне браузер растягивает до минуты). Дольше молчит — соединение мёртвое.
+const chatStaleMs=150000;
 const chatDevicePattern=/^[A-Za-z0-9_-]{8,64}$/;
 const chatBase64=/^[A-Za-z0-9+/=]{16,4000}$/;
 const chatMemberPattern=/^[A-Za-z0-9:_@.-]{1,120}$/;
@@ -12,11 +14,21 @@ const chatKey=()=>crypto.randomUUID().replace(/-/g,'').slice(0,16);
 const chatText=value=>String(value??'').normalize('NFC').replace(/[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'')
   .replace(/\n{3,}/g,'\n\n').trim().slice(0,500);
 
+// Незнакомец может прислать не больше трёх сообщений, пока его запрос не приняли, и не больше 20 новых запросов в сутки.
+const chatRequestMessages=3, chatRequestsPerDay=20, chatPushLimit=6;
+const chatNotices={
+  ru:{message:'Новое сообщение',request:'Хочет тебе написать'},
+  en:{message:'New message',request:'Wants to message you'},
+  de:{message:'Neue Nachricht',request:'Möchte dir schreiben'}
+};
+
 export class ChatHub {
-  constructor(state) {
+  constructor(state,env) {
     this.state=state;
+    this.env=env;
     this.global=undefined;
     this.rates=new Map();
+    this.faces=new Map();
     try {this.state.setWebSocketAutoResponse?.(new WebSocketRequestResponsePair('ping','pong'));} catch {}
   }
   get storage() {return this.state.storage;}
@@ -36,8 +48,19 @@ export class ChatHub {
   socketsOf(id) {
     return this.sockets().filter(socket=>this.info(socket)?.member?.id===id);
   }
+  // Телефон заснул или сменил сеть — соединение остаётся «открытым», хотя на том конце никого нет.
+  alive(socket,now=Date.now()) {
+    if(typeof this.state.getWebSocketAutoResponseTimestamp!=='function')return true;
+    let ping=0;
+    try {ping=this.state.getWebSocketAutoResponseTimestamp(socket)?.getTime()||0;} catch {}
+    return now-Math.max(ping,this.info(socket)?.at||0)<chatStaleMs;
+  }
+  sweep() {
+    const now=Date.now();
+    for(const socket of this.sockets())if(!this.alive(socket,now))try {socket.close(4000,'stale');} catch {}
+  }
   online() {
-    return new Set(this.sockets().map(socket=>this.info(socket)?.member?.id).filter(Boolean)).size;
+    return new Set(this.sockets().filter(socket=>this.alive(socket)).map(socket=>this.info(socket)?.member?.id).filter(Boolean)).size;
   }
   limited(id,kind,count,windowMs) {
     const now=Date.now(), key=kind+':'+id;
@@ -59,27 +82,140 @@ export class ChatHub {
   }
   async accept(server,member) {
     if(!member?.id || typeof member.name!=='string')return {status:400,text:'Bad member'};
-    if(this.state.getWebSockets().length>=2000)return {status:429,text:'Busy'};
+    this.sweep();
+    if(this.sockets().length>=2000)return {status:429,text:'Busy'};
     this.state.acceptWebSocket(server);
     const key=typeof member.key==='string'?member.key.slice(0,40):null;
-    server.serializeAttachment({member:{id:member.id,name:member.name.slice(0,40),avatar:member.avatar||null,key,admin:member.admin===true}});
+    server.serializeAttachment({member:{id:member.id,name:member.name.slice(0,40),avatar:member.avatar||null,key,admin:member.admin===true},at:Date.now()});
     // Поиск людей отдаёт адрес профиля (@ник или ~код). Запоминаем, кому он принадлежит, чтобы можно было написать лично.
     if(key)await this.storage.put('who:'+key.toLowerCase(),{id:member.id,name:member.name.slice(0,40),avatar:member.avatar||null});
     const banned=!!(await this.storage.get('ban:'+member.id));
-    this.send(server,{type:'hello',you:member.id,admin:member.admin===true,banned,messages:await this.globalMessages(),online:this.online()});
+    this.faces.delete(member.id);
+    const list=await this.globalMessages();
+    await this.freshFaces([member.id,...list.map(entry=>entry.from)]);
+    this.send(server,{type:'hello',you:member.id,admin:member.admin===true,banned,messages:list.map(entry=>this.face(entry,entry.from)),online:this.online(),push:(await this.pushKeys()).pub});
     return null;
   }
-  async remember(id,other,person,at,unread) {
+  // Имена и аватарки из профилей; в памяти держим 5 минут, а о своей смене клиент сообщает сразу (type: 'profile').
+  async freshFaces(ids,force=false) {
+    if(!this.env?.DB)return this.faces;
+    const now=Date.now(), missing=[...new Set(ids)].filter(id=>force || !(now-this.faces.get(id)?.at<300000));
+    if(missing.length)try {
+      const found=await currentFaces(this.env.DB,missing);
+      for(const id of missing)this.faces.set(id,{...found.get(id),known:found.has(id),at:now});
+    } catch {}
+    if(this.faces.size>5000)this.faces=new Map([...this.faces].slice(-2500));
+    return this.faces;
+  }
+  face(person,id) {
+    const face=this.faces.get(id);
+    return withFace(person,face?.known?face:null);
+  }
+  async threadsOf(id) {
+    const threads=(await this.storage.get('threads:'+id))||{};
+    await this.freshFaces(Object.keys(threads));
+    return Object.fromEntries(Object.entries(threads).map(([other,thread])=>[other,this.face(thread,other)]));
+  }
+  async threadsFor(id) {
+    return {type:'threads',threads:await this.threadsOf(id),blocked:await this.blockedList(id),prefs:(await this.storage.get('prefs:'+id))||{}};
+  }
+  // Список переписок изменился: обновляем его на всех устройствах человека.
+  async refreshThreads(id) {
+    const own=this.socketsOf(id);
+    if(!own.length)return;
+    const list=await this.threadsFor(id);
+    for(const socket of own)this.send(socket,list);
+  }
+  // Можно ли писать: 'ok' — знакомы, 'request' — придёт как запрос, иначе код отказа.
+  async knock(from,to) {
+    const theirs=((await this.storage.get('threads:'+to))||{})[from];
+    if(theirs && !theirs.request)return 'ok';
+    if(((await this.storage.get('threads:'+from))||{})[to]?.request)return 'ok';
+    if(await this.follows(to,from))return 'ok';
+    // Об отказе не сообщаем: для отправителя запрос просто остаётся без ответа.
+    if(((await this.storage.get('declined:'+to))||{})[from] || theirs?.count>=chatRequestMessages)return 'wait_request';
+    if(!theirs) {
+      const day=Date.now()-86400000, asks=((await this.storage.get('asks:'+from))||[]).filter(at=>at>day);
+      if(asks.length>=chatRequestsPerDay)return 'too_many_requests';
+      await this.storage.put('asks:'+from,[...asks,Date.now()]);
+    }
+    return 'request';
+  }
+  async follows(id,other) {
+    if(!this.env?.DB)return false;
+    try {return !!(await listenerView(this.env.DB).prepare('SELECT 1 AS yes FROM seele_listener_follows WHERE followed_id=? AND follower_id=?').bind(other,id).first());} catch {return false;}
+  }
+  // Запрос принят (кнопкой или ответом): дальше обычная переписка.
+  async approve(id,other) {
+    const mine=(await this.storage.get('threads:'+id))||{};
+    if(mine[other]?.request){delete mine[other].request;delete mine[other].count;await this.storage.put('threads:'+id,mine);}
+    const theirs=(await this.storage.get('threads:'+other))||{};
+    if(theirs[id]?.pending){delete theirs[id].pending;delete theirs[id].count;await this.storage.put('threads:'+other,theirs);await this.refreshThreads(other);}
+    const declined=(await this.storage.get('declined:'+id))||{};
+    if(declined[other]){delete declined[other];await this.storage.put('declined:'+id,declined);}
+  }
+  async pushKeys() {
+    if(!this.vapid) {
+      this.vapid=await this.storage.get('vapid');
+      if(!this.vapid){this.vapid=await pushServerKeys();await this.storage.put('vapid',this.vapid);}
+    }
+    return this.vapid;
+  }
+  async forgetPush(id,endpoint) {
+    const list=(await this.storage.get('push:'+id))||[], left=list.filter(entry=>entry.endpoint!==endpoint);
+    if(left.length!==list.length)await this.storage.put('push:'+id,left);
+  }
+  // Уведомление шлём, только если человек сейчас не смотрит на Seele ни на одном устройстве.
+  async notify(to,member,request) {
+    if(this.socketsOf(to).some(socket=>this.info(socket)?.active && this.alive(socket)))return;
+    const list=(await this.storage.get('push:'+to))||[];
+    if(!list.length || this.limited(to+'|'+member.id,'push',10,60000))return;
+    const keys=await this.pushKeys();
+    await Promise.all(list.map(async entry=>{
+      const words=chatNotices[entry.lang]||chatNotices.ru;
+      try {
+        const result=await pushSend(keys,entry,{title:member.name,body:request?words.request:words.message,id:member.id},this.env?.fetch||fetch);
+        if(result==='gone')await this.forgetPush(to,entry.endpoint);
+      } catch {}
+    }));
+  }
+  // Список заблокированных один на весь сайт и лежит в базе D1 (см. privacy.mjs). Блокировки, сделанные раньше только
+  // в чате, переносим туда при первом обращении. Без базы (тесты) список хранится здесь же.
+  async moveBlocks(id) {
+    const old=await this.storage.get('blocked:'+id);
+    if(!old)return;
+    for(const [other,at] of Object.entries(old))if(other!==id)await this.env.DB.prepare(
+      'INSERT INTO seele_blocks(blocker,blocked,created) VALUES (?,?,?) ON CONFLICT DO NOTHING').bind(id,other,Number(at)||Date.now()).run();
+    await this.storage.delete(['blocked:'+id]);
+  }
+  async blockedList(id) {
+    if(!this.env?.DB)return Object.keys((await this.storage.get('blocked:'+id))||{});
+    await this.moveBlocks(id);
+    return ((await listenerView(this.env.DB).prepare('SELECT blocked FROM seele_blocks WHERE blocker=? LIMIT 2000').bind(id).all()).results||[]).map(row=>row.blocked);
+  }
+  async hasBlocked(id,other) {
+    if(!this.env?.DB)return !!(await this.storage.get('blocked:'+id))?.[other];
+    await this.moveBlocks(id);
+    return !!(await listenerView(this.env.DB).prepare('SELECT 1 AS yes FROM seele_blocks WHERE blocker=? AND blocked=?').bind(id,other).first());
+  }
+  async remember(id,other,person,at,unread,state={}) {
     const key='threads:'+id;
     const threads=(await this.storage.get(key))||{};
     const before=threads[other.id];
-    threads[other.id]={name:person.name,avatar:person.avatar||null,at,unread:unread?(before?.unread||0)+1:0};
+    const next=threads[other.id]={name:person.name,avatar:person.avatar||null,at,unread:unread?(before?.unread||0)+1:0};
+    if(before?.muted)next.muted=true;
+    // Как в Telegram: новое сообщение возвращает переписку из архива, а заглушённая остаётся там.
+    if(before?.archived && (before.muted || !unread))next.archived=true;
+    if(state.request)Object.assign(next,{request:true,count:(before?.count||0)+1});
+    if(state.pending)Object.assign(next,{pending:true,count:(before?.count||0)+1});
     const ids=Object.keys(threads);
     if(ids.length>200) {
-      ids.sort((a,b)=>threads[a].at-threads[b].at);
+      // Сначала вытесняем непринятые запросы: спам не должен выбить настоящие переписки.
+      ids.sort((a,b)=>(threads[b].request?1:0)-(threads[a].request?1:0) || threads[a].at-threads[b].at);
       for(const old of ids.slice(0,ids.length-200))delete threads[old];
     }
     await this.storage.put(key,threads);
+    return next;
   }
   async webSocketMessage(socket,raw) {
     if(typeof raw!=='string' || raw.length>200000)return;
@@ -91,12 +227,17 @@ export class ChatHub {
     const deny=error=>this.send(socket,{type:'error',error});
     switch(message.type) {
       case 'say': {
+        // cid — номер отправки: по нему клиент узнаёт, что сообщение дошло, а повтор после обрыва не создаёт копию.
+        const cid=typeof message.cid==='string' && /^[a-z0-9]{8,32}$/.test(message.cid)?message.cid:undefined;
+        const deny=error=>this.send(socket,{type:'error',error,cid});
         if(await this.storage.get('ban:'+member.id))return deny('banned');
         const text=chatText(message.text);
-        if(!text)return;
-        if(this.limited(member.id,'say',5,15000))return deny('slow_down');
+        if(!text)return deny('bad_message');
         const list=await this.globalMessages();
-        const entry={id:chatKey(),from:member.id,name:member.name,avatar:member.avatar,key:member.key||undefined,admin:member.admin||undefined,text,at:now};
+        const sent=cid && list.find(entry=>entry.cid===cid && entry.from===member.id);
+        if(sent){this.send(socket,{type:'message',message:sent});return;}
+        if(this.limited(member.id,'say',5,15000))return deny('slow_down');
+        const entry={id:chatKey(),cid,from:member.id,name:member.name,avatar:member.avatar,key:member.key||undefined,admin:member.admin||undefined,text,at:now};
         list.push(entry);
         if(list.length>chatGlobalLimit)list.splice(0,list.length-chatGlobalLimit);
         await this.storage.put('global',list);
@@ -131,7 +272,7 @@ export class ChatHub {
         // Открытый ключ устройства. Закрытый ключ никогда не покидает браузер.
         if(!chatDevicePattern.test(message.device||'') || !chatBase64.test(message.pub||''))return;
         const keys=((await this.storage.get('keys:'+member.id))||[]).filter(entry=>entry.device!==message.device);
-        keys.unshift({device:message.device,pub:message.pub,at:now});
+        keys.unshift({device:message.device,pub:message.pub,at:now,phone:message.phone===true});
         await this.storage.put('keys:'+member.id,keys.slice(0,chatDeviceLimit));
         return;
       }
@@ -144,6 +285,7 @@ export class ChatHub {
       }
       case 'dm': {
         const to=message.to;
+        const deny=error=>this.send(socket,{type:'error',error,dm:to});
         if(typeof to!=='string' || !chatMemberPattern.test(to) || to===member.id)return deny('bad_message');
         if(!chatDevicePattern.test(message.device||'') || !chatBase64.test(message.pub||''))return deny('bad_message');
         const boxes={};
@@ -152,8 +294,12 @@ export class ChatHub {
             /^[A-Za-z0-9+/=]{12,40}$/.test(box.iv) && /^[A-Za-z0-9+/=]{16,8000}$/.test(box.ct))boxes[device]={iv:box.iv,ct:box.ct};
         }
         if(!Object.keys(boxes).length)return deny('bad_message');
-        if((await this.storage.get('blocked:'+to))?.[member.id])return deny('blocked');
+        if(await this.hasBlocked(to,member.id))return deny('blocked');
         if(this.limited(member.id,'dm',20,20000))return deny('slow_down');
+        const knock=await this.knock(member.id,to);
+        if(knock!=='ok' && knock!=='request')return deny(knock);
+        const request=knock==='request';
+        if(!request)await this.approve(member.id,to);
         const person=message.person && typeof message.person.name==='string'?{name:message.person.name.slice(0,40),avatar:typeof message.person.avatar==='string'?message.person.avatar.slice(0,200):null}:{name:'',avatar:null};
         const entry={id:chatKey(),from:member.id,to,at:now,device:message.device,pub:message.pub,boxes};
         const pair=chatPair(member.id,to);
@@ -162,18 +308,101 @@ export class ChatHub {
         const old=await this.storage.list({prefix:'dm:'+pair+':',reverse:true});
         const keys=[...old.keys()];
         if(keys.length>chatDirectLimit)await this.storage.delete(keys.slice(chatDirectLimit));
-        await this.remember(member.id,{id:to},person,now,false);
-        await this.remember(to,{id:member.id},{name:member.name,avatar:member.avatar},now,true);
-        for(const other of [...this.socketsOf(to),...this.socketsOf(member.id)])this.send(other,{type:'dm',message:entry});
+        const mine=await this.remember(member.id,{id:to},person,now,false,{pending:request});
+        const theirs=await this.remember(to,{id:member.id},{name:member.name,avatar:member.avatar},now,true,{request});
+        await this.freshFaces([to,member.id]);
+        for(const other of this.socketsOf(to))this.send(other,{type:'dm',message:entry,thread:this.face(theirs,member.id)});
+        for(const other of this.socketsOf(member.id))this.send(other,{type:'dm',message:entry,thread:this.face(mine,to)});
+        // О запросе от незнакомца напоминаем один раз, о заглушённых не напоминаем совсем.
+        if(!theirs.muted && !(request && theirs.count>1))await this.notify(to,member,request);
+        return;
+      }
+      case 'accept':
+      case 'decline': {
+        const other=message.id;
+        if(typeof other!=='string' || !chatMemberPattern.test(other))return;
+        const threads=(await this.storage.get('threads:'+member.id))||{};
+        if(!threads[other]?.request)return;
+        if(message.type==='accept')await this.approve(member.id,other);
+        else {
+          delete threads[other];
+          await this.storage.put('threads:'+member.id,threads);
+          const declined=Object.entries({...await this.storage.get('declined:'+member.id),[other]:now}).slice(-1000);
+          await this.storage.put('declined:'+member.id,Object.fromEntries(declined));
+        }
+        await this.refreshThreads(member.id);
+        return;
+      }
+      case 'flag': {
+        // Заглушить или убрать в архив.
+        const threads=(await this.storage.get('threads:'+member.id))||{};
+        const thread=typeof message.id==='string' && Object.hasOwn(threads,message.id)?threads[message.id]:null;
+        if(!thread || thread.request)return;
+        for(const name of ['muted','archived'])if(typeof message[name]==='boolean') {
+          if(message[name])thread[name]=true; else delete thread[name];
+        }
+        await this.storage.put('threads:'+member.id,threads);
+        await this.refreshThreads(member.id);
+        return;
+      }
+      case 'prefs': {
+        await this.storage.put('prefs:'+member.id,{archiveHidden:message.archiveHidden===true});
+        await this.refreshThreads(member.id);
+        return;
+      }
+      case 'active':
+        socket.serializeAttachment({...info,active:message.on===true});
+        return;
+      case 'push': {
+        const entry=pushSubscription(message.subscription||{});
+        if(!entry || this.limited(member.id,'subscribe',20,60000))return;
+        // Один браузер — один получатель: после смены аккаунта прежнему уведомления сюда не идут.
+        const owner='pushowner:'+pushB64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(entry.endpoint)));
+        const before=await this.storage.get(owner);
+        if(before && (before!==member.id || message.off===true))await this.forgetPush(before,entry.endpoint);
+        if(message.off===true){await this.storage.delete([owner]);return;}
+        const list=((await this.storage.get('push:'+member.id))||[]).filter(old=>old.endpoint!==entry.endpoint);
+        await this.storage.put('push:'+member.id,[{...entry,lang:Object.hasOwn(chatNotices,message.lang)?message.lang:'ru'},...list].slice(0,chatPushLimit));
+        await this.storage.put(owner,member.id);
         return;
       }
       case 'history': {
         const other=message.with;
         if(typeof other!=='string' || !chatMemberPattern.test(other))return;
         const found=await this.storage.list({prefix:'dm:'+chatPair(member.id,other)+':',reverse:true,limit:chatDirectLimit});
-        const threads=(await this.storage.get('threads:'+member.id))||{};
-        if(threads[other]?.unread){threads[other].unread=0;await this.storage.put('threads:'+member.id,threads);}
-        this.send(socket,{type:'history',with:other,messages:[...found.values()].reverse()});
+        // peek — фоновое чтение для передачи переписки своему новому устройству: непрочитанное не сбрасываем.
+        if(message.peek!==true) {
+          const threads=(await this.storage.get('threads:'+member.id))||{};
+          if(threads[other]?.unread){threads[other].unread=0;await this.storage.put('threads:'+member.id,threads);}
+        }
+        this.send(socket,{type:'history',with:other,messages:[...found.values()].reverse(),ref:message.ref});
+        return;
+      }
+      case 'share': {
+        // Своё старое устройство перешифровало переписку для своего же нового. Сервер по-прежнему видит только шифр.
+        // Добавить можно только недостающий шифр и только для собственных устройств: чужие и готовые не меняются.
+        const other=message.with;
+        if(typeof other!=='string' || !chatMemberPattern.test(other) || !Array.isArray(message.items))return;
+        if(this.limited(member.id,'share',400,60000))return;
+        const own=(await this.storage.get('keys:'+member.id))||[];
+        if(!own.some(entry=>entry.pub===message.pub))return;
+        const devices=new Set(own.map(entry=>entry.device));
+        let added=0;
+        for(const item of message.items.slice(0,chatDirectLimit)) {
+          if(!/^[0-9a-f]{16}$/.test(item?.id||'') || !Number.isSafeInteger(item.at))continue;
+          const key='dm:'+chatPair(member.id,other)+':'+String(item.at).padStart(15,'0')+':'+item.id;
+          const entry=await this.storage.get(key);
+          if(!entry)continue;
+          let changed=false;
+          for(const [device,box] of Object.entries(item.boxes||{}).slice(0,chatDeviceLimit)) {
+            if(!devices.has(device) || entry.boxes[device] || typeof box?.iv!=='string' || typeof box.ct!=='string')continue;
+            if(!/^[A-Za-z0-9+/=]{12,40}$/.test(box.iv) || !/^[A-Za-z0-9+/=]{16,8000}$/.test(box.ct))continue;
+            entry.boxes[device]={iv:box.iv,ct:box.ct,pub:message.pub};
+            changed=true;
+          }
+          if(changed){await this.storage.put(key,entry);added++;}
+        }
+        if(added)for(const mine of this.socketsOf(member.id))this.send(mine,{type:'shared',with:other});
         return;
       }
       case 'read': {
@@ -183,23 +412,36 @@ export class ChatHub {
         return;
       }
       case 'threads': {
-        const threads=(await this.storage.get('threads:'+member.id))||{};
-        const blocked=(await this.storage.get('blocked:'+member.id))||{};
-        this.send(socket,{type:'threads',threads,blocked:Object.keys(blocked)});
+        this.send(socket,await this.threadsFor(member.id));
         return;
       }
       case 'block': {
-        if(typeof message.id!=='string' || !chatMemberPattern.test(message.id))return;
-        const blocked=(await this.storage.get('blocked:'+member.id))||{};
-        if(message.blocked===false)delete blocked[message.id]; else blocked[message.id]=now;
-        await this.storage.put('blocked:'+member.id,blocked);
-        this.send(socket,{type:'threads',threads:(await this.storage.get('threads:'+member.id))||{},blocked:Object.keys(blocked)});
+        if(typeof message.id!=='string' || !chatMemberPattern.test(message.id) || message.id===member.id)return;
+        if(this.env?.DB)await setBlocked(this.env.DB,member.id,message.id,message.blocked!==false);
+        else {
+          const blocked=(await this.storage.get('blocked:'+member.id))||{};
+          if(message.blocked===false)delete blocked[message.id]; else blocked[message.id]=now;
+          await this.storage.put('blocked:'+member.id,blocked);
+        }
+        await this.refreshThreads(member.id);
         return;
       }
       case 'resolve': {
         const key=typeof message.key==='string'?message.key.toLowerCase().replace(/^@/,'').slice(0,40):'';
-        const person=key?await this.storage.get('who:'+key):null;
+        let person=key?await this.storage.get('who:'+key):null;
+        if(person){await this.freshFaces([person.id]);person=this.face(person,person.id);}
         this.send(socket,{type:'resolved',key:message.key,person:person&&person.id!==member.id?{...person,key:message.key}:null,self:person?.id===member.id});
+        return;
+      }
+      case 'profile': {
+        // Человек сменил имя или аватарку: берём их из базы (клиенту на слово не верим) и обновляем у всех.
+        if(!this.env?.DB || this.limited(member.id,'profile',10,60000))return;
+        await this.freshFaces([member.id],true);
+        const fresh=this.face(member,member.id);
+        for(const own of this.socketsOf(member.id))own.serializeAttachment({...this.info(own),member:{...this.info(own).member,name:fresh.name,avatar:fresh.avatar,key:fresh.key}});
+        const person={id:member.id,name:fresh.name,avatar:fresh.avatar,key:fresh.key};
+        if(fresh.key)await this.storage.put('who:'+fresh.key.toLowerCase(),{id:member.id,name:fresh.name,avatar:fresh.avatar});
+        for(const other of this.sockets())this.send(other,{type:'person',person});
         return;
       }
       case 'online':

@@ -19,10 +19,12 @@ import android.webkit.JavascriptInterface;
 public final class SeeleNative {
     private final Activity activity;
     private final SeeleClient client;
+    private final SeeleMessages messages;
 
     SeeleNative(Activity activity, SeeleClient client) {
         this.activity = activity;
         this.client = client;
+        this.messages = new SeeleMessages(activity, client);
         SeeleUpdates.attach(activity);
     }
 
@@ -54,6 +56,14 @@ public final class SeeleNative {
     public void setProfile(String account, String language) {
         client.rememberProfile(account, language);
     }
+
+    /** Уведомления о личных сообщениях: none, ask или on. */
+    @JavascriptInterface
+    public String messageState() { return messages.state(); }
+
+    /** start, enable, stop, opened, clear. Ответ приходит странице событием seele-native. */
+    @JavascriptInterface
+    public void messages(String command, String value, String language) { messages.command(command, value, language); }
 
     @JavascriptInterface
     public int version() { return 47; }

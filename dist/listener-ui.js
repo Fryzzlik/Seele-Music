@@ -1,5 +1,6 @@
 import {prepareAvatar,prepareBanner} from './listener.js?v=10';
 import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-195.js';
+import {blocksChanged,bindPrivacy} from './privacy-3.js';
 
 function durationText(milliseconds) {
   const seconds=Math.floor(milliseconds/1000);
@@ -49,14 +50,21 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       (person.handle?'<span class="person-handle">@'+escape(person.handle)+'</span>':'')+
       founderLabel(person)+
       (person.bio?'<p class="person-bio">'+escape(person.bio)+'</p>':'')+
-      '<p class="person-followers" aria-live="polite">Подписчики <b>'+followerNumber(person.followerCount)+'</b></p>'+
+      (self || person.followersVisible?'<button type="button" class="person-followers" title="Посмотреть подписчиков"><span>Подписчики</span> <b>'+followerNumber(person.followerCount)+'</b></button>':
+        '<p class="person-followers"><span>Подписчики</span> <b>'+followerNumber(person.followerCount)+'</b></p>')+
       '<small class="person-time">Слушает Seele · '+durationText(person.listeningMs||0)+'</small>'+
       '<button type="button" class="person-rank'+(person.rank&&person.rank<=3?' top':'')+'" data-view="leaders">'+icon('activity')+
-      (person.rank?'<b>#'+person.rank+'</b><span>место из '+person.ranked+' в таблице лидеров</span>':'<span>'+(self?'Включи музыку, чтобы попасть в таблицу лидеров':'Пока нет в таблице лидеров')+'</span>')+
+      (person.rank?'<b>#'+person.rank+'</b><span>место из '+person.ranked+' в таблице лидеров</span>':'<span>'+(self?person.rankHidden?'Ты скрыт из таблицы лидеров':'Включи музыку, чтобы попасть в таблицу лидеров':'Пока нет в таблице лидеров')+'</span>')+
       '</button></div>'+
-      (self?'<button type="button" class="outline-button person-edit" id="person-edit">'+icon('settings')+'Редактировать</button>':
+      (self?'<div class="person-actions"><button type="button" class="outline-button person-edit" id="person-edit">'+icon('settings')+'Редактировать</button>'+
+        '<button type="button" class="outline-button" id="profile-privacy">'+icon('shield')+'Конфиденциальность</button></div>':
+        person.blocked?'<button type="button" class="outline-button" data-person-block>Разблокировать</button>':
         '<button type="button" class="person-follow '+(person.following?'outline-button':'primary-button')+'">'+
         (person.following?'Отписаться':'Подписаться')+'</button>')+'</div>'+
+      (self?'':person.blocked?'<p class="person-tools person-empty">Ты заблокировал этого человека</p>':
+        '<div class="person-tools"><button type="button" class="outline-button" data-person-avatar aria-pressed="'+!!person.avatarHidden+'">'+
+        (person.avatarHidden?'Показывать мою аватарку':'Скрыть мою аватарку от этого человека')+'</button>'+
+        '<button type="button" class="outline-button danger" data-person-block>Заблокировать</button></div>')+
       '<h2 class="person-section">Музыка в профиле</h2><div class="person-music"></div></section>';
   }
   function fillShell(person,self) {
@@ -67,8 +75,81 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     music.innerHTML=person.pinned?.length?rows(person.pinned,'page'):
       '<p class="person-empty">'+(self?'Закрепи треки через ⋮ → «Закрепить в профиле», и они появятся здесь.':'Пока ничего не закреплено.')+'</p>';
   }
+  async function changePerson(key,body) {
+    const response=await fetch('/api/people/'+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!response.ok)throw new Error('person_update_failed');
+    return response.json();
+  }
+  function bindPersonTools(person,reload) {
+    page.querySelector('[data-person-block]')?.addEventListener('click',async event=>{
+      const button=event.currentTarget, blocked=!person.blocked;
+      if(blocked && !window.confirm('Заблокировать? Этот человек не увидит твой профиль, не сможет подписаться и писать тебе лично.'))return;
+      button.disabled=true;
+      try {
+        await changePerson(person.key,{blocked});
+        blocksChanged();
+        toast(blocked?'Человек заблокирован':'Человек разблокирован');
+        if(button.isConnected)await reload();
+      } catch {toast('Не получилось. Попробуй ещё раз.');button.disabled=false;}
+    });
+    page.querySelector('[data-person-avatar]')?.addEventListener('click',async event=>{
+      const button=event.currentTarget;
+      button.disabled=true;
+      try {
+        person.avatarHidden=(await changePerson(person.key,{avatarHidden:!person.avatarHidden})).avatarHidden;
+        button.textContent=person.avatarHidden?'Показывать мою аватарку':'Скрыть мою аватарку от этого человека';
+        button.setAttribute('aria-pressed',String(person.avatarHidden));
+        toast(person.avatarHidden?'Аватарка скрыта от этого человека':'Аватарка снова видна этому человеку');
+      } catch {toast('Не получилось. Попробуй ещё раз.');}
+      finally {button.disabled=false;}
+    });
+  }
+  // Список подписчиков: свой или чужой, если человек его не закрыл.
+  function bindFollowers(person,self) {
+    const opener=page.querySelector('button.person-followers');
+    opener?.addEventListener('click',()=>{
+      const dialog=document.querySelector('#dialog');
+      if(dialog.open)dialog.close();
+      dialog.innerHTML='<div class="dialog-top"><h2>Подписчики</h2><button class="icon-button soft" type="button" data-action="close-dialog" aria-label="Закрыть">'+icon('x')+'</button></div>'+
+        '<div class="followers-list"></div><p class="page-status" role="status">Загружаем…</p><button type="button" class="outline-button followers-more" hidden>Показать ещё</button>';
+      const list=dialog.querySelector('.followers-list'), message=dialog.querySelector('[role="status"]'), more=dialog.querySelector('.followers-more');
+      let offset=0, count=0;
+      async function load() {
+        more.disabled=true;
+        try {
+          const response=await fetch('/api/people/'+(self?'me':encodeURIComponent(person.key))+'/followers?offset='+offset,{credentials:'same-origin',cache:'no-store'});
+          const result=await response.json();
+          if(!list.isConnected)return;
+          if(!response.ok)throw new Error(result.error);
+          for(const item of result.people) {
+            const row=document.createElement('button');
+            row.type='button';
+            row.className='person-chip';
+            row.innerHTML=avatarFrame(activeLook(item))+'<span><b'+colorVars(activeLook(item))+'><span class="'+nameClass(item)+'">'+escape(item.nickname)+'</span>'+badge(item)+'</b>'+(item.handle?'<small>@'+escape(item.handle)+'</small>':'')+'</span>';
+            avatar(row.querySelector('.listener-avatar'),item.avatar);
+            row.addEventListener('click',()=>{dialog.close();go('user',item.key);});
+            list.append(row);
+          }
+          count+=result.people.length;
+          offset=result.next||0;
+          more.hidden=!result.next;
+          message.textContent=result.next?'':!count && !person.followerCount?'Подписчиков пока нет.':count<person.followerCount?'Некоторые подписчики скрыли себя от других.':'';
+          message.hidden=!message.textContent;
+        } catch(error) {
+          if(!list.isConnected)return;
+          message.hidden=false;
+          message.textContent=error.message==='followers_hidden'?'Этот человек скрыл своих подписчиков.':'Не удалось загрузить список.';
+          more.hidden=error.message==='followers_hidden';
+        } finally {more.disabled=false;}
+      }
+      more.addEventListener('click',load);
+      dialog.showModal();
+      load();
+    });
+  }
   function bindFollow(person) {
     const button=page.querySelector('.person-follow');
+    if(!button)return;
     const count=page.querySelector('.person-followers b');
     button.addEventListener('click',async()=>{
       button.disabled=true;
@@ -142,11 +223,26 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     page.querySelector('#profile-exit').addEventListener('click',event=>signOut(event.currentTarget));
     page.querySelector('#profile-likes').addEventListener('click',syncLikes);
     page.querySelector('#person-edit').addEventListener('click',()=>editProfile(profile));
+    page.querySelector('#profile-privacy').addEventListener('click',openPrivacy);
+    bindFollowers(profile,true);
     bindPeopleSearch();
     miniLeaders(profile);
     premiumViews.bindOwnerPanel(()=>profilePage());
     bindBadgeAdmin(profile,null,profilePage);
     if(!profile.handle)editProfile(profile,true);
+  }
+
+  // Настройки конфиденциальности прямо в профиле. Если что-то поменяли, после закрытия обновляем профиль.
+  function openPrivacy() {
+    const dialog=document.querySelector('#dialog');
+    if(dialog.open)dialog.close();
+    dialog.innerHTML='<div class="dialog-top"><h2>Конфиденциальность</h2><button class="icon-button soft" type="button" data-action="close-dialog" aria-label="Закрыть">'+icon('x')+'</button></div><div id="privacy-settings"></div>';
+    let changed=false;
+    bindPrivacy(dialog.querySelector('#privacy-settings'),{esc:escape,icon,toast,onChange:()=>{changed=true;},openPerson:key=>{dialog.close();go('user',key);}});
+    dialog.addEventListener('close',()=>{
+      if(changed && document.documentElement.dataset.view==='profile')profilePage();
+    },{once:true});
+    dialog.showModal();
   }
 
   // Top 5 plus your own line, right in the profile.
@@ -214,6 +310,8 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
         (viewer?.admin?badgeAdmin(person)+premiumViews.adminBlock(person):'');
       fillShell(person,person.self);
       bindFollow(person);
+      bindFollowers(person,false);
+      bindPersonTools(person,()=>userPage(handle));
       premiumViews.bindAdmin(handle,()=>userPage(handle));
       bindBadgeAdmin(person,person.key,()=>userPage(handle));
       page.querySelector('#person-edit')?.addEventListener('click',()=>go('profile'));
@@ -340,13 +438,13 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       leadersPage();
     }));
     try {
-      const {leaders,own}=await session.leaderboard(leadersPeriod);
+      const {leaders,own,hidden}=await session.leaderboard(leadersPeriod);
       if(!card.isConnected)return;
       if(!leaders.length) {
         card.querySelector('p').textContent=weekly?'На этой неделе пока никто не слушал. Включи музыку и стань первым.':'Пока нет результатов. Включи музыку, чтобы появиться в рейтинге.';
         return;
       }
-      card.innerHTML=(own>50?'<p class="ranking-summary">Твоё место · '+own+'</p>':'')+
+      card.innerHTML=(hidden?'<p class="ranking-summary">Ты скрыт из таблицы лидеров</p>':'')+(own>50?'<p class="ranking-summary">Твоё место · '+own+'</p>':'')+
         '<table class="ranking-table"><caption class="sr-only">Самые активные слушатели</caption><thead><tr>'+
         '<th scope="col">#</th><th scope="col">Слушатель</th><th scope="col">Время</th></tr></thead><tbody>'+
         leaders.map(person=>{const row=rowLook(person);return '<tr'+(person.self?' data-self':'')+(row.cls?' class="'+row.cls.trim()+'"'+row.vars:'')+'><td>'+row.fx+person.position+'</td><td>'+row.fx+'<div class="ranking-user">'+

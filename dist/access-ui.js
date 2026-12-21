@@ -2,6 +2,9 @@ import {playerReturn} from './routes.js?v=3';
 import {bindWinterControl} from './winter.js?v=1';
 
 bindWinterControl(document);
+// Человек вышел из аккаунта: уведомления о чужой переписке в этот браузер или приложение больше не приходят.
+if(location.pathname==='/login')try {window.SeeleNative?.messages?.('stop','','');} catch {}
+if(location.pathname==='/login')navigator.serviceWorker?.getRegistration().then(async worker=>(await worker?.pushManager?.getSubscription())?.unsubscribe()).catch(()=>{});
 
 const $=id=>document.getElementById(id);
 window.seeleAuthReady=true; // compat.js: скрипт входа загрузился, форму обрабатываем здесь

@@ -963,7 +963,7 @@ DNS для России|DNS for Russia|DNS für Russland
 Стеклянный режим|Glass mode|Glasmodus
 Liquid Glass — стекло как на iPhone|Liquid Glass — glass like on iPhone|Liquid Glass — Glas wie auf dem iPhone
 Размытие стекла|Glass blur|Glasunschärfe
-Насколько прозрачное стекло — ползунок «Прозрачность панелей» в «Цвет и фон».|How see-through the glass is — the “Panel transparency” slider in “Color and background”.|Wie durchsichtig das Glas ist — Regler „Transparenz der Panels“ unter „Farbe und Hintergrund“.
+Насколько прозрачное стекло — ползунок «Прозрачность панелей» в разделе «Цвета и фон».|How see-through the glass is — the “Panel transparency” slider in the “Colors and background” section.|Wie durchsichtig das Glas ist — Regler „Transparenz der Panels“ im Bereich „Farben und Hintergrund“.
 Перекрасить весь Seele ✦ Premium|Repaint all of Seele ✦ Premium|Ganz Seele umfärben ✦ Premium
 По времени прослушивания в Seele за эту неделю (с понедельника).|By listening time in Seele this week (since Monday).|Nach Hörzeit in Seele in dieser Woche (seit Montag).
 Период|Period|Zeitraum
@@ -1367,3 +1367,91 @@ Seele — нет связи|Seele — offline|Seele — offline
 Войди во второй аккаунт. Потом между ними можно переключаться в настройках.|Sign in to another account. Then you can switch between them in settings.|Melde dich bei einem weiteren Konto an. Danach kannst du in den Einstellungen zwischen ihnen wechseln.
 Отмена — вернуться в прошлый аккаунт|Cancel — back to the previous account|Abbrechen — zurück zum vorherigen Konto
 Прошлый аккаунт не найден — войди заново|Previous account not found — sign in again|Vorheriges Konto nicht gefunden — melde dich erneut an
+
+Отправляется…|Sending…|Wird gesendet…
+Пришло до входа на этом устройстве|Arrived before you signed in on this device|Kam an, bevor du dich auf diesem Gerät angemeldet hast
+Ты вошёл в аккаунт на другом компьютере или в браузере, и старые сообщения там не читаются. Открыть их там?|You signed in on another computer or browser, and older messages can't be read there. Open them there?|Du hast dich auf einem anderen Computer oder in einem anderen Browser angemeldet, und ältere Nachrichten sind dort nicht lesbar. Dort öffnen?
+Ты вошёл в аккаунт на другом телефоне, и старые сообщения там не читаются. Открыть их там?|You signed in on another phone, and older messages can't be read there. Open them there?|Du hast dich auf einem anderen Handy angemeldet, und ältere Nachrichten sind dort nicht lesbar. Dort öffnen?
+Если это был не ты, не нажимай и смени пароль.|If that wasn't you, don't tap this and change your password.|Wenn du das nicht warst, tippe nicht darauf und ändere dein Passwort.
+Открываем…|Opening…|Wird geöffnet…
+Открыть переписку там|Open the chat there|Chat dort öffnen
+Чтобы прочитать старые сообщения здесь, открой эту переписку на устройстве, где они видны, и нажми «Открыть переписку там».|To read older messages here, open this chat on a device where they are visible and tap “Open the chat there”.|Um ältere Nachrichten hier zu lesen, öffne diesen Chat auf einem Gerät, auf dem sie sichtbar sind, und tippe auf „Chat dort öffnen“.
+Готово, переписка открыта на другом устройстве|Done, the chat is now open on your other device|Fertig, der Chat ist jetzt auf dem anderen Gerät geöffnet
+
+Кого я заблокировал|People I blocked|Wen ich blockiert habe
+Ты никого не заблокировал.|You haven't blocked anyone.|Du hast niemanden blockiert.
+Они не видят твой профиль и не находят тебя в поиске, не могут подписаться и писать тебе лично.|They can't see your profile, find you in search, follow you or message you privately.|Sie sehen dein Profil nicht, finden dich nicht in der Suche und können dir weder folgen noch privat schreiben.
+Кому не видна моя аватарка|Who can't see my avatar|Wer mein Profilbild nicht sieht
+Твою аватарку видят все.|Everyone can see your avatar.|Alle können dein Profilbild sehen.
+Скрыть аватарку|Hide avatar|Profilbild verbergen
+Вместо твоей аватарки эти люди увидят обычный значок: в профиле, чате, комнатах и таблице лидеров.|These people see a plain icon instead of your avatar: in your profile, chat, rooms and the leaderboard.|Diese Personen sehen statt deines Profilbilds ein einfaches Symbol: im Profil, im Chat, in Räumen und in der Rangliste.
+Мои подписчики видны всем|Everyone can see my followers|Alle können meine Follower sehen
+Если выключить, список подписчиков сможешь открыть только ты.|When off, only you can open your follower list.|Wenn ausgeschaltet, kannst nur du deine Followerliste öffnen.
+Меня можно найти в поиске|People can find me in search|Man kann mich in der Suche finden
+Если выключить, другие не найдут тебя по нику и @юзернейму. В чатах и комнатах ты останешься.|When off, others can't find you by name or @username. You stay visible in chats and rooms.|Wenn ausgeschaltet, finden andere dich nicht über Name oder @Benutzername. In Chats und Räumen bleibst du sichtbar.
+Показывать меня в таблице лидеров|Show me on the leaderboard|Mich in der Rangliste zeigen
+Если выключить, тебя не будет в таблице, а место в профиле пропадёт. Время прослушивания продолжит считаться.|When off, you won't appear on the leaderboard and your profile won't show a rank. Listening time still counts.|Wenn ausgeschaltet, erscheinst du nicht in der Rangliste und dein Profil zeigt keinen Platz. Die Hörzeit zählt weiter.
+Ты скрыт из таблицы лидеров|You're hidden from the leaderboard|Du bist in der Rangliste ausgeblendet
+Не удалось загрузить настройки конфиденциальности.|Could not load privacy settings.|Datenschutzeinstellungen konnten nicht geladen werden.
+Человек заблокирован|Person blocked|Person blockiert
+Человек разблокирован|Person unblocked|Blockierung aufgehoben
+Аватарка скрыта от этого человека|Your avatar is hidden from this person|Dein Profilbild ist für diese Person verborgen
+Аватарка снова видна этому человеку|This person can see your avatar again|Diese Person sieht dein Profilbild wieder
+Посмотреть подписчиков|View followers|Follower ansehen
+Показывать мою аватарку|Show my avatar|Mein Profilbild zeigen
+Скрыть мою аватарку от этого человека|Hide my avatar from this person|Mein Profilbild vor dieser Person verbergen
+Заблокировать? Этот человек не увидит твой профиль, не сможет подписаться и писать тебе лично.|Block? This person won't be able to see your profile, follow you or message you privately.|Blockieren? Diese Person kann dein Profil nicht sehen, dir nicht folgen und dir nicht privat schreiben.
+Подписчиков пока нет.|No followers yet.|Noch keine Follower.
+Некоторые подписчики скрыли себя от других.|Some followers have hidden themselves from others.|Einige Follower haben sich vor anderen verborgen.
+Этот человек скрыл своих подписчиков.|This person has hidden their followers.|Diese Person hat ihre Follower verborgen.
+
+Аккаунт и вход|Account and sign-in|Konto und Anmeldung
+Профиль, почта, пароль и другие аккаунты|Profile, email, password and other accounts|Profil, E-Mail, Passwort und weitere Konten
+Кто тебя видит, находит и кого ты заблокировал|Who can see and find you, and who you've blocked|Wer dich sieht und findet und wen du blockiert hast
+Внешний вид|Appearance|Darstellung
+Стили, Liquid Glass и зимняя тема|Presets, Liquid Glass and winter theme|Vorlagen, Liquid Glass und Winterdesign
+Цвета и фон|Colors and background|Farben und Hintergrund
+Акцент, фон, прозрачность и перекраска|Accent, background, transparency and recoloring|Akzent, Hintergrund, Transparenz und Umfärben
+Расположение, шрифт, размер и главный экран|Layout, font, size and home screen|Anordnung, Schrift, Größe und Startseite
+Плеер и визуализатор|Player and visualizer|Player und Visualisierung
+Цвет плеера, фигура и её движение|Player color, shape and its motion|Player-Farbe, Form und ihre Bewegung
+Приложение|App|App
+Язык|Language|Sprache
+Если музыка или сайт плохо открываются|If music or the site loads poorly|Wenn Musik oder die Seite schlecht laden
+Показывать друзьям, что ты слушаешь|Show friends what you're listening to|Freunden zeigen, was du hörst
+Сохранить или вернуть лайки и настройки|Save or restore likes and settings|Likes und Einstellungen sichern oder wiederherstellen
+Ник или @юзернейм|Name or @username|Name oder @Nutzername
+Запрос отправлен. Подожди, пока человек его примет.|Request sent. Wait until they accept it.|Anfrage gesendet. Warte, bis sie angenommen wird.
+Слишком много новых запросов за день. Попробуй завтра.|Too many new requests today. Try again tomorrow.|Zu viele neue Anfragen heute. Versuch es morgen wieder.
+Не скрывать|Don't hide|Nicht ausblenden
+Архив|Archive|Archiv
+В архив|Archive chat|Archivieren
+Вернуть из архива|Unarchive|Aus Archiv holen
+Запросы на переписку|Message requests|Nachrichtenanfragen
+Незнакомые люди хотят тебе написать|People you don't know want to message you|Unbekannte möchten dir schreiben
+Выключить уведомления|Turn off notifications|Benachrichtigungen ausschalten
+Включить уведомления|Turn on notifications|Benachrichtigungen einschalten
+Чтобы получать уведомления на iPhone, добавь Seele на экран «Домой» и открой оттуда.|To get notifications on iPhone, add Seele to your Home Screen and open it from there.|Für Mitteilungen auf dem iPhone füge Seele zum Home-Bildschirm hinzu und öffne es dort.
+Узнавай о новых сообщениях, даже когда Seele закрыт|Know about new messages even when Seele is closed|Erfahre von neuen Nachrichten, auch wenn Seele geschlossen ist
+Заглушить|Mute|Stummschalten
+Этот человек хочет тебе написать. Пока не примешь запрос, он сможет прислать не больше трёх сообщений.|This person wants to message you. Until you accept, they can send up to three messages.|Diese Person möchte dir schreiben. Bis du annimmst, kann sie höchstens drei Nachrichten senden.
+Принять|Accept|Annehmen
+Отклонить|Decline|Ablehnen
+Запрос отправлен. Писать дальше можно будет, когда человек его примет.|Request sent. You can keep writing once they accept it.|Anfrage gesendet. Du kannst weiterschreiben, sobald sie angenommen wird.
+Запрос отправлен. Пока его не приняли, можно прислать не больше трёх сообщений.|Request sent. Until it's accepted you can send up to three messages.|Anfrage gesendet. Bis zur Annahme kannst du höchstens drei Nachrichten senden.
+Уведомления от этого человека выключены|Notifications from this person are off|Benachrichtigungen von dieser Person sind aus
+Уведомления от этого человека включены|Notifications from this person are on|Benachrichtigungen von dieser Person sind an
+Переписка в архиве|Chat archived|Chat archiviert
+Переписка возвращена из архива|Chat unarchived|Chat aus dem Archiv geholt
+Уведомления запрещены в настройках браузера. Разреши их для seele-music.cc.|Notifications are blocked in browser settings. Allow them for seele-music.cc.|Benachrichtigungen sind im Browser blockiert. Erlaube sie für seele-music.cc.
+Уведомления включены|Notifications are on|Benachrichtigungen sind an
+Новое сообщение|New message|Neue Nachricht
+Хочет тебе написать|Wants to message you|Möchte dir schreiben
+Включить|Turn on|Einschalten
+Мои чаты|My chats|Meine Chats
+Запросы|Requests|Anfragen
+Запросов нет. Если тебе напишет незнакомый человек, его сообщение появится здесь.|No requests. If someone you don't know messages you, it will show up here.|Keine Anfragen. Wenn dir jemand Unbekanntes schreibt, erscheint die Nachricht hier.
+Архив скрыт. Потяни список вниз, чтобы увидеть его.|Archive hidden. Pull the list down to see it.|Archiv ausgeblendet. Zieh die Liste nach unten, um es zu sehen.
+Потяни, чтобы открыть архив|Pull down for archive|Für das Archiv ziehen
+Отпусти, чтобы открыть архив|Release for archive|Loslassen für das Archiv
+Отменить|Undo|Rückgängig

@@ -39,6 +39,14 @@ export function previewDatabase() {
 if (import.meta.main) {
   const port = Number(process.env.VOLNA_PREVIEW_PORT || 4317);
   const origin = 'http://127.0.0.1:' + port;
+  // Несколько людей для проверки профилей и подписчиков.
+  const demo=previewDatabase();
+  for(const [id,name,handle] of [['demo-1','Лёха','lexa'],['demo-2','Маша','masha'],['demo-3','Аня','anya']]) {
+    demo.prepare('INSERT INTO volna_members (id,name,created_at) VALUES (?,?,?)').bind(id,name,Date.now()).run();
+    demo.prepare('INSERT INTO volna_listener_profiles (account_id,nickname,handle,listening_ms) VALUES (?,?,?,?)').bind(id,name,handle,60000).run();
+    if(id!=='demo-1')for(const followed of ['demo-1','local-preview-owner'])demo.prepare('INSERT INTO seele_listener_follows (followed_id,follower_id) VALUES (?,?)').bind(followed,id).run();
+  }
+  demo.prepare("INSERT INTO seele_privacy (account_id,followers) VALUES ('demo-3','me')").bind().run();
   // «Комнаты» в превью: те же RoomHub, хранилище в памяти.
   const roomHubs=new Map();
   const roomHub=async name=>{
@@ -46,7 +54,7 @@ if (import.meta.main) {
       const {RoomHub}=await import('./dist/server/index.js');
       const sockets=new Set(), kept=new Map();
       const hub=new RoomHub({acceptWebSocket:socket=>sockets.add(socket),getWebSockets:()=>[...sockets],
-        storage:{get:async key=>kept.get(key),put:async(key,value)=>{kept.set(key,structuredClone(value));},deleteAll:async()=>kept.clear()}});
+        storage:{get:async key=>kept.get(key),put:async(key,value)=>{kept.set(key,structuredClone(value));},deleteAll:async()=>kept.clear()}},{DB:env.DB});
       hub.previewSockets=sockets;
       roomHubs.set(name,hub);
     }
@@ -64,10 +72,10 @@ if (import.meta.main) {
   };
   const chatSockets=new Set();
   const getChatHub=async()=>{
-    if(!chatHub){const {ChatHub}=await import('./dist/server/index.js');chatHub=new ChatHub({acceptWebSocket:socket=>chatSockets.add(socket),getWebSockets:()=>[...chatSockets],storage:previewStorage()});}
+    if(!chatHub){const {ChatHub}=await import('./dist/server/index.js');chatHub=new ChatHub({acceptWebSocket:socket=>chatSockets.add(socket),getWebSockets:()=>[...chatSockets],getWebSocketAutoResponseTimestamp:socket=>socket.lastPing||null,storage:previewStorage()},{DB:env.DB});}
     return chatHub;
   };
-  const env={ROOMS:rooms,DB:previewDatabase(),VOLNA_TRUST_OAI_HEADERS:'1',VOLNA_OWNER_ID:'local-preview-owner',VOLNA_INVITE_SECRET:randomBytes(32).toString('hex')};
+  const env={ROOMS:rooms,DB:demo,VOLNA_TRUST_OAI_HEADERS:'1',VOLNA_OWNER_ID:'local-preview-owner',VOLNA_INVITE_SECRET:randomBytes(32).toString('hex')};
   const server = createServer(async (req, res) => {
     try {
       const headers = new Headers(req.headers);
@@ -101,7 +109,7 @@ if (import.meta.main) {
           let attachment=null;
           ws.serializeAttachment=value=>{attachment=value;};
           ws.deserializeAttachment=()=>attachment;
-          ws.on('message',data=>{const text=String(data);if(text==='ping')ws.send('pong');else hub.webSocketMessage(ws,text);});
+          ws.on('message',data=>{const text=String(data);if(text==='ping'){ws.lastPing=new Date();ws.send('pong');}else hub.webSocketMessage(ws,text);});
           ws.on('close',()=>{chatSockets.delete(ws);hub.webSocketClose(ws);});
           const as=/(?:^|;\s*)preview_as=([^;]+)/.exec(req.headers.cookie||'')?.[1];
           const name=as?decodeURIComponent(as).slice(0,40):'Владелец';

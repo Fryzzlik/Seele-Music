@@ -49,9 +49,11 @@ export async function sealMessage(text, own, devices, from, to) {
 /** Расшифровывает сообщение для этого устройства. null — если оно зашифровано для другого устройства или подделано. */
 export async function openMessage(message, own) {
   const box = message?.boxes?.[own.device];
-  if (!box || !message.pub) return null;
+  // box.pub есть, если старое сообщение перешифровало для этого устройства другое устройство того же человека.
+  const pub = box?.pub || message?.pub;
+  if (!box || !pub) return null;
   try {
-    const key = await messageKey(own.privateKey, own.pub, message.pub);
+    const key = await messageKey(own.privateKey, own.pub, pub);
     const plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv: fromBase64(box.iv), additionalData: extra(message.from, message.to)}, key, fromBase64(box.ct));
     const value = JSON.parse(decoder.decode(plain));
     return typeof value?.t === 'string' ? value.t : null;

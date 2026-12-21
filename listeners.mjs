@@ -35,14 +35,16 @@ async function everyone(db,ownerId) {
 // Place in the listening ranking (same rules as the leaderboard); null until something was listened to.
 // ms — свежее время прослушивания этого человека; остальных берём из списка (он отстаёт максимум на минуту).
 async function listenerRank(db,accountId,ownerId,ms) {
-  const people=await everyone(db,ownerId);
+  const [people,hidden]=await Promise.all([everyone(db,ownerId),hiddenFromLeaders(db)]);
   ms=ms||0;
   let ahead=0,total=ms>0?1:0;
   for(const person of people) {
-    if(person.account_id===accountId || !(person.listening_ms>0))continue;
+    if(person.account_id===accountId || !(person.listening_ms>0) || hidden.has(person.account_id))continue;
     total++;
     if(person.listening_ms>ms || (person.listening_ms===ms && person.account_id<accountId))ahead++;
   }
+  // Кто убрал себя из таблицы лидеров, у того места нет.
+  if(hidden.has(accountId))return {rank:null,ranked:ms>0?total-1:total,rankHidden:true};
   return ms>0?{rank:ahead+1,ranked:total}:{rank:null,ranked:total};
 }
 async function listenerSnapshot(db,account,ownerId,includeRank=true) {
@@ -156,6 +158,11 @@ async function listenerProfile(request,url,db,account,ownerId) {
       'ON CONFLICT(account_id) DO UPDATE SET nickname=excluded.nickname'
     ).bind(account.id,name).run();
   } else {
+    // Прежняя ссылка остаётся рабочей и ведёт на текущую аватарку: её ещё помнят чаты, комнаты и открытые страницы.
+    await db.prepare(
+      'INSERT INTO seele_avatar_keys(old_key,account_id) SELECT avatar_key,account_id FROM volna_listener_profiles '+
+      'WHERE account_id=? AND avatar_key IS NOT NULL ON CONFLICT DO NOTHING'
+    ).bind(account.id).run();
     await db.prepare(
       'INSERT INTO volna_listener_profiles(account_id,nickname,avatar_key,avatar_jpeg) VALUES (?,?,?,?) '+
       'ON CONFLICT(account_id) DO UPDATE SET nickname=excluded.nickname,avatar_key=excluded.avatar_key,avatar_jpeg=excluded.avatar_jpeg'
@@ -173,13 +180,18 @@ async function listenerProfile(request,url,db,account,ownerId) {
   peopleCache=null; // новый ник или имя сразу находятся в поиске
   return listenerSnapshot(db,account,ownerId);
 }
-async function listenerAvatar(request,url,db,ownerId) {
+async function listenerAvatar(request,url,db,ownerId,viewerId='') {
   if(!['GET','HEAD'].includes(request.method))return accessReply({error:'method_not_allowed'},405);
   const key=url.pathname.split('/').at(-1);
-  const row=avatarPattern.test(key)?await listenerView(db).prepare(
+  const find=match=>listenerView(db).prepare(
     'SELECT p.avatar_jpeg FROM volna_listener_profiles p LEFT JOIN volna_members m ON m.id=p.account_id '+
-    'WHERE p.avatar_key=? AND (p.account_id=? OR (m.id IS NOT NULL AND m.disabled_at IS NULL))'
-  ).bind(key,ownerId||'').first():null;
+    'WHERE '+match+' AND (p.account_id=? OR (m.id IS NOT NULL AND m.disabled_at IS NULL)) '+
+    // Человек скрыл аватарку от этого зрителя или заблокировал его: картинки нет нигде — ни в чате, ни в рейтинге.
+    'AND NOT EXISTS (SELECT 1 FROM seele_avatar_hidden h WHERE h.account_id=p.account_id AND h.viewer=?) '+
+    'AND NOT EXISTS (SELECT 1 FROM seele_blocks b WHERE b.blocker=p.account_id AND b.blocked=?)'
+  ).bind(key,ownerId||'',viewerId,viewerId).first();
+  const row=avatarPattern.test(key)?await find('p.avatar_key=?')||
+    await find('p.account_id=(SELECT account_id FROM seele_avatar_keys WHERE old_key=?)'):null;
   if(!row?.avatar_jpeg)return new Response(null,{status:404,headers:accountHeaders});
   const body=request.method==='HEAD'?null:Uint8Array.from(atob(row.avatar_jpeg),char=>char.charCodeAt(0));
   return new Response(body,{headers:{...accountHeaders,'Content-Type':'image/jpeg','Cross-Origin-Resource-Policy':'same-origin'}});
@@ -226,7 +238,7 @@ async function listenerRanking(request,url,db,account,ownerId) {
     'WITH ranked AS (SELECT p.account_id,p.handle,coalesce(p.nickname,m.name,?) AS nickname,p.avatar_key,p.listening_ms,p.style_json,'+
     'row_number() OVER (ORDER BY p.listening_ms DESC,p.account_id) AS position '+
     'FROM '+source+' p LEFT JOIN volna_members m ON m.id=p.account_id '+
-    'WHERE p.listening_ms>0 AND (p.account_id=? OR (m.id IS NOT NULL AND m.disabled_at IS NULL))) '+
+    'WHERE p.listening_ms>0 AND NOT EXISTS (SELECT 1 FROM seele_privacy s WHERE s.account_id=p.account_id AND s.leaderboard=0) AND (p.account_id=? OR (m.id IS NOT NULL AND m.disabled_at IS NULL))) '+
     'SELECT * FROM ranked WHERE position<=50 OR account_id=? ORDER BY position'
   ).bind('Владелец',ownerId||'',account.id).all();
   const ids=rows.results.map(row=>row.account_id);
@@ -237,7 +249,8 @@ async function listenerRanking(request,url,db,account,ownerId) {
     ...creatorBadgeState(popular,row.account_id),style:premium.has(row.account_id)?parseStyle(row.style_json):null});
   return accessReply({
     leaders:await Promise.all(rows.results.filter(row=>row.position<=50).map(map)),
-    own:rows.results.find(row=>row.account_id===account.id)?.position||null
+    own:rows.results.find(row=>row.account_id===account.id)?.position||null,
+    hidden:!(await privacyOf(db,account.id)).leaderboard
   });
 }
 
@@ -256,6 +269,21 @@ async function personRef(accountId) {
   const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('ongaku-person:'+accountId)));
   return '~'+[...digest.slice(0,8)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
 }
+// Свежие имя, аватарка и адрес профиля для чата и комнат (там хранятся копии, и они устаревают).
+async function currentFaces(db,ids) {
+  const faces=new Map();
+  for(let start=0;start<ids.length;start+=90) {
+    const part=ids.slice(start,start+90);
+    const rows=await listenerView(db).prepare(
+      'SELECT p.account_id AS id,coalesce(p.nickname,m.name) AS name,p.avatar_key,p.handle FROM volna_listener_profiles p '+
+      'LEFT JOIN volna_members m ON m.id=p.account_id WHERE p.account_id IN ('+part.map(()=>'?').join(',')+')'
+    ).bind(...part).all();
+    for(const row of rows.results||[])faces.set(row.id,{name:cleanRoomText(row.name,40),avatar:avatarLink(row.avatar_key),key:row.handle||null});
+  }
+  return faces;
+}
+// Накладывает свежие данные на сохранённую копию; чего нет в профиле, остаётся как было.
+const withFace=(person,face)=>face?{...person,name:face.name||person.name,avatar:face.avatar,key:face.key||person.key}:person;
 const personKey=async row=>row.handle||await personRef(row.account_id);
 // Premium badge and look; the look is only shown while Premium is active.
 async function premiumLook(db,accountId,admin=false) {
@@ -272,12 +300,20 @@ const everyoneSql='SELECT a.id AS account_id,p.handle,coalesce(p.nickname,a.name
   'LEFT JOIN volna_listener_profiles p ON p.account_id=a.id';
 const folded=value=>String(value||'').toLowerCase().normalize('NFKC').replace(/ё/g,'е').replace(/\s+/g,' ').trim();
 // People search by @nickname (prefix) or display name.
-async function searchPeople(request,url,db,ownerId) {
+async function peopleCards(db,rows) {
+  const ids=rows.map(row=>row.account_id);
+  if(!ids.length)return [];
+  const [premium,popular]=await Promise.all([premiumSet(db,ids),popularCreators(db,ids)]);
+  return Promise.all(rows.map(async row=>({...await personCard(row),premium:premium.has(row.account_id),
+    ...creatorBadgeState(popular,row.account_id),style:premium.has(row.account_id)?parseStyle(row.style_json):null})));
+}
+async function searchPeople(request,url,db,ownerId,viewerId='') {
   if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
   const query=(url.searchParams.get('q')||'').trim().toLowerCase().replace(/^@/,'').slice(0,40);
   if(!query)return accessReply({people:[]});
   // Фильтруем в JS (кириллица без проблем с регистром) по списку из памяти — база не читается на каждый поиск.
-  const rows={results:await everyone(db,ownerId)};
+  const [list,hidden]=await Promise.all([everyone(db,ownerId),hiddenFromSearch(db,viewerId)]);
+  const rows={results:hidden.size?list.filter(row=>!hidden.has(row.account_id)):list};
   const name=folded(query);
   const rank=row=>{
     const handle=row.handle||'', nick=folded(row.nickname);
@@ -289,11 +325,7 @@ async function searchPeople(request,url,db,ownerId) {
     return 9;
   };
   const found=(rows.results||[]).map(row=>[rank(row),row]).filter(([score])=>score<9).sort((x,y)=>x[0]-y[0]).slice(0,20);
-  const ids=found.map(([,row])=>row.account_id);
-  const [premium,popular]=await Promise.all([premiumSet(db,ids),popularCreators(db,ids)]);
-  const people=await Promise.all(found.map(async ([,row])=>({...await personCard(row),premium:premium.has(row.account_id),
-    ...creatorBadgeState(popular,row.account_id),style:premium.has(row.account_id)?parseStyle(row.style_json):null})));
-  return accessReply({people});
+  return accessReply({people:await peopleCards(db,found.map(([,row])=>row))});
 }
 async function listenerFollowState(db,accountId,viewerId,ownerId) {
   const state=await listenerView(db).prepare(
@@ -303,13 +335,8 @@ async function listenerFollowState(db,accountId,viewerId,ownerId) {
   ).bind(viewerId,accountId,ownerId||'').first();
   return {followerCount:state.followerCount,following:state.following===1};
 }
-async function personProfile(request,url,db,account,ownerId) {
-  if(request.method!=='GET' && request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
-  const update=request.method==='POST'?await accessInput(request,url):null;
-  if(request.method==='POST' && typeof update?.following!=='boolean')return accessReply({error:'invalid_request'},400);
-  const key=decodeURIComponent(url.pathname.split('/').at(-1)||'').toLowerCase().replace(/^@/,'');
-  let row=null;
-  let accountId=null;
+// Аккаунт по @нику или ссылке ~xxxx.
+async function personAccount(db,key,ownerId) {
   if(/^~[0-9a-f]{16}$/.test(key)) {
     // Ссылки ~xxxx считаем один раз на весь список, а не на каждый запрос.
     const people=await everyone(db,ownerId), entry=peopleCache;
@@ -318,11 +345,19 @@ async function personProfile(request,url,db,account,ownerId) {
       refs=new Map(await Promise.all(people.map(async person=>[await personRef(person.account_id),person.account_id])));
       if(entry) {entry.rows=people;entry.refs=refs;}
     }
-    accountId=refs.get(key)||null;
-  } else if(handlePattern.test(key)) {
-    // По @нику — сразу через индекс, без перебора всех людей.
-    accountId=(await listenerView(db).prepare('SELECT account_id FROM volna_listener_profiles WHERE handle=?').bind(key).first())?.account_id||null;
+    return refs.get(key)||null;
   }
+  // По @нику — сразу через индекс, без перебора всех людей.
+  if(handlePattern.test(key))return (await listenerView(db).prepare('SELECT account_id FROM volna_listener_profiles WHERE handle=?').bind(key).first())?.account_id||null;
+  return null;
+}
+async function personProfile(request,url,db,account,ownerId) {
+  if(request.method!=='GET' && request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
+  const update=request.method==='POST'?await accessInput(request,url):null;
+  if(request.method==='POST' && !['following','blocked','avatarHidden'].some(field=>typeof update?.[field]==='boolean'))return accessReply({error:'invalid_request'},400);
+  const key=decodeURIComponent(url.pathname.split('/').at(-1)||'').toLowerCase().replace(/^@/,'');
+  let row=null;
+  const accountId=await personAccount(db,key,ownerId);
   // Полная строка одного человека (с теми же правилами видимости, что и раньше).
   if(accountId)row=await listenerView(db).prepare(
     'SELECT a.id AS account_id,p.handle,coalesce(p.nickname,a.name,?) AS nickname,p.avatar_key,p.bio,p.banner_key,p.pinned_json,p.style_json,'+
@@ -330,15 +365,30 @@ async function personProfile(request,url,db,account,ownerId) {
     'UNION SELECT ?,NULL WHERE ?=? AND NOT EXISTS (SELECT 1 FROM volna_members WHERE id=?)) a '+
     'LEFT JOIN volna_listener_profiles p ON p.account_id=a.id'
   ).bind('Владелец',accountId,accountId,accountId,ownerId||'',accountId).first();
-  if(!row)return accessReply({error:'not_found'},404);
+  // Снять свою блокировку или вернуть аватарку можно, даже если тот человек отключён.
+  if(!row && !(accountId && (update?.blocked===false || update?.avatarHidden===false)))return accessReply({error:'not_found'},404);
+  const target=row?.account_id||accountId;
   if(update) {
-    if(row.account_id===account.id)return accessReply({error:'cannot_follow_self'},400);
+    if(target===account.id)return accessReply({error:'cannot_follow_self'},400);
+    if(typeof update.blocked==='boolean' || typeof update.avatarHidden==='boolean') {
+      if(typeof update.blocked==='boolean')await setBlocked(db,account.id,target,update.blocked);
+      if(typeof update.avatarHidden==='boolean')await setAvatarHidden(db,account.id,target,update.avatarHidden);
+      const {blocked,avatarHidden}=await relationOf(db,account.id,target);
+      return accessReply({...await listenerFollowState(db,target,account.id,ownerId),blocked,avatarHidden});
+    }
+    if(update.following) {
+      const relation=await relationOf(db,account.id,target);
+      if(relation.blocked || relation.blockedMe)return accessReply({error:'blocked'},403);
+    }
     await db.prepare(update.following?
       'INSERT INTO seele_listener_follows (followed_id,follower_id) VALUES (?,?) ON CONFLICT DO NOTHING':
       'DELETE FROM seele_listener_follows WHERE followed_id=? AND follower_id=?'
     ).bind(row.account_id,account.id).run();
     return accessReply(await listenerFollowState(db,row.account_id,account.id,ownerId));
   }
+  const [privacy,relation]=await Promise.all([privacyOf(db,row.account_id),relationOf(db,account.id,row.account_id)]);
+  // Кто тебя заблокировал, того профиль не открывается. Владельцу сайта он нужен для управления.
+  if(relation.blockedMe && !account.admin)return accessReply({error:'not_found'},404);
   const [popular,followers,rank,look]=await Promise.all([
     popularCreators(db,[row.account_id]),listenerFollowState(db,row.account_id,account.id,ownerId),
     listenerRank(db,row.account_id,ownerId,row.listening_ms||0),premiumLook(db,row.account_id,!!account.admin)
@@ -346,5 +396,7 @@ async function personProfile(request,url,db,account,ownerId) {
   return accessReply({...await personCard(row),banner:bannerLink(row.banner_key),pinned:pinnedTracks(row.pinned_json),
     seeleFounder:row.account_id===ownerId,
     listeningMs:row.listening_ms||0,self:row.account_id===account.id,...rank,...followers,
+    blocked:relation.blocked,avatarHidden:relation.avatarHidden,
+    followersVisible:row.account_id===account.id || (privacy.followers==='all' && !relation.blockedMe),
     ...creatorBadgeState(popular,row.account_id),...look});
 }

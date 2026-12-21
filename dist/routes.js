@@ -12,6 +12,8 @@ export function playerRoute(path) {
   for(const [name,section] of Object.entries(sections)) {
     if(clean===section)return {name};
   }
+  const setting=/^\/settings\/([a-z]+)$/.exec(clean);
+  if(setting)return {name:'settings',id:setting[1]};
   const playlist=/^\/library\/playlist\/([^/]+)$/.exec(clean);
   if(playlist) {
     try {return {name:'playlist',id:decodeURIComponent(playlist[1])};}
@@ -35,6 +37,7 @@ export function playerRoute(path) {
 
 export function playerPath(name,id='') {
   if(name==='profile' && !id)return sections.profile;
+  if(name==='settings' && /^[a-z]+$/.test(id))return '/settings/'+id;
   if(name==='playlist' && id)return '/library/playlist/'+encodeURIComponent(id);
   if(name==='published-track' || name==='published-playlist')return (name==='published-track'?'/tracks/':'/playlists/')+encodeURIComponent(id);
   if((name==='artists' || name==='albums') && id)return '/library/'+name+'/'+encodeURIComponent(id);

@@ -76,6 +76,24 @@ try {
     $yaml = $yaml -replace '(?m)^(\s*versionName:\s*)\S+', ('${1}' + $Version)
     [IO.File]::WriteAllText($metadata, $yaml)
 
+    # Direct message notifications (SeeleMessages.java).
+    $manifestPath = "$decoded/AndroidManifest.xml"
+    $manifest = [IO.File]::ReadAllText($manifestPath)
+    if (!$manifest.Contains('.SeeleMessages$Receiver')) {
+        $permissions = '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>' +
+            '<uses-permission android:name="com.google.android.c2dm.permission.RECEIVE"/>' +
+            '<queries><package android:name="com.google.android.gms"/></queries>'
+        $components = '<receiver android:name=".SeeleMessages$Receiver" android:exported="true" android:permission="com.google.android.c2dm.permission.SEND">' +
+            '<intent-filter><action android:name="com.google.android.c2dm.intent.RECEIVE"/></intent-filter></receiver>' +
+            '<activity android:name=".SeeleMessages$Open" android:exported="false" android:theme="@android:style/Theme.NoDisplay"' +
+            ' android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true"/>'
+        $start = $manifest.IndexOf('<application')
+        $end = $manifest.IndexOf('</application>')
+        if ($start -lt 0 -or $end -lt $start) { throw 'Unexpected manifest in base APK.' }
+        $manifest = $manifest.Insert($end, $components).Insert($start, $permissions)
+        [IO.File]::WriteAllText($manifestPath, $manifest)
+    }
+
     Push-Location $WebRoot
     try { Invoke-Tool 'node' @('build.mjs') }
     finally { Pop-Location }

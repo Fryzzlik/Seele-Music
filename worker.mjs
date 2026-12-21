@@ -1,5 +1,5 @@
 const accessAssets=new Set([
-  '/access.css','/access-ui.js','/access-ui-196.js','/access-ui-197.js','/access-ui-198.js','/access-ui-199.js','/access-ui-200.js','/compat.js','/assets/favicon.svg','/assets/icon-180.png','/assets/icon-192.png','/assets/icon-512.png',
+  '/access.css','/access-ui.js','/access-ui-196.js','/access-ui-197.js','/access-ui-198.js','/access-ui-199.js','/access-ui-200.js','/access-ui-201.js','/compat.js','/assets/favicon.svg','/assets/icon-180.png','/assets/icon-192.png','/assets/icon-512.png',
   '/manifest.webmanifest','/pwa.js','/service-worker.js','/offline.html','/youtube-window.html','/language.js','/language.css','/routes.js','/winter.js','/premium-bulk.js'
 ]);
 const readMethods=new Set(['GET','HEAD']);
@@ -107,9 +107,11 @@ const seeleApp = {
         if(path==='/api/profile')return await listenerProfile(request,url,env.DB,account,env.VOLNA_OWNER_ID);
         if(path==='/api/listening')return await recordListening(request,url,env.DB,account);
         if(path==='/api/leaderboard')return await listenerRanking(request,url,env.DB,account,env.VOLNA_OWNER_ID);
-        if(path.startsWith('/api/profile/avatar/'))return await listenerAvatar(request,url,env.DB,env.VOLNA_OWNER_ID);
+        if(path.startsWith('/api/profile/avatar/'))return await listenerAvatar(request,url,env.DB,env.VOLNA_OWNER_ID,account.id);
         if(path.startsWith('/api/profile/banner/'))return await listenerBanner(request,url,env.DB,env.VOLNA_OWNER_ID);
-        if(path==='/api/people')return await searchPeople(request,url,env.DB,env.VOLNA_OWNER_ID);
+        if(path==='/api/people')return await searchPeople(request,url,env.DB,env.VOLNA_OWNER_ID,account.id);
+        if(path==='/api/privacy')return await privacySettings(request,url,env.DB,account);
+        if(/^\/api\/people\/[^/]+\/followers$/.test(path))return await personFollowers(request,url,env.DB,account,env.VOLNA_OWNER_ID);
         if(path.startsWith('/api/people/'))return await personProfile(request,url,env.DB,account,env.VOLNA_OWNER_ID);
         if(!readMethods.has(request.method))return accessReply({error:'method_not_allowed'},405);
         if(path==='/api/search' && url.searchParams.has('sources')) {

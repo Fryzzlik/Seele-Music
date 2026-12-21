@@ -99,7 +99,7 @@ function playerControls(data,{esc,btn,sw,premium}) {
     sw('playerGlow','Свечение вокруг плеера')+
     '<div class="page-actions">'+btn('Обычный плеер','player-color-reset','rotate')+'</div>';
 }
-export function designControls(data,{esc,icon,chip,btn,themes,visualNames,premium=false,winterEnabled=true}) {
+export function designControls(data,{esc,icon,chip,btn,themes,visualNames,premium=false,winterEnabled=true,only=null}) {
   const style = data.style;
   const options = (key,title=layoutLabels[key]) =>
     '<div class="studio-control"><h3>'+esc(title)+'</h3><div class="chips">'+
@@ -135,7 +135,7 @@ export function designControls(data,{esc,icon,chip,btn,themes,visualNames,premiu
       '<span class="glass-cta-text"><b>'+(style.glass?'Liquid Glass включён':'Включить Liquid Glass')+'</b><small>'+(style.glass?'Нажми, чтобы выключить':'Нажми, чтобы включить')+'</small></span>'+
       '<span class="toggle'+(style.glass?' on':'')+'" aria-hidden="true"></span></button>'+
       '<div class="studio-columns studio-sliders">'+(style.glass?slider('glassBlur'):'')+slider('dockTransparency')+slider('playerTransparency')+'</div>'+
-      (style.glass?'<p class="studio-note">Насколько прозрачное стекло — ползунок «Прозрачность панелей» в «Цвет и фон».</p>':'')) +
+      (style.glass?'<p class="studio-note">Насколько прозрачное стекло — ползунок «Прозрачность панелей» в разделе «Цвета и фон».</p>':'')) +
     panel('studio-winter','Сезонное оформление','sparkles',
       '<button type="button" class="studio-switch" data-action="winter-preference" role="switch" aria-checked="'+winterEnabled+'">'+
       '<span>Зимняя тема</span><span class="toggle'+(winterEnabled?' on':'')+'" aria-hidden="true"></span></button>'+
@@ -161,16 +161,17 @@ export function designControls(data,{esc,icon,chip,btn,themes,visualNames,premiu
       '<label class="premium-color" title="Свой цвет"><input type="color" id="visual-color" value="'+(style.visualColor||themes[data.theme].accent)+'" aria-label="Свой цвет визуализатора"></label></div></div>'+
       '<div class="studio-columns studio-sliders">'+slider('visualScale')+slider('speed')+'</div>'+sw('animate','Движение визуализатора')+btn('Сбросить поворот фигуры','reset-visual','rotate')+options('clock'),locked) +
     panel('studio-storage','Резервная копия','folder','<div class="page-actions">'+btn('Сохранить бэкап','export','download',true)+btn('Загрузить бэкап','restore','folder')+'</div>') +
-    '</div>');
+    '</div>',only);
 }
 // Order of the customization panels.
 const panelOrder=['studio-glass','studio-winter','studio-looks','studio-ui','studio-accent','studio-background','studio-color','studio-player-color','studio-visual','studio-storage','studio-home'];
-function orderPanels(html) {
+function orderPanels(html,only) {
   const start='<div class="studio-layout">';
   const body=html.slice(start.length,-'</div>'.length);
   const sections=body.split(/(?=<section class="setting studio-panel)/).filter(Boolean);
   const rank=section=>{const index=panelOrder.indexOf((section.match(/ id="([^"]+)"/)||[])[1]);return index<0?99:index;};
-  return start+sections.sort((a,b)=>rank(a)-rank(b)).join('')+'</div>';
+  const id=section=>(section.match(/ id="([^"]+)"/)||[])[1];
+  return start+sections.filter(section=>!only || only.includes(id(section))).sort((a,b)=>rank(a)-rank(b)).join('')+'</div>';
 }
 export async function wallpaperFromFile(file) {
   if (!file || file.size > 18*1024*1024 || !file.type.startsWith('image/')) throw new Error('Image required');

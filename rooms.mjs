@@ -32,8 +32,9 @@ function newRoomKey() {
 }
 
 export class RoomHub {
-  constructor(state) {
+  constructor(state,env) {
     this.state=state;
+    this.env=env;
     this.room=undefined;
     this.chatTimes=new Map();
     try {this.state.setWebSocketAutoResponse?.(new WebSocketRequestResponsePair('ping','pong'));} catch {}
@@ -125,7 +126,8 @@ export class RoomHub {
     room.people[member.id]={name:cleanRoomText(member.name,40)||'Слушатель',avatar:member.avatar||null,key:typeof member.key==='string'?member.key.slice(0,40):null};
     this.state.acceptWebSocket(server);
     server.serializeAttachment({member:{id:member.id,name:room.people[member.id].name,avatar:room.people[member.id].avatar},since:Date.now()});
-    this.send(server,{type:'chat',messages:room.chat});
+    this.send(server,{type:'chat',messages:room.chat.map(message=>message.from && room.people[message.from]?
+      {...message,avatar:room.people[message.from].avatar||null}:message)});
     if(first)this.notice('joined',room.people[member.id]);
     await this.store();
     this.broadcast();
@@ -157,6 +159,21 @@ export class RoomHub {
       case 'hello':
         this.send(socket,{type:'room',room:this.view(),now,you:member.id});
         return;
+      case 'profile': {
+        // Сменилось имя или аватарка: берём свежие из базы и показываем всем в комнате.
+        if(!this.env?.DB || !room.people[member.id] || now-(info.refreshed||0)<3000)return;
+        const face=(await currentFaces(this.env.DB,[member.id])).get(member.id);
+        if(!face)return;
+        const fresh=withFace(room.people[member.id],face);
+        room.people[member.id]=fresh;
+        for(const own of this.sockets())if(this.info(own)?.member?.id===member.id)
+          own.serializeAttachment({...this.info(own),refreshed:now,member:{id:member.id,name:fresh.name,avatar:fresh.avatar}});
+        for(const message of room.chat)if(message.from===member.id)message.avatar=fresh.avatar;
+        await this.store();
+        for(const other of this.sockets())this.send(other,{type:'chat',messages:room.chat});
+        this.broadcast();
+        return;
+      }
       case 'chat': {
         const text=cleanRoomText(message.text,500);
         if(!text)return;

@@ -96,3 +96,160 @@ console.log('chat ok');
   assert.equal(a.last('message').message.key,'carol','в общем чате есть адрес профиля');
   console.log('chat people ok');
 }
+// Мёртвые соединения не считаются «в сети» и закрываются при следующем входе
+{
+  const live=new Set(), pings=new Map();
+  const quiet=new ChatHub({acceptWebSocket:s=>live.add(s),getWebSockets:()=>[...live],getWebSocketAutoResponseTimestamp:s=>pings.get(s)||null,storage});
+  const one=socket(), two=socket(), three=socket();
+  await quiet.accept(one,{id:'member:one',name:'1'});await quiet.accept(two,{id:'member:two',name:'2'});
+  assert.equal(quiet.online(),2);
+  for(const s of [one,two])s.serializeAttachment({...s.deserializeAttachment(),at:Date.now()-600000});
+  pings.set(two,new Date(Date.now()-20000));
+  assert.equal(quiet.online(),1,'телефон без связи не в сети');
+  await quiet.accept(three,{id:'member:three',name:'3'});
+  assert.equal(one.readyState,3,'мёртвое соединение закрыто');
+  assert.equal(two.readyState,1);
+  assert.equal(three.last('hello').online,2);
+  console.log('chat online ok');
+}
+// Повтор отправки после обрыва не создаёт копию, а отправитель получает подтверждение
+{
+  hub.rates.clear();
+  const before=hub.global.length, cid='abcdef0123456789';
+  await say(a,{type:'say',text:'один раз',cid});await say(a,{type:'say',text:'один раз',cid});
+  assert.equal(hub.global.length,before+1);
+  assert.equal(a.last('message').message.cid,cid);
+  await say(a,{type:'say',text:' \u202e ',cid:'abcdef0123456700'});
+  assert.equal(a.last('error').cid,'abcdef0123456700');
+  console.log('chat resend ok');
+}
+// Новый компьютер читает старую переписку после того, как телефон перешифровал её для него
+{
+  const pc={...await createDeviceKeys(),device:'bob-pc-00001'};
+  await say(b,{type:'key',device:pc.device,pub:pc.pub});
+  await say(b,{type:'history',with:alice.id});
+  const old=b.last('history').messages[0];
+  assert.equal(await openMessage(old,pc),null);
+  const text=await openMessage(old,bobKeys);
+  const fresh=await sealMessage(text,bobKeys,[{device:pc.device,pub:pc.pub}],old.from,old.to);
+  const items=[{id:old.id,at:old.at,boxes:fresh}];
+  // Посторонний и собеседник не могут подложить шифр для чужого устройства
+  await say(a,{type:'share',with:bob.id,pub:aliceKeys.pub,items});
+  await say(o,{type:'share',with:bob.id,pub:bobKeys.pub,items});
+  const read=async()=>{await say(b,{type:'history',with:alice.id});return b.last('history').messages.find(m=>m.id===old.id);};
+  assert.equal((await read()).boxes[pc.device],undefined);
+  await say(b,{type:'share',with:alice.id,pub:bobKeys.pub,items});
+  assert.equal(b.last('shared').with,alice.id);
+  assert.equal(await openMessage(await read(),pc),'секрет для Боба');
+  assert.equal(await openMessage(await read(),bobKeys),'секрет для Боба','старое устройство читает как раньше');
+  // Готовый шифр заменить нельзя
+  await say(b,{type:'share',with:alice.id,pub:bobKeys.pub,items:[{...items[0],boxes:{[bobKeys.device]:fresh[pc.device]}}]});
+  assert.equal(await openMessage(await read(),bobKeys),'секрет для Боба');
+  console.log('chat share ok');
+}
+// Запросы на переписку: незнакомец шлёт не больше трёх сообщений, пока его не приняли
+{
+  const from=socket(), to=socket(), other=socket();
+  const x={id:'member:xavier',name:'Ксавье'}, y={id:'member:yana',name:'Яна'};
+  await hub.accept(from,x);await hub.accept(to,y);
+  const mail={device:aliceKeys.device,pub:aliceKeys.pub,boxes};
+  const write=(s,id)=>{hub.rates.clear();return say(s,{type:'dm',to:id,...mail});};
+  const threads=async s=>{await say(s,{type:'threads'});return s.last('threads').threads;};
+  for(let i=0;i<3;i++)await write(from,y.id);
+  assert.equal(to.last('dm').thread.request,true);
+  assert.equal(from.last('dm').thread.pending,true);
+  await write(from,y.id);
+  assert.deepEqual([from.last('error').error,from.last('error').dm],['wait_request',y.id]);
+  assert.equal((await threads(to))[x.id].unread,3,'лишнее не дошло');
+  // Отказ: запрос исчезает, повторить нельзя, отправитель об отказе не узнаёт
+  await say(to,{type:'decline',id:x.id});
+  assert.equal((await threads(to))[x.id],undefined);
+  assert.equal((await threads(from))[y.id].pending,true);
+  await write(from,y.id);
+  assert.equal(from.last('error').error,'wait_request');
+  assert.equal((await threads(to))[x.id],undefined);
+  // Яна сама написала — значит, разрешила
+  await write(to,x.id);
+  assert.equal((await threads(from))[y.id].pending,undefined);
+  const errors=from.inbox.filter(m=>m.type==='error').length;
+  for(let i=0;i<5;i++)await write(from,y.id);
+  assert.equal(from.inbox.filter(m=>m.type==='error').length,errors,'после ответа пишет свободно');
+  // Кнопка «Принять»
+  const z={id:'member:zoe',name:'Зоя'};await hub.accept(other,z);
+  await write(other,y.id);
+  await say(other,{type:'accept',id:y.id});
+  assert.equal((await threads(to))[z.id].request,true,'сам себе запрос не примешь');
+  await say(to,{type:'accept',id:z.id});
+  assert.equal((await threads(to))[z.id].request,undefined);
+  assert.equal(other.last('threads').threads[y.id].pending,undefined,'отправителю пришло обновление');
+  // Рассылка незнакомцам ограничена
+  for(let i=0;i<20;i++)await write(other,'member:crowd'+i);
+  assert.equal(other.last('error')?.error,'too_many_requests');
+  // Заглушённая остаётся в архиве, обычная возвращается при новом сообщении
+  await say(to,{type:'flag',id:x.id,archived:true});
+  assert.equal(to.last('threads').threads[x.id].archived,true);
+  await write(from,y.id);
+  assert.equal((await threads(to))[x.id].archived,undefined);
+  await say(to,{type:'flag',id:x.id,archived:true,muted:true});
+  await write(from,y.id);
+  const kept2=(await threads(to))[x.id];
+  assert.deepEqual([kept2.archived,kept2.muted],[true,true]);
+  await say(to,{type:'prefs',archiveHidden:true});
+  assert.equal(to.last('threads').prefs.archiveHidden,true);
+  await say(to,{type:'flag',id:'__proto__',muted:true});
+  console.log('chat requests ok');
+}
+// Уведомления: шифруются для браузера получателя, не идут, пока он смотрит на сайт, и не уходят на чужие адреса
+{
+  const b64=bytes=>Buffer.from(bytes).toString('base64url');
+  const pair=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
+  const pub=new Uint8Array(await crypto.subtle.exportKey('raw',pair.publicKey)), auth=crypto.getRandomValues(new Uint8Array(16));
+  const sent=[];let status=201;
+  hub.env={fetch:async(url,options)=>{sent.push({url,...options});return new Response(null,{status});}};
+  const {createECDH,hkdfSync,createDecipheriv,createPublicKey,verify}=await import('node:crypto');
+  const open=async body=>{
+    const data=Buffer.from(body), salt=data.subarray(0,16), key=data.subarray(21,86), sealed=data.subarray(86);
+    const jwk=await crypto.subtle.exportKey('jwk',pair.privateKey), ecdh=createECDH('prime256v1');
+    ecdh.setPrivateKey(Buffer.from(jwk.d,'base64url'));
+    const secret=hkdfSync('sha256',ecdh.computeSecret(key),auth,Buffer.concat([Buffer.from('WebPush: info\0'),pub,key]),32);
+    const cek=Buffer.from(hkdfSync('sha256',secret,salt,'Content-Encoding: aes128gcm\0',16)), iv=Buffer.from(hkdfSync('sha256',secret,salt,'Content-Encoding: nonce\0',12));
+    const decipher=createDecipheriv('aes-128-gcm',cek,iv);decipher.setAuthTag(sealed.subarray(-16));
+    const text=Buffer.concat([decipher.update(sealed.subarray(0,-16)),decipher.final()]);
+    assert.equal(text.at(-1),2);
+    return JSON.parse(text.subarray(0,-1));
+  };
+  const p=socket(), q=socket();
+  await hub.accept(p,{id:'member:pavel',name:'Павел'});await hub.accept(q,{id:'member:quinn',name:'Квин'});
+  const mail={device:aliceKeys.device,pub:aliceKeys.pub,boxes};
+  const write=()=>{hub.rates.clear();return say(p,{type:'dm',to:'member:quinn',...mail});};
+  const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/abc',p256dh:b64(pub),auth:b64(auth)};
+  for(const endpoint of ['https://example.com/x','http://fcm.googleapis.com/x','https://fcm.googleapis.com.evil.com/x','https://127.0.0.1/'])
+    await say(q,{type:'push',subscription:{...subscription,endpoint}});
+  assert.equal(kept.get('push:member:quinn'),undefined,'чужие адреса не принимаем');
+  await say(q,{type:'push',subscription,lang:'en'});
+  await write();
+  assert.equal(sent.length,1);
+  assert.deepEqual(await open(sent[0].body),{title:'Павел',body:'Wants to message you',id:'member:pavel'});
+  const [,token,key]=/^vapid t=(.+), k=(.+)$/.exec(sent[0].headers.Authorization), cut=token.lastIndexOf('.');
+  assert.equal(key,q.last('hello').push);
+  const raw=Buffer.from(key,'base64url');
+  assert.ok(verify('sha256',Buffer.from(token.slice(0,cut)),{key:createPublicKey({key:{kty:'EC',crv:'P-256',x:raw.subarray(1,33).toString('base64url'),y:raw.subarray(33).toString('base64url')},format:'jwk'}),dsaEncoding:'ieee-p1363'},Buffer.from(token.slice(cut+1),'base64url')),'подпись верна');
+  await write();
+  assert.equal(sent.length,1,'о запросе напоминаем один раз');
+  await say(q,{type:'accept',id:'member:pavel'});
+  await write();
+  assert.equal((await open(sent[1].body)).body,'New message');
+  await say(q,{type:'active',on:true});await write();
+  assert.equal(sent.length,2,'человек и так смотрит на Seele');
+  await say(q,{type:'active',on:false});await say(q,{type:'flag',id:'member:pavel',muted:true});await write();
+  assert.equal(sent.length,2,'заглушённые молчат');
+  await say(q,{type:'flag',id:'member:pavel',muted:false});
+  // Тот же браузер, другой аккаунт: прежнему владельцу уведомления сюда больше не идут
+  await say(p,{type:'push',subscription});
+  assert.equal(kept.get('push:member:quinn').length,0);
+  await say(q,{type:'push',subscription});
+  status=410;await write();
+  assert.equal(sent.length,3);
+  assert.equal(kept.get('push:member:quinn').length,0,'исчезнувшая подписка забыта');
+  console.log('chat push ok');
+}

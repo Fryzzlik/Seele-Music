@@ -264,6 +264,14 @@ public final class SeeleClient extends WebViewClient {
     private static WebResourceResponse notFound(Map<String, String> headers) {
         return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", headers, new ByteArrayInputStream(new byte[0]));
     }
+    /** Ответ приложения сайту: событие seele-native. Только странице Seele, а не вложенным чужим страницам. */
+    void tell(org.json.JSONObject detail) {
+        String url = web == null ? null : web.getUrl();
+        if (url == null || !isSeele(Uri.parse(url))) return;
+        web.evaluateJavascript("if(location.origin==='https://seele-music.cc')window.dispatchEvent(new CustomEvent('seele-native',{detail:"
+            + detail + "}))", null);
+    }
+
     private static boolean isSeele(Uri url) {
         String host = url == null ? null : url.getHost();
         return host != null && "https".equals(url.getScheme()) && (url.getPort() == -1 || url.getPort() == 443) &&
