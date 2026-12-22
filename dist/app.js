@@ -828,19 +828,19 @@ async function renderFiles() {
   const files=orderFiles(await listFiles());
   if(view.name!=='files')return;
   const usage=await storageUsage();
-  const size=usage?'<p class="page-status">'+'Занято на устройстве:'+' '+(usage.usage/1048576).toFixed(0)+' '+'МБ'+'</p>':'';
+  const size=usage?'Занято на устройстве:'+' '+(usage.usage/1048576).toFixed(0)+' '+'МБ':'';
   if(view.name!=='files')return;
   if(sortingTracks()){afterSorting(()=>{if(view.name==='files')renderFiles();});return;}
   localFiles=files;
-  const actions=btn('Добавить музыку','add-files','plus',true)+(!offlineMode?btn('Опубликовать трек','upload-own-track','audio'):'')+(localFiles.length?btn('Слушать','play-files','play')+btn('Случайные из лайков','shuffle-files','shuffle'):'')+
-    (!offlineMode?autoDownloadButton():'')+
+  const notes=[size,localFiles.length>1?'Зажми трек и перетащи, чтобы поменять порядок.':''].filter(Boolean);
+  const note=notes.length?'<p class="page-status sort-hint">'+notes.join(' · ')+'</p>':'';
+  const actions=btn('Добавить музыку','add-files','plus',true)+(localFiles.length?iconAction('play','Слушать','play-files'):'')+
     (offlineMode && (window.seeleDesktop || window.SeeleNative?.retry)?btn('Подключиться к сайту','retry-online','link'):'')+
-    (downloadBatch?btn('Отменить скачивание','cancel-download','x'):localFiles.some(isDownloaded)?btn('Удалить все скачанные','remove-downloads','x'):'');
-  page.innerHTML=head('Мои файлы','Своя музыка с этого устройства — играет без интернета. Файлы никуда не отправляются.',actions)+size+
+    (downloadBatch?btn('Отменить скачивание','cancel-download','x'):'');
+  page.innerHTML=head('Мои файлы','Своя музыка с этого устройства — играет без интернета. Файлы никуда не отправляются.',pageTools(actions))+note+
     (downloadBatch?'<p id="download-progress" class="page-status" role="status"></p>':'')+
     renderDownloadReport()+
     '<input id="files-input" type="file" multiple hidden accept="audio/*,.mp3,.m4a,.aac,.flac,.ogg,.oga,.opus,.wav,.webm">'+
-    (localFiles.length>1?'<p class="page-status sort-hint">'+'Зажми трек и перетащи, чтобы поменять порядок.'+'</p>':'')+
     (localFiles.length?rows(localFiles):blank('Пока пусто','Нажми «Добавить музыку» и выбери mp3 или другие аудиофайлы с устройства.','folder'));
   bindTrackOrder(page.querySelector('.tracks'),(from,to)=>{
     localFiles.splice(to,0,...localFiles.splice(from,1));
@@ -861,17 +861,49 @@ async function renderFiles() {
     if(view.name==='files')renderFiles();
   });
 }
-function autoDownloadButton() {
-  const enabled=autoDownloads.enabled();
-  return btn(enabled?'Автозагрузка лайков включена':'Автозагрузка лайков выключена','toggle-auto-download','download',false,'aria-pressed="'+enabled+'"');
+// Шапка лайков, файлов, плейлиста и медиатеки: на виду главное, остальное — за тремя точками.
+function pageTools(actions) {
+  return '<div class="page-tools">'+actions+iconAction('more','Ещё','page-menu','aria-haspopup="dialog"')+'</div>';
+}
+function pageMenuRows() {
+  const auto=autoDownloads.enabled();
+  const autoRow=offlineMode?'':sheetRow('download','Автозагрузка лайков',auto?'Включена':'Выключена','toggle-auto-download',
+    'role="switch" aria-checked="'+auto+'"').replace('</button>','<i class="menu-switch"></i></button>');
+  if(view.name==='files')return (localFiles.length?sheetRow('shuffle','Перемешать','','shuffle-files'):'')+
+    (offlineMode?'':sheetRow('audio','Опубликовать трек','','upload-own-track'))+autoRow+
+    (!downloadBatch && localFiles.some(isDownloaded)?sheetRow('x','Удалить все скачанные','Свои файлы останутся','remove-downloads'):'');
+  if(view.name==='library')return sheetRow('plus','Новый плейлист','','new-playlist')+sheetRow('list-music','Импорт','','import')+
+    (offlineMode?'':sheetRow('audio','Опубликовать трек','','upload-own-track')+sheetRow('folder','Мои публикации','','my-uploads'));
+  const playlist=view.name==='playlist' && data.playlists.find(item=>item.id===view.playlist);
+  if(playlist) {
+    const tracks=visibleTracks(playlist.tracks), likes=new Set(visibleTracks(data.likes).map(trackKey));
+    const allLiked=tracks.length>0 && tracks.every(track=>likes.has(trackKey(track)));
+    return (tracks.length?sheetRow('heart',allLiked?'Убрать лайки с треков':'Лайкнуть все','','toggle-collection-likes','aria-pressed="'+allLiked+'"'):'')+
+      (!offlineMode && playlist.tracks.some(canDownload)?sheetRow('download','Скачать треки','Сохранить в «Мои файлы»','download-collection'):'')+
+      sheetRow('list-music','Скопировать список','','copy-playlist')+
+      (offlineMode?'':sheetRow('link',playlist.published?'Обновить публикацию':'Опубликовать плейлист','','publish-playlist')+
+        (playlist.published?sheetRow('folder','Открыть публикацию','','view-published-playlist'):''))+
+      sheetRow('x','Удалить плейлист','','delete-playlist');
+  }
+  return sheetRow('shuffle','Перемешать список','','reorder-likes')+
+    (!offlineMode && data.likes.some(canDownload)?sheetRow('download','Скачать треки','Сохранить в «Мои файлы»','download-collection'):'')+autoRow+
+    sheetRow('plus','Новый плейлист','','new-playlist')+sheetRow('heart','Лайкнуть по ссылке','','bulk')+
+    sheetRow('list-music','Импорт','','import')+sheetRow('person','Аккаунт','','account');
+}
+function pageMenu() {
+  const title={files:'Мои файлы',library:'Медиатека',playlist:data.playlists.find(item=>item.id===view.playlist)?.name}[view.name]||'Мои лайки';
+  modal(title,'<div class="sheet-list page-menu">'+pageMenuRows()+'</div>');
+  dialog.querySelector('.page-menu').addEventListener('click',event=>{
+    const row=event.target.closest('.sheet-row');
+    if(row && row.dataset.action!=='toggle-auto-download')dialog.close();
+  });
 }
 function renderLibrary() {
   librarySelection=[];
   const key=view.libraryTab;
   const tabs=Object.entries(libraryTabs).map(([value,label])=>chip(esc(label),'library-tab',key===value,'data-value="'+value+'"')).join('');
   const desktop='<div class="library-title">'+head('Медиатека','Плейлисты, любимые треки и исполнители.',
-    btn('Лайкнуть по ссылке','bulk','heart',true)+btn('Импорт','import','download')+btn('Новый плейлист','new-playlist','plus')+
-    (!offlineMode?btn('Опубликовать трек','upload-own-track','audio'):'')+(!offlineMode?btn('Мои публикации','my-uploads','folder'):'') )+'</div>';
+    pageTools(btn('Лайкнуть по ссылке','bulk','heart',true)+iconAction('plus','Новый плейлист','new-playlist')))+'</div>';
   const phone='<div class="phone-library-toolbar"><h1>Медиатека</h1>'+
     iconAction('sort','По алфавиту','library-sort','aria-pressed="'+view.librarySort+'"')+
     iconAction('search','Поиск в медиатеке','library-query','aria-expanded="'+view.libraryFilter+'"')+
@@ -984,7 +1016,7 @@ function searchHeader() {
     '<a class="text-button spotify-search-link" href="https://open.spotify.com/search/'+encodeURIComponent(search.query)+
       '" target="_blank" rel="noopener noreferrer">'+icon('link')+'Открыть поиск в Spotify</a>' : '';
   const community=!offlineMode && data.source!=='seele'?btn('Музыка сообщества','browse-community','music'):'';
-  return (phone?'':title)+catalogTabs()+community+spotify;
+  return (phone?'':title)+'<div class="search-tools">'+catalogTabs()+community+'</div>'+spotify;
 }
 
 function renderPage() {
@@ -1022,23 +1054,18 @@ function renderPage() {
   if (view.name === 'settings') { renderSettings(); return; }
   const playlist = data.playlists.find(p => p.id === view.playlist);
   const title = view.name === 'group' ? view.playlist : view.name === 'playlist' ? playlist?.name || 'Плейлист' : view.name === 'likes' ? 'Мои лайки' : 'История';
-  const actions = view.name === 'likes' ? btn('Случайные из лайков','shuffle-likes','shuffle',true)+btn('Перемешать список','reorder-likes','shuffle')+btn('Аккаунт','account','person')+btn('Лайкнуть по ссылке','bulk','heart')+btn('Импорт','import','download')+btn('Новый плейлист','new-playlist','plus')+roomAllButton() :
-    view.name === 'playlist' && playlist ? btn('Слушать плейлист','play-local-collection','play')+roomAllButton()+
-      collectionLikeButton(playlist.tracks)+btn('Скопировать список','copy-playlist','list-music')+
-      (!offlineMode?btn(playlist.published?'Обновить публикацию':'Опубликовать плейлист','publish-playlist','link')+
-        (playlist.published?btn('Открыть публикацию','view-published-playlist','folder'):''):'')+
-      btn('Удалить плейлист','delete-playlist','x') :
+  const actions = view.name === 'likes' ? btn('Случайные из лайков','shuffle-likes','shuffle',true)+roomAllButton() :
+    view.name === 'playlist' && playlist ? btn('Слушать плейлист','play-local-collection','play',true)+roomAllButton() :
     view.name === 'group' ? btn('Назад','back-library','folder') : '';
   const selector = Object.entries(platforms).map(([key,label]) => chip(esc(label),'library-filter',view.localSource === key,'data-value="' + key + '"')).join('');
   const short = data.playlists.map(p => '<button class="chip' + classActive(p.id === view.playlist) + '" data-view="playlist" data-id="' + esc(p.id) + '">' + esc(p.name) + '</button>').join('');
   const downloadable=view.name==='likes'?data.likes:view.name==='playlist'?playlist?.tracks:[];
-  const downloadAction=!offlineMode && downloadable?.some(canDownload)
-    ? btn('Скачать треки','download-collection','download') : '';
-  const autoAction=!offlineMode && view.name==='likes'?autoDownloadButton():'';
-  page.innerHTML = head(title,view.name === 'likes' ? 'Твоя музыкальная библиотека' : '',actions+downloadAction+autoAction) +
-    ((view.name === 'likes' || view.name === 'playlist') && short ? '<div class="page-filters">' + short + '</div>' : '') +
-    '<div class="page-filters"><input class="field" id="library-input" type="search" placeholder="Поиск в библиотеке" aria-label="Поиск в библиотеке" value="' +
-    esc(view.localQuery) + '"></div><div class="page-filters">' + selector + '</div>'+'<div id="library-results"></div>';
+  const downloadAction=!offlineMode && (view.name==='likes' || downloadable?.some(canDownload))
+    ? iconAction('download','Скачать треки','download-collection') : '';
+  page.innerHTML = head(title,view.name === 'likes' ? 'Твоя музыкальная библиотека' : '',view.name==='likes' || playlist?pageTools(actions+downloadAction):actions) +
+    ((view.name === 'likes' || view.name === 'playlist' && data.playlists.length>1) && short ? '<div class="page-filters playlist-strip">' + short + '</div>' : '') +
+    '<div class="page-filters library-bar"><input class="field" id="library-input" type="search" placeholder="Поиск в библиотеке" aria-label="Поиск в библиотеке" value="' +
+    esc(view.localQuery) + '"><div class="source-filter">' + selector + '</div></div>'+'<div id="library-results"></div>';
   libraryResults();
   $('#library-input').addEventListener('input',event => {view.localQuery = event.target.value;libraryResults();});
 }
@@ -4253,7 +4280,14 @@ document.addEventListener('click',async event => {
       if(window.seeleDesktop)window.seeleDesktop.screen('retry');
       else window.SeeleNative?.retry?.();
       break;
-    case 'toggle-auto-download':autoDownloads.toggle();renderCurrentPage();break;
+    case 'page-menu':pageMenu();break;
+    case 'toggle-auto-download': {
+      autoDownloads.toggle();
+      const menu=dialog.querySelector('.page-menu');
+      if(menu){menu.innerHTML=pageMenuRows();menu.querySelector('[role="switch"]')?.focus();}
+      renderCurrentPage();
+      break;
+    }
     case 'lyrics': if(!id && playback.current)openNow();else openLyrics(track,!id);break;
     case 'wave-toggle':startWave();break;
     case 'tune-wave':tuneWave();break;
