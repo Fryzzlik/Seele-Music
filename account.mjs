@@ -50,6 +50,7 @@ function accountUpdates(body) {
   if (!body || typeof body!=='object') return null;
   const seed=Array.isArray(body.seed)?body.seed:[];
   const changes=Array.isArray(body.changes)?body.changes:[];
+  const order=Array.isArray(body.order)?[...new Set(body.order.filter(key=>typeof key==='string' && key && key.length<=1100))]:[];
   if(seed.length>60 || changes.length>60)return null;
   const additions=seed.map(raw=>{
     const track=storedTrack(raw);
@@ -63,7 +64,31 @@ function accountUpdates(body) {
   });
   if(additions.some(item=>!item) || operations.some(item=>!item))return null;
   const offset=Number.isSafeInteger(body.offset) && body.offset>=0 ? Math.min(body.offset,200000):0;
-  return {additions,operations,offset};
+  return {additions,operations,offset,order};
+}
+// Новый порядок лайков. Времена лайков остаются те же, меняется только, какому треку какое досталось,
+// поэтому следующий лайк, как и раньше, встанет сверху. Треки, которых нет в order, остаются на своих местах.
+async function orderAccountLikes(db,id,order) {
+  const {results:rows=[]}=await db.prepare(
+    'SELECT track_key,liked_at FROM volna_account_likes WHERE account_id=? AND track_json IS NOT NULL ORDER BY liked_at DESC, track_key'
+  ).bind(id).all();
+  const before=new Map(rows.map(row=>[row.track_key,row.liked_at]));
+  const wanted=order.filter(key=>before.has(key)), known=new Set(wanted);
+  let next=0;
+  const keys=rows.map(row=>known.has(row.track_key)?wanted[next++]:row.track_key);
+  const changed=[];
+  let time=-Infinity;
+  for(let i=keys.length-1;i>=0;i--) {
+    time=Math.max(rows[i].liked_at,time+1);
+    if(before.get(keys[i])!==time)changed.push({key:keys[i],time});
+  }
+  const statements=[];
+  for(let i=0;i<changed.length;i+=2000)statements.push(db.prepare(
+    // MATERIALIZED: иначе база для каждого лайка заново перебирает весь список, и на тысячах лайков это секунды.
+    "WITH input AS MATERIALIZED (SELECT json_extract(value,'$.key') AS track_key,json_extract(value,'$.time') AS liked_at FROM json_each(?)) "+
+    "UPDATE volna_account_likes SET liked_at=input.liked_at FROM input WHERE account_id=? AND volna_account_likes.track_key=input.track_key"
+  ).bind(JSON.stringify(changed.slice(i,i+2000)),id));
+  if(statements.length)await db.batch(statements);
 }
 
 async function accountLikes(request,url,db,account) {
@@ -87,7 +112,7 @@ async function accountLikes(request,url,db,account) {
     if(request.headers.get('Origin')!==url.origin || !/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type')||'')) {
       return replyAccount({error:'invalid_origin'},403);
     }
-    const body=await readAccountBody(request).catch(()=>null);
+    const body=await readAccountBody(request,1500000).catch(()=>null);
     const changes=accountUpdates(body);
     if(!changes)return replyAccount({error:'invalid_likes'},400);
     if(body.accountId!==id)return replyAccount({error:'account_changed'},409);
@@ -114,6 +139,7 @@ async function accountLikes(request,url,db,account) {
       ).bind(id,input));
     }
     await db.batch(statements);
+    if(changes.order.length)await orderAccountLikes(db,id,changes.order);
     return replyAccount({ok:true});
   } catch {
     return replyAccount({error:'storage_unavailable'},503);

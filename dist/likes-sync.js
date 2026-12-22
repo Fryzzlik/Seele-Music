@@ -8,6 +8,15 @@ const batchSize=55;
 const queuePrefix=owner=>root+'pending.'+encodeURIComponent(owner||'guest')+'.';
 const importMarker=owner=>root+'imported.'+encodeURIComponent(owner);
 
+const orderMarker=owner=>root+'order.'+encodeURIComponent(owner||'guest');
+// Расставляет items по списку ключей order. Чего в нём нет (например, лайк с другого устройства), остаётся на своём месте.
+function arrange(items,order) {
+  const found=new Map(items.map(item=>[trackKey(item),item]));
+  const wanted=order.filter(key=>found.has(key)), known=new Set(wanted);
+  let next=0;
+  return items.map(item=>known.has(trackKey(item))?found.get(wanted[next++]):item);
+}
+
 function read(key) {
   try {return localStorage.getItem(key)||'';} catch {return '';}
 }
@@ -42,6 +51,9 @@ export function createLikesSync({getLikes,replaceLikes,onState}) {
   let inFlight=false, again=false, timer, retryIn=2000, lastOrder=Date.now();
   let lastSync=-Infinity;
   const memory=new Map();
+  // Отметка «порядок меняли, на сервере его ещё нет». Лежит в браузере, поэтому переживает перезапуск без интернета.
+  let orderMemory='';
+  const orderPending=()=>read(orderMarker(owner))||orderMemory;
 
   function pending(account=owner) {
     const prefix=queuePrefix(account);
@@ -95,7 +107,8 @@ export function createLikesSync({getLikes,replaceLikes,onState}) {
     const deleted=new Set(removed||[]);
     const pendingKeys=new Set(pending().map(([,change])=>change.key));
     const localOnly=[...local].filter(([key])=>!next.has(key) && !deleted.has(key) && !pendingKeys.has(key));
-    const following=[...[...newLikes.values()].reverse(),...next.values(),...localOnly.map(([,track])=>track)];
+    let following=[...[...newLikes.values()].reverse(),...next.values(),...localOnly.map(([,track])=>track)];
+    if(orderPending())following=arrange(following,[...local.keys()]);
     const current=getLikes();
     baseline=trackMap(following);
     if (following.length!==current.length || following.some((track,i)=>JSON.stringify(track)!==JSON.stringify(current[i]))) {
@@ -110,7 +123,7 @@ export function createLikesSync({getLikes,replaceLikes,onState}) {
     if(inFlight){again=true;return;}
     inFlight=true;
     try {
-      const hasPending=pending().length>0;
+      const hasPending=pending().length>0 || !!orderPending();
       if(!profile||hasPending)onState({status:'syncing',account:profile});
       // The write checks the signed-in account on the server. Established clients can skip the initial read.
       let snapshot=!profile || !hasPending || !read(importMarker(owner))?await cloud():null;
@@ -132,6 +145,8 @@ export function createLikesSync({getLikes,replaceLikes,onState}) {
         } else {
           // An existing browser cache belongs to the previous signed-in account.
           replaceLikes([]);
+          remove(orderMarker(owner));
+          orderMemory='';
           baseline=new Map();
         }
       }
@@ -149,7 +164,14 @@ export function createLikesSync({getLikes,replaceLikes,onState}) {
         await cloud({accountId:owner,changes:batch.map(([,change])=>change)});
         batch.forEach(([key])=>acknowledge(key));
       }
-      if(!snapshot||needsImport||queue.length)snapshot=await cloud();
+      const ordered=orderPending();
+      if(ordered) {
+        const keys=[...trackMap(getLikes()).keys()];
+        if(keys.length>1)await cloud({accountId:owner,order:keys});
+        // Если за это время порядок поменяли ещё раз, отметка уже другая и отправится следующим заходом.
+        if(orderPending()===ordered){remove(orderMarker(owner));orderMemory='';}
+      }
+      if(!snapshot||needsImport||queue.length||ordered)snapshot=await cloud();
       if(snapshot.account?.id!==owner){profile=null;again=true;return;}
       if(!Array.isArray(snapshot.likes))throw new Error('Invalid account');
       if(Array.isArray(snapshot.removed)) {
@@ -160,7 +182,7 @@ export function createLikesSync({getLikes,replaceLikes,onState}) {
       }
       if(snapshot.account?.id!==owner || !Array.isArray(snapshot.likes))throw new Error('Invalid account');
       apply(snapshot.likes,snapshot.removed);
-      const remaining=pending().length;
+      const remaining=pending().length || orderPending();
       onState({status:remaining?'syncing':'saved',account:profile});
       retryIn=2000;
       lastSync=Date.now();
@@ -174,7 +196,7 @@ export function createLikesSync({getLikes,replaceLikes,onState}) {
         again=true;
       } else {
         onState({status:'offline',account:profile});
-        if(navigator.onLine && (!profile||pending().length)) {
+        if(navigator.onLine && (!profile||pending().length||orderPending())) {
           schedule(retryIn);
           retryIn=Math.min(retryIn*2,30000);
         }
@@ -195,11 +217,11 @@ export function createLikesSync({getLikes,replaceLikes,onState}) {
     document.addEventListener('visibilitychange',refreshVisible);
     setInterval(refreshVisible,600000);
   }
-  // Save a new order of the whole list: re-sending every like, last one first, gives the first track the newest time.
+  // Новый порядок всего списка: на сервер уходит один запрос с ключами треков.
   function reorder() {
-    const list=getLikes();
-    baseline=trackMap(list);
-    [...list].reverse().forEach(track=>operation(trackKey(track),track));
+    observe();
+    orderMemory=crypto.randomUUID();
+    write(orderMarker(owner),orderMemory);
     onState({status:'syncing',account:profile});
     schedule(180);
   }

@@ -1,5 +1,5 @@
 import catalog from './catalog.js?v=2';
-import {createLikesSync} from './likes-sync.js?v=28';
+import {createLikesSync} from './likes-sync.js?v=29';
 import {tasteProfile,wavePlan,orderWave,waveModes,waveLanguage,trackLanguage,artistOf,matchesWave,waveMoodEvidence} from './taste.js?v=11';
 import {previewBpm} from './wave-tempo.js';
 import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets} from './design-26.js';
@@ -30,6 +30,7 @@ import {createListenerViews} from './listener-ui-198.js';
 import {creatorBadge} from './premium-ui-195.js';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-208.js';
+import {afterSorting,bindTrackOrder,cancelSorting,moveTrack,orderFiles,saveFilesOrder,sortingTracks} from './track-order.js';
 import {playlistCoverStorage} from './playlist-covers.js?v=1';
 import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save, browserProfile, playlistLimit, trackLimit} from './ui.js?v=43';
 
@@ -528,6 +529,7 @@ function updateSectionUrl(name,id='',method='pushState') {
   if(target!==location.pathname+location.search)history[method](null,'',target);
 }
 function go(name,id = '',focus = false,method='pushState') {
+  cancelSorting();
   const changed = view.name !== name || view.playlist !== id;
   updateSectionUrl(name,id,method);
   if (changed) {
@@ -620,6 +622,7 @@ function libraryTracks() {
 // Длинные списки показываем порциями: тысячи строк сразу подвешивают телефон.
 let libraryLimit = 200, libraryLimitFor = '';
 function libraryResults() {
+  if(sortingTracks()){afterSorting(renderCurrentPage);return;}
   const list = libraryTracks();
   const containers = {history:['История пока пуста','Здесь появятся треки, которые ты слушал.'],playlist:['Плейлист пуст','Добавь трек через меню рядом с его названием.'],group:['Здесь пока пусто','Треки появятся после добавления лайков.'],likes:['Пока без лайков','Нажми сердечко рядом с треком или импортируй свою музыку.']};
   const [title,copy] = view.localQuery || view.localSource !== 'all' ? ['Ничего не найдено','Попробуй изменить запрос или фильтр.'] : containers[view.name];
@@ -628,8 +631,15 @@ function libraryResults() {
   if (!list.length) { $('#library-results').innerHTML = blank(title,copy,view.name === 'likes' ? 'heart' : 'music'); return; }
   const html = rows(list.slice(0,libraryLimit),'page',view.name === 'playlist' ? view.playlist : '');
   playScopes.page = list; // играть по порядку можно весь список, даже ещё не показанную часть
-  $('#library-results').innerHTML = html + (list.length > libraryLimit ?
+  $('#library-results').innerHTML = (view.name==='likes' && list.length>1?'<p class="page-status sort-hint">'+'Зажми трек и перетащи, чтобы поменять порядок.'+'</p>':'') + html + (list.length > libraryLimit ?
     '<div class="more-results">' + btn('Показать ещё (' + (list.length - libraryLimit) + ')','library-more','plus') + '</div>' : '');
+  if(view.name==='likes')bindTrackOrder($('#library-results .tracks'),(from,to)=>{
+    const likes=moveTrack(list,data.likes,from,to,cachedKey);
+    if(!likes){renderCurrentPage();return;}
+    data.likes=likes;
+    save(data);
+    likesSync.reorder();
+  });
 }
 const libraryTabs = {all:'Все',playlists:'Плейлисты',albums:'Альбомы',artists:'Исполнители'};
 function libraryGroups(key) {return groupedTracks(visibleTracks(data.likes),key);}
@@ -802,11 +812,13 @@ function renderDownloadProgress() {
   if(progress && downloadBatch)progress.textContent='Скачиваем трек:'+' '+downloadBatch.current+' / '+downloadBatch.total;
 }
 async function renderFiles() {
-  localFiles=await listFiles();
+  const files=orderFiles(await listFiles());
   if(view.name!=='files')return;
   const usage=await storageUsage();
   const size=usage?'<p class="page-status">'+'Занято на устройстве:'+' '+(usage.usage/1048576).toFixed(0)+' '+'МБ'+'</p>':'';
   if(view.name!=='files')return;
+  if(sortingTracks()){afterSorting(()=>{if(view.name==='files')renderFiles();});return;}
+  localFiles=files;
   const actions=btn('Добавить музыку','add-files','plus',true)+(!offlineMode?btn('Опубликовать трек','upload-own-track','audio'):'')+(localFiles.length?btn('Слушать','play-files','play')+btn('Случайные из лайков','shuffle-files','shuffle'):'')+
     (!offlineMode?autoDownloadButton():'')+
     (offlineMode && (window.seeleDesktop || window.SeeleNative?.retry)?btn('Подключиться к сайту','retry-online','link'):'')+
@@ -815,7 +827,12 @@ async function renderFiles() {
     (downloadBatch?'<p id="download-progress" class="page-status" role="status"></p>':'')+
     renderDownloadReport()+
     '<input id="files-input" type="file" multiple hidden accept="audio/*,.mp3,.m4a,.aac,.flac,.ogg,.oga,.opus,.wav,.webm">'+
+    (localFiles.length>1?'<p class="page-status sort-hint">'+'Зажми трек и перетащи, чтобы поменять порядок.'+'</p>':'')+
     (localFiles.length?rows(localFiles):blank('Пока пусто','Нажми «Добавить музыку» и выбери mp3 или другие аудиофайлы с устройства.','folder'));
+  bindTrackOrder(page.querySelector('.tracks'),(from,to)=>{
+    localFiles.splice(to,0,...localFiles.splice(from,1));
+    if(!saveFilesOrder(localFiles))toast('Не удалось сохранить порядок: на устройстве мало места');
+  });
   renderDownloadProgress();
   $('#files-input').addEventListener('change',async event=>{
     const picked=[...event.target.files];
@@ -1008,7 +1025,7 @@ function renderPage() {
   page.innerHTML = head(title,view.name === 'likes' ? 'Твоя музыкальная библиотека' : '',actions+downloadAction+autoAction) +
     ((view.name === 'likes' || view.name === 'playlist') && short ? '<div class="page-filters">' + short + '</div>' : '') +
     '<div class="page-filters"><input class="field" id="library-input" type="search" placeholder="Поиск в библиотеке" aria-label="Поиск в библиотеке" value="' +
-    esc(view.localQuery) + '"></div><div class="page-filters">' + selector + '</div><div id="library-results"></div>';
+    esc(view.localQuery) + '"></div><div class="page-filters">' + selector + '</div>'+'<div id="library-results"></div>';
   libraryResults();
   $('#library-input').addEventListener('input',event => {view.localQuery = event.target.value;libraryResults();});
 }
@@ -4828,6 +4845,7 @@ let tabbing=false;
 function setTabbing(value) {tabbing=value;document.documentElement.toggleAttribute('data-tabbing',value);}
 window.addEventListener('pointerdown',()=>setTabbing(false),true);
 window.addEventListener('keydown',event=>{
+  if(event.key==='Escape' && cancelSorting()){event.preventDefault();event.stopPropagation();return;}
   if(event.key==='Tab')setTabbing(true);
   if(tabbing || event.isComposing || event.altKey || event.metaKey || event.ctrlKey || event.target.closest?.(textFields))return;
   if(event.code==='Space') {

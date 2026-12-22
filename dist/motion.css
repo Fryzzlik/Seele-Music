@@ -178,3 +178,11 @@
 /* Обводка нужна только при переходе по кнопкам клавишей Tab. После клика мышью браузер рисовал её от любой клавиши. */
 :root:not([data-tabbing]) :is(button,a,select,summary,[tabindex],[role="button"],input:is([type="range"],[type="checkbox"],[type="radio"],[type="color"],[type="file"])):focus-visible,
 :root:not([data-tabbing]) :is(.seek-wrap,.source-select):focus-within{outline:none!important}
+
+/* Перетаскивание треков в лайках и файлах */
+.tracks.sortable{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.tracks.sorted>.track{animation:none!important}
+.tracks.sorting>.track{transition:transform .18s ease-out!important}
+.tracks.sorting>.track.sorting-row{position:relative;z-index:5;transition:none!important;background:var(--raised,#1d1f22)!important;border-color:transparent!important;box-shadow:0 14px 34px #0009;opacity:.97}
+:root[data-sorting],:root[data-sorting] *{cursor:grabbing!important;-webkit-user-select:none;user-select:none}
+.sort-hint{margin:0 0 10px}
