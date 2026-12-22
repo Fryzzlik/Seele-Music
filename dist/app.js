@@ -4805,7 +4805,8 @@ document.addEventListener('pointercancel',event=>{
   refreshPlayer();
 });
 // Escape закрывает то, что открыто сверху, по одному за нажатие. Обычные окна (dialog) браузер закрывает сам.
-// В настройках: из раздела — к списку настроек, из списка — на главный экран.
+// Если сверху ничего не открыто, из любого раздела возвращает на «Мою волну».
+const textFields='textarea,[contenteditable],input:not([type=range],[type=checkbox],[type=radio],[type=color],[type=file],[type=button],[type=submit])';
 function escapeKey(target) {
   if (dialog.open) return false;
   if (!$('#vibe-view').hidden) hideVibe();
@@ -4813,14 +4814,31 @@ function escapeKey(target) {
   else if (!nowView.hidden) closeNow();
   else if (!$('#sound-panel').hidden) focusSound();
   else if (view.name === 'wave' && !$('#wave-settings').hidden) tuneWave();
-  else if (view.name === 'settings') {
-    // Во время ввода текста первое нажатие только убирает курсор, чтобы не потерять написанное.
-    if (target.matches?.('textarea,[contenteditable],input:not([type=range],[type=checkbox],[type=radio],[type=color],[type=file])')) target.blur();
-    else if (view.playlist) go('settings');
-    else go('wave');
+  else if (view.name !== 'wave') {
+    // Во время ввода текста первое нажатие только убирает курсор, чтобы не потерять написанное. Из поиска выходим сразу.
+    if (target.matches?.(textFields) && target.type !== 'search') target.blur();
+    else {target.blur?.();go('wave');}
   } else return false;
   return true;
 }
+// После клика мышью кнопка остаётся «выбранной», и пробел нажимал её снова вместо паузы. Поэтому после мыши пробел
+// всегда управляет музыкой, а кнопки нажимает, только если до них дошли клавишей Tab. Набор текста не трогаем.
+let tabbing=false;
+window.addEventListener('pointerdown',()=>{tabbing=false;},true);
+window.addEventListener('keydown',event=>{
+  if(event.key==='Tab')tabbing=true;
+  if(tabbing || event.isComposing || event.altKey || event.metaKey || event.ctrlKey || event.target.closest?.(textFields))return;
+  if(event.code==='Space') {
+    event.preventDefault();event.stopPropagation();
+    if(!event.repeat)togglePlay();
+  } else if(event.key==='Escape' && !event.repeat && escapeKey(event.target)) {
+    event.preventDefault();event.stopPropagation();
+  }
+},true);
+// Firefox нажимает кнопку, когда пробел отпускают.
+window.addEventListener('keyup',event=>{
+  if(event.code==='Space' && !tabbing && !event.target.closest?.(textFields))event.preventDefault();
+},true);
 document.addEventListener('keydown',event => {
   if (event.key === 'Escape' && !event.isComposing) {
     if (!event.repeat && !event.defaultPrevented && escapeKey(event.target)) event.preventDefault();
