@@ -5,7 +5,7 @@ const frameLimit = 64 * 1024;
 const retryDelay = 15000;
 const sourceNames = new Map([
   ['youtube', 'YouTube'], ['soundcloud', 'SoundCloud'], ['spotify', 'Spotify'],
-  ['local', 'Local files']
+  ['seele', 'Seele'], ['local', 'Local files']
 ]);
 const appIcon = 'https://seele-music.cc/assets/icon-192.png';
 const imageDomains = ['ytimg.com', 'googleusercontent.com', 'sndcdn.com', 'scdn.co', 'spotifycdn.com'];
@@ -14,8 +14,14 @@ function discordApplicationId(value) {
   return typeof value === 'string' && /^\d{17,20}$/.test(value.trim()) ? value.trim() : '';
 }
 
+const site = 'https://seele-music.cc';
+// Обложка песни, которую загрузили в Seele. Номер ?v= оставляем: иначе Discord показывал бы старую картинку после замены.
+const uploadedCover = /^\/api\/community\/tracks\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/cover(?:\?v=\d+)?$/;
+
 function publicCover(value) {
-  if (typeof value !== 'string' || value.length > 1024 || !URL.canParse(value)) return appIcon;
+  if (typeof value !== 'string' || value.length > 1024) return appIcon;
+  if (uploadedCover.test(value)) return site + value;
+  if (!URL.canParse(value)) return appIcon;
   const url = new URL(value);
   return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
     imageDomains.some(domain => url.hostname === domain || url.hostname.endsWith('.' + domain))

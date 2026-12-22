@@ -72,6 +72,10 @@ test('one account publishes audio and a playlist that another account can find a
   const cover=await request(hits[0].cover,{headers:listener});
   assert.equal(cover.headers.get('Content-Type'),'image/jpeg');
   assert.deepEqual(new Uint8Array(await cover.arrayBuffer()),jpeg);
+  const openCover=await request(hits[0].cover);
+  assert.equal(openCover.status,200);
+  assert.deepEqual(new Uint8Array(await openCover.arrayBuffer()),jpeg);
+  assert.equal((await request(path)).status,401);
   const replacement=await putCover(owner,Uint8Array.of(255,216,255,2,255,217));
   assert.equal((await replacement.json()).track.cover,path+'/cover?v=2');
   assert.equal((await request(path+'/audio')).status,401);

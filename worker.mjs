@@ -82,6 +82,9 @@ const seeleApp = {
       if(path==='/api/admin/owner-code')return await manageOwnerCode(request,url,env);
       if(path==='/api/admin/members')return await manageMembers(request,url,env);
       if(readMethods.has(request.method) && accessAssets.has(path))return serveVolnaAsset(request,path);
+      // Обложку опубликованной песни скачивает и Discord (активность в приложении): он приходит без входа.
+      const publicCover=readMethods.has(request.method) && /^\/api\/community\/tracks\/([a-f0-9-]{36})\/cover$/.exec(path);
+      if(publicCover && communityId.test(publicCover[1]))return await communityUpload(request,env.DB,null,publicCover[1],'cover');
       const account=await accessAccount(request,env);
       if(path==='/api/site/winter')return await winterTheme(request,url,env.DB,account);
       if(path==='/api/auth/pair/claim')return await claimAppPair(request,url,env,account);

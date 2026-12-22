@@ -65,6 +65,12 @@ test('Discord reports track, source, cover and Seele, and clears on pause or opt
     presence.update({...track,source:'youtube',cover:'blob:https://seele-music.cc/private-cover'});
     assert.equal(last().state,'Example Artist · YouTube');
     assert.equal(last().assets.large_image,last().assets.small_image);
+    const uploaded='/api/community/tracks/11111111-2222-4333-8444-555555555555/cover?v=2';
+    presence.update({...track,source:'seele',cover:uploaded});
+    assert.equal(last().state,'Example Artist · Seele');
+    assert.equal(last().assets.large_image,'https://seele-music.cc'+uploaded);
+    presence.update({...track,source:'seele',cover:'/api/account/likes'});
+    assert.equal(last().assets.large_image,last().assets.small_image);
     presence.configure(false,id);
     assert.equal(last(),null);
     const disabledCount=commands.length;
