@@ -444,7 +444,8 @@ export function createChat({toast, changed, visible}) {
     panel.addEventListener('touchstart', event => {
       if (busy || event.touches.length !== 1) { if (mode) finish(true); return; }
       const point = event.touches[0], row = event.target.closest?.('.room-row[data-swipe]');
-      touch = visible('direct') && !open ? {x: point.clientX, y: point.clientY, at: event.timeStamp, row, dx: 0, dy: 0, top: panel.querySelector('.room-inner')?.scrollTop || 0} : null;
+      // За шапку окно закрывают свайпом (sheet-swipe.js), архив тянут за список.
+      touch = visible('direct') && !open && !event.target.closest?.('.room-head,.room-sections') ? {x: point.clientX, y: point.clientY, at: event.timeStamp, row, dx: 0, dy: 0, top: panel.querySelector('.room-inner')?.scrollTop || 0} : null;
       mode = ''; armed = false;
     }, {passive: true});
     panel.addEventListener('touchmove', event => {

@@ -20,7 +20,8 @@ import {bindPrivacy} from './privacy-3.js';
 import {settingsIndex,settingsSection} from './settings-menu-2.js';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
-import {createRooms} from './rooms-11.js';
+import {createRooms} from './rooms-12.js';
+import {bindSheetSwipe} from './sheet-swipe.js';
 import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute} from './routes-4.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
@@ -105,6 +106,9 @@ function nextUp() {
   if(data.shuffle && !playback.likedShuffle)return null;
   return playback.queue[playback.index+1] || null;
 }
+// На телефоне полноэкранный плеер и меню трека тоже закрываются свайпом вниз.
+bindSheetSwipe(nowView,{close:()=>closeNow(),bar:'.now-top'});
+bindSheetSwipe(dialog,{close:()=>dialog.close(),ready:()=>dialog.open && dialog.classList.contains('sheet-dialog') && !dialog.dataset.locked});
 function closeNow() {
   nowView.hidden=true;
   document.documentElement.dataset.nowOpen='no';
@@ -862,9 +866,86 @@ async function renderFiles() {
   });
 }
 // Шапка лайков, файлов, плейлиста и медиатеки: на виду главное, остальное — за тремя точками.
+const menuPlaylist=control=>data.playlists.find(item=>item.id===(control.dataset.playlist||view.playlist));
 function pageTools(actions) {
   return '<div class="page-tools">'+actions+iconAction('more','Ещё','page-menu','aria-haspopup="dialog"')+'</div>';
 }
+// Строки меню плейлиста. data-playlist — чей это плейлист: меню открывают и с других страниц.
+function playlistMenuRows(playlist) {
+  const id='data-playlist="'+esc(playlist.id)+'"';
+  const tracks=visibleTracks(playlist.tracks), likes=new Set(visibleTracks(data.likes).map(trackKey));
+  const allLiked=tracks.length>0 && tracks.every(track=>likes.has(trackKey(track)));
+  return (tracks.length?sheetRow('heart',allLiked?'Убрать лайки с треков':'Лайкнуть все','','toggle-collection-likes',id+' aria-pressed="'+allLiked+'"'):'')+
+    (!offlineMode && playlist.tracks.some(canDownload)?sheetRow('download','Скачать треки','Сохранить в «Мои файлы»','download-collection',id):'')+
+    (tracks.length?sheetRow('list-music','Скопировать список','','copy-playlist',id):'')+
+    (offlineMode?'':playlist.published?
+      sheetRow('folder','Открыть публикацию','','view-published-playlist',id)+sheetRow('link','Обновить публикацию','','publish-playlist',id)+
+        sheetRow('shield','Сделать приватным','Пропадёт из поиска и по ссылке','unpublish-playlist',id):
+      sheetRow('link','Сделать публичным','Появится в поиске у всех','publish-playlist',id))+
+    sheetRow('x','Удалить плейлист','','delete-playlist',id);
+}
+// Меню плейлиста по правой кнопке мыши (рядом с курсором) или по долгому нажатию пальцем (по центру).
+function playlistMenu(id,point) {
+  const playlist=data.playlists.find(item=>item.id===id);
+  if(!playlist)return;
+  const tracks=visibleTracks(playlist.tracks).length;
+  modal(playlist.name,'<div class="sheet-list page-menu">'+
+    (tracks?sheetRow('play','Слушать плейлист','','play-local-collection','data-playlist="'+esc(id)+'"'):'')+playlistMenuRows(playlist)+'</div>');
+  dialog.querySelector('.page-menu').addEventListener('click',event=>{if(event.target.closest('.sheet-row'))dialog.close();});
+  if(!point)return;
+  dialog.classList.add('menu-dialog');
+  dialog.style.setProperty('--menu-x',Math.max(8,Math.min(point.x,innerWidth-dialog.offsetWidth-8))+'px');
+  dialog.style.setProperty('--menu-y',Math.max(8,Math.min(point.y,innerHeight-dialog.offsetHeight-8))+'px');
+}
+async function unpublishPlaylist(playlist) {
+  if(!playlist?.published || offlineMode || changingPlaylists.has(playlist.id))return;
+  changingPlaylists.add(playlist.id);
+  try {
+    await communityRequest('playlists/'+playlist.publicId,{method:'DELETE'});
+    playlist.published=false; // publicId остаётся: если снова сделать публичным, старая ссылка заработает
+    save(data);
+    if(view.name==='published-playlist' && view.playlist===playlist.publicId)go('playlist',playlist.id);
+    toast('Плейлист теперь приватный');
+  } catch {toast('Не удалось сделать плейлист приватным.');}
+  finally {changingPlaylists.delete(playlist.id);}
+}
+function bindPlaylistMenu() {
+  let hold=null;
+  const find=event=>event.target.closest?.('[data-view="playlist"][data-id]');
+  const cancel=()=>{clearTimeout(hold?.timer);hold=null;};
+  const openByTouch=item=>{
+    cancel();
+    playlistMenu(item.dataset.id);
+    // Палец ещё на экране: когда его отпустят, клик не должен открыть плейлист или закрыть меню.
+    const swallow=event=>{event.preventDefault();event.stopImmediatePropagation();};
+    const finish=()=>{
+      for(const name of ['pointerup','pointercancel','touchend'])window.removeEventListener(name,finish,true);
+      setTimeout(()=>window.removeEventListener('click',swallow,true),80);
+    };
+    window.addEventListener('click',swallow,true);
+    for(const name of ['pointerup','pointercancel','touchend'])window.addEventListener(name,finish,true);
+  };
+  document.addEventListener('pointerdown',event=>{
+    cancel();
+    const item=event.pointerType!=='mouse' && event.isPrimary && find(event);
+    if(item)hold={item,x:event.clientX,y:event.clientY,timer:setTimeout(()=>{if(item.isConnected)openByTouch(item);},450)};
+  });
+  document.addEventListener('pointermove',event=>{if(hold && Math.hypot(event.clientX-hold.x,event.clientY-hold.y)>10)cancel();});
+  for(const name of ['pointerup','pointercancel'])document.addEventListener(name,cancel);
+  document.addEventListener('contextmenu',event=>{
+    if(dialog.open && dialog.querySelector('.page-menu')) {
+      event.preventDefault();
+      if(event.target===dialog && dialog.classList.contains('menu-dialog'))dialog.close();
+      return;
+    }
+    const item=find(event);
+    if(!item)return;
+    event.preventDefault();
+    if(hold)openByTouch(item); // телефон сообщил о долгом нажатии раньше таймера
+    else playlistMenu(item.dataset.id,{x:event.clientX,y:event.clientY});
+  });
+}
+bindPlaylistMenu();
 function pageMenuRows() {
   const auto=autoDownloads.enabled();
   const autoRow=offlineMode?'':sheetRow('download','Автозагрузка лайков',auto?'Включена':'Выключена','toggle-auto-download',
@@ -875,16 +956,7 @@ function pageMenuRows() {
   if(view.name==='library')return sheetRow('plus','Новый плейлист','','new-playlist')+sheetRow('list-music','Импорт','','import')+
     (offlineMode?'':sheetRow('audio','Опубликовать трек','','upload-own-track')+sheetRow('folder','Мои публикации','','my-uploads'));
   const playlist=view.name==='playlist' && data.playlists.find(item=>item.id===view.playlist);
-  if(playlist) {
-    const tracks=visibleTracks(playlist.tracks), likes=new Set(visibleTracks(data.likes).map(trackKey));
-    const allLiked=tracks.length>0 && tracks.every(track=>likes.has(trackKey(track)));
-    return (tracks.length?sheetRow('heart',allLiked?'Убрать лайки с треков':'Лайкнуть все','','toggle-collection-likes','aria-pressed="'+allLiked+'"'):'')+
-      (!offlineMode && playlist.tracks.some(canDownload)?sheetRow('download','Скачать треки','Сохранить в «Мои файлы»','download-collection'):'')+
-      sheetRow('list-music','Скопировать список','','copy-playlist')+
-      (offlineMode?'':sheetRow('link',playlist.published?'Обновить публикацию':'Опубликовать плейлист','','publish-playlist')+
-        (playlist.published?sheetRow('folder','Открыть публикацию','','view-published-playlist'):''))+
-      sheetRow('x','Удалить плейлист','','delete-playlist');
-  }
+  if(playlist)return playlistMenuRows(playlist);
   return sheetRow('shuffle','Перемешать список','','reorder-likes')+
     (!offlineMode && data.likes.some(canDownload)?sheetRow('download','Скачать треки','Сохранить в «Мои файлы»','download-collection'):'')+autoRow+
     sheetRow('plus','Новый плейлист','','new-playlist')+sheetRow('heart','Лайкнуть по ссылке','','bulk')+
@@ -3181,7 +3253,7 @@ let sheetTimer;
 function modal(title,body) {
   if (dialog.open) dialog.close();
   clearTimeout(sheetTimer);
-  dialog.classList.remove('sheet-dialog');
+  dialog.classList.remove('sheet-dialog','menu-dialog');
   dialog.innerHTML = '<div class="dialog-top"><h2>' + esc(title) + '</h2><button class="icon-button soft" data-action="close-dialog" aria-label="Закрыть">' +
     icon('x') + '</button></div>' + body;
   dialog.showModal();
@@ -3373,10 +3445,10 @@ function publishLocalPlaylist(playlist) {
     finally {current.disabled=false;changingPlaylists.delete(playlist.id);}
   });
 }
-function deletePlaylist() {
-  const ownPublication=view.name==='published-playlist' && communityPagePlaylist?.own;
+function deletePlaylist(id) {
+  const ownPublication=!id && view.name==='published-playlist' && communityPagePlaylist?.own;
   const publicId=ownPublication?view.playlist:'';
-  const local=view.name==='playlist'?data.playlists.find(item=>item.id===view.playlist):
+  const local=id || view.name==='playlist'?data.playlists.find(item=>item.id===(id||view.playlist)):
     publicId?data.playlists.find(item=>item.publicId===publicId):null;
   if(!local && !ownPublication)return;
   const publication=publicId || (local?.published?local.publicId:'');
@@ -4273,7 +4345,7 @@ document.addEventListener('click',async event => {
       if(track && !offlineMode){if(dialog.open)dialog.close();downloadToDevice([track]);}
       break;
     case 'download-collection':
-      if(!offlineMode)downloadToDevice(view.name==='likes'?data.likes:data.playlists.find(item=>item.id===view.playlist)?.tracks||[]);
+      if(!offlineMode)downloadToDevice(view.name==='likes' && !control.dataset.playlist?data.likes:menuPlaylist(control)?.tracks||[]);
       break;
     case 'cancel-download':downloadBatch?.controller.abort();break;
     case 'retry-online':
@@ -4451,8 +4523,8 @@ document.addEventListener('click',async event => {
       }
       break;
     case 'toggle-collection-likes': {
-      const tracks=view.name==='search'?search.tracks:view.name==='published-playlist'?communityPageTracks:
-        data.playlists.find(item=>item.id===view.playlist)?.tracks||[];
+      const tracks=control.dataset.playlist?menuPlaylist(control)?.tracks||[]:view.name==='search'?search.tracks:
+        view.name==='published-playlist'?communityPageTracks:menuPlaylist(control)?.tracks||[];
       if(control.getAttribute('aria-pressed')==='true') {
         if(!window.confirm('Убрать из «Моих лайков» все треки этого списка?'))break;
         const keys=new Set(visibleTracks(tracks).map(trackKey));
@@ -4493,8 +4565,8 @@ document.addEventListener('click',async event => {
       }
       break;
     }
-    case 'delete-playlist':deletePlaylist();break;
-    case 'play-local-collection':playCollection(data.playlists.find(p=>p.id===view.playlist)?.tracks || []);break;
+    case 'delete-playlist':deletePlaylist(control.dataset.playlist);break;
+    case 'play-local-collection':playCollection(menuPlaylist(control)?.tracks || []);break;
     case 'play-search-collection':playCollection(search.tracks,true);break;
     case 'show-likes':go('likes');break;
     case 'account':openAccount();break;
@@ -4523,13 +4595,14 @@ document.addEventListener('click',async event => {
       if(track?.platform==='seele'){if(dialog.open)dialog.close();go('published-track',track.id.slice(6));}
       break;
     case 'edit-community-cover':if(track?.platform==='seele' && track.own)editCommunityCover(track);break;
+    case 'unpublish-playlist':unpublishPlaylist(menuPlaylist(control));break;
     case 'view-published-playlist': {
-      const current=data.playlists.find(item=>item.id===view.playlist);
+      const current=menuPlaylist(control);
       if(current?.publicId)go('published-playlist',current.publicId);
       break;
     }
     case 'publish-playlist': {
-      const current=data.playlists.find(item=>item.id===view.playlist);
+      const current=menuPlaylist(control);
       if(current && !offlineMode)publishLocalPlaylist(current);
       break;
     }
@@ -4569,7 +4642,7 @@ document.addEventListener('click',async event => {
       save(data);dialog.close();renderCurrentPage();toast('Трек убран из плейлиста');break;
     }
     case 'copy-playlist': {
-      const list = visibleTracks(data.playlists.find(p => p.id === view.playlist)?.tracks || []);
+      const list = visibleTracks(menuPlaylist(control)?.tracks || []);
       try {await navigator.clipboard.writeText(list.map(trackQuery).join('\n'));toast('Список скопирован');}
       catch {modal('Список треков','<textarea class="field" readonly>' + esc(list.map(trackQuery).join('\n')) + '</textarea>');}
       break;

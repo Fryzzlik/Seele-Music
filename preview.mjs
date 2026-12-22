@@ -81,7 +81,7 @@ if (import.meta.main) {
       const headers = new Headers(req.headers);
       headers.set('oai-authenticated-user-id',env.VOLNA_OWNER_ID);
       const options={method:req.method,headers};
-      if (req.method==='POST') Object.assign(options,{body:req,duplex:'half'});
+      if (['POST','PUT'].includes(req.method)) Object.assign(options,{body:req,duplex:'half'});
       const url = new URL(origin);
       const requested = new URL(req.url,origin);
       url.pathname=requested.pathname;
