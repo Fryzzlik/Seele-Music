@@ -4823,13 +4823,16 @@ function escapeKey(target) {
 }
 // После клика мышью кнопка остаётся «выбранной», и пробел нажимал её снова вместо паузы. Поэтому после мыши пробел
 // всегда управляет музыкой, а кнопки нажимает, только если до них дошли клавишей Tab. Набор текста не трогаем.
+// По этой же отметке motion.css показывает обводку выбранной кнопки: только тем, кто ходит по кнопкам через Tab.
 let tabbing=false;
-window.addEventListener('pointerdown',()=>{tabbing=false;},true);
+function setTabbing(value) {tabbing=value;document.documentElement.toggleAttribute('data-tabbing',value);}
+window.addEventListener('pointerdown',()=>setTabbing(false),true);
 window.addEventListener('keydown',event=>{
-  if(event.key==='Tab')tabbing=true;
+  if(event.key==='Tab')setTabbing(true);
   if(tabbing || event.isComposing || event.altKey || event.metaKey || event.ctrlKey || event.target.closest?.(textFields))return;
   if(event.code==='Space') {
     event.preventDefault();event.stopPropagation();
+    event.target.blur?.();
     if(!event.repeat)togglePlay();
   } else if(event.key==='Escape' && !event.repeat && escapeKey(event.target)) {
     event.preventDefault();event.stopPropagation();

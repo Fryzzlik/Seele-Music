@@ -174,3 +174,7 @@
     animation: overlay-in 200ms ease-out backwards;
   }
 }
+
+/* Обводка нужна только при переходе по кнопкам клавишей Tab. После клика мышью браузер рисовал её от любой клавиши. */
+:root:not([data-tabbing]) :is(button,a,select,summary,[tabindex],[role="button"],input:is([type="range"],[type="checkbox"],[type="radio"],[type="color"],[type="file"])):focus-visible,
+:root:not([data-tabbing]) :is(.seek-wrap,.source-select):focus-within{outline:none!important}
