@@ -1,6 +1,6 @@
 # Seele Music
 
-Веб-плеер v250 и приложения Seele для Android 4.15, Windows 5.2.6 и iOS/iPadOS 1.4.
+Веб-плеер v251 и приложения Seele для Android 4.15, Windows 5.2.7 и iOS/iPadOS 1.4.
 
 [Скачать установщики Windows и Android](https://github.com/Fryzzlik/Seele-Music/releases/latest)
 

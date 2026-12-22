@@ -10,6 +10,12 @@ contextBridge.exposeInMainWorld('seeleDesktop', {
   // Для экранов «Заставка» и «Нет связи»
   screen: action => ipcRenderer.send('seele-screen', String(action)),
   info: () => ipcRenderer.invoke('seele-info'),
+  // Окно «Обновление готово» по центру плеера: приложение сообщает версию, страница отвечает кнопкой «Обновить».
+  onUpdate: callback => {
+    ipcRenderer.on('seele-update', (event, version) => callback(String(version)));
+    ipcRenderer.send('seele-update-listen');
+  },
+  installUpdate: () => ipcRenderer.invoke('seele-update-install'),
   prepareAudio: track => ipcRenderer.invoke('seele-prepare-audio',track),
   prepareNextAudio: track => ipcRenderer.invoke('seele-prepare-audio',track,'next'),
   refreshAudio: track => ipcRenderer.invoke('seele-prepare-audio',track,'refresh'),

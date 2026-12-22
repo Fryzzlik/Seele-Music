@@ -175,7 +175,7 @@ function createWindow(hidden) {
   });
   const clearPresence=()=>{player={...player,playing:false};discordPresence.update(null);};
   win.webContents.on('did-start-navigation',(_,url,isInPlace,isMainFrame)=>{
-    if(isMainFrame && !isInPlace)clearPresence();
+    if(isMainFrame && !isInPlace){clearPresence();updateShown=false;}
   });
   win.webContents.on('render-process-gone',clearPresence);
   win.webContents.on('destroyed',clearPresence);
@@ -208,7 +208,7 @@ function refreshTray() {
     { label: translate('DNS для России (Comss.one)'), type: 'checkbox', checked: settings.dns,
       click: item => { settings.dns = item.checked; saveSettings(); applyDns(); openSite(); } },
     updateReady
-      ? { label: translate('Установить обновление и перезапустить'), click: () => updater.quitAndInstall(false, true) }
+      ? { label: translate('Установить обновление и перезапустить'), click: installUpdate }
       : { label: translate('Проверить обновления'), click: () => checkUpdates(true) },
     { type: 'separator' },
     { label: translate('Выход'), click: () => { quitting = true; app.quit(); } }
@@ -218,12 +218,20 @@ function refreshTray() {
 // ---------- Автообновление: новые версии берутся из релизов GitHub (Fryzzlik/Seele-Music) ----------
 let updater = null;
 let updateReady = false;
+let updateVersion = '';
+let updateShown = false; // страница уже показывает окно с кнопкой «Обновить»
 let updateCheck = null;
 function notifyUpdate(body, title = 'Seele') {
   if (!Notification.isSupported()) return;
   const notice = new Notification({title,body,icon:iconPath});
   notice.show();
   return notice;
+}
+// Seele закрывается, установщик ставит новую версию и сам открывает её снова.
+function installUpdate() {
+  if (!updateReady) return false;
+  try { updater.quitAndInstall(false, true); return true; }
+  catch (error) { console.warn('Seele updater:', error.message); return false; }
 }
 function checkUpdates(manual = false) {
   if (!app.isPackaged || updateReady) return;
@@ -235,9 +243,14 @@ function checkUpdates(manual = false) {
       updater.on('error', error => console.warn('Seele updater:', error.message));
       updater.on('update-downloaded', info => {
         updateReady = true;
+        updateVersion = String(info.version);
         refreshTray();
-        const notice = notifyUpdate(translate('Установится, когда вы закроете Seele через «Выход» в трее.'),
-          translate('Обновление Seele готово') + ' · ' + info.version);
+        win?.webContents.send('seele-update', updateVersion);
+        // Окно плеера свёрнуто, спрятано в трей или открыта страница входа — напоминаем ещё и уведомлением.
+        if (updateShown && win?.isVisible() && !win.isMinimized()) return;
+        const notice = notifyUpdate(updateShown ? translate('Нажмите, чтобы открыть Seele и обновить.') :
+          translate('Установится, когда вы закроете Seele через «Выход» в трее.'),
+          translate('Обновление Seele готово') + ' · ' + updateVersion);
         notice?.on('click',showWindow);
       });
     }
@@ -278,6 +291,12 @@ ipcMain.on('seele-screen', (event, action) => {
   else if (action === 'offline') openOffline();
   else if (action === 'dns-on' || action === 'dns-off') { settings.dns = action === 'dns-on'; saveSettings(); applyDns(); refreshTray(); openSite(); }
 });
+ipcMain.on('seele-update-listen', event => {
+  if (!fromPlayer(event)) return;
+  updateShown = true;
+  if (updateReady) event.sender.send('seele-update', updateVersion);
+});
+ipcMain.handle('seele-update-install', event => fromPlayer(event) && installUpdate());
 ipcMain.handle('seele-info', () => ({ version: app.getVersion(), dns: settings.dns, offline }));
 function fromPlayer(event) {
   const frame=event.senderFrame;

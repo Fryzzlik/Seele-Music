@@ -3253,7 +3253,7 @@ let sheetTimer;
 function modal(title,body) {
   if (dialog.open) dialog.close();
   clearTimeout(sheetTimer);
-  dialog.classList.remove('sheet-dialog','menu-dialog');
+  dialog.classList.remove('sheet-dialog','menu-dialog','update-dialog');
   dialog.innerHTML = '<div class="dialog-top"><h2>' + esc(title) + '</h2><button class="icon-button soft" data-action="close-dialog" aria-label="Закрыть">' +
     icon('x') + '</button></div>' + body;
   dialog.showModal();
@@ -5160,6 +5160,25 @@ if(mediaSession) {
     window.addEventListener('pageshow',restoreNativeActions);
   }
 }
+// Приложение для Windows скачало новую версию: окно по центру, как на телефоне. «Позже» — больше не мешаем до следующего
+// запуска, обновление всё равно поставится при выходе.
+function offerDesktopUpdate(version) {
+  if(dialog.open){dialog.addEventListener('close',()=>setTimeout(offerDesktopUpdate,400,version),{once:true});return;}
+  modal('Обновление Seele готово','<div class="update-box"><span class="update-icon">'+icon('download')+'</span>'+
+    '<p><b>Seele '+esc(version)+'</b><span data-update-note>Seele закроется на несколько секунд и откроется уже новым.</span></p></div>'+
+    '<div class="form-actions">'+btn('Позже','close-dialog','')+'<button type="button" class="primary-button" id="install-update">Обновить сейчас</button></div>');
+  dialog.classList.add('update-dialog');
+  const button=$('#install-update'), note=dialog.querySelector('[data-update-note]');
+  button.focus();
+  button.addEventListener('click',async()=>{
+    button.disabled=true;
+    note.textContent='Обновляем…';
+    let started=false;
+    try {started=await window.seeleDesktop.installUpdate();} catch {}
+    // Если всё хорошо, Seele уже закрылся и сюда не дойдёт.
+    setTimeout(()=>{button.disabled=false;note.textContent='Не удалось обновить. Попробуй ещё раз.';},started?15000:0);
+  });
+}
 // Приложение Seele для Windows: кнопки в трее управляют плеером; приложение запоминает профиль и язык,
 // чтобы без интернета открыть встроенную копию плеера с настройками человека.
 if(window.seeleDesktop) {
@@ -5169,6 +5188,14 @@ if(window.seeleDesktop) {
       if(name==='toggle')togglePlay();
       else if(name==='next')advance(1,{automatic:true,mediaControl:true});
       else if(name==='previous')advance(-1,{automatic:true,mediaControl:true});
+    });
+    window.seeleDesktop.onUpdate?.(version=>{
+      // sessionStorage живёт до закрытия приложения: перезагрузка страницы окно не вернёт.
+      try {
+        if(sessionStorage.getItem('seele.update-offered')===version)return;
+        sessionStorage.setItem('seele.update-offered',version);
+      } catch {}
+      offerDesktopUpdate(version);
     });
   } catch {}
 }
