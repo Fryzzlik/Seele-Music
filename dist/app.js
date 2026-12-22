@@ -29,7 +29,7 @@ import {createListenerSession} from './listener.js?v=10';
 import {createListenerViews} from './listener-ui-198.js';
 import {creatorBadge} from './premium-ui-195.js';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
-import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-208.js';
+import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-209.js';
 import {afterSorting,bindTrackOrder,cancelSorting,moveTrack,orderFiles,saveFilesOrder,sortingTracks} from './track-order.js';
 import {playlistCoverStorage} from './playlist-covers.js?v=1';
 import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save, browserProfile, playlistLimit, trackLimit} from './ui.js?v=43';
@@ -747,6 +747,8 @@ function renderLibraryCards() {
     blank(filter?'Ничего не найдено':'Пока пусто',filter?'Попробуй изменить запрос.':'Отметь треки, чтобы они появились в медиатеке.','folder');
 }
 let localFiles=[];
+const downloadedPrefix='file:download:';
+const isDownloaded=file=>file.id.startsWith(downloadedPrefix);
 let downloadBatch=null;
 const autoDownloads=createAutoDownloads({
   getLikes:()=>data.likes,
@@ -792,6 +794,17 @@ async function downloadToDevice(tracks) {
     autoDownloads.sync();
   }
 }
+// Удаляет только скачанное из Seele. Свои добавленные файлы, лайки и плейлисты остаются.
+async function removeDownloads() {
+  if(downloadBatch || !confirm('Удалить все скачанные треки с этого устройства? Снова скачать их можно кнопкой «Скачать треки» в «Моих лайках».'))return;
+  try {
+    await autoDownloads.skipAll(localFiles.filter(isDownloaded).map(file=>file.id.slice(downloadedPrefix.length)));
+    for(const file of (await listFiles()).filter(isDownloaded))await removeFile(file.id);
+    downloadReport=null;
+    toast('Скачанные треки удалены');
+  } catch {toast('Не удалось удалить файл');}
+  if(view.name==='files')renderFiles();
+}
 function renderDownloadReport() {
   const report=downloadReport;
   if(!report)return '';
@@ -822,7 +835,7 @@ async function renderFiles() {
   const actions=btn('Добавить музыку','add-files','plus',true)+(!offlineMode?btn('Опубликовать трек','upload-own-track','audio'):'')+(localFiles.length?btn('Слушать','play-files','play')+btn('Случайные из лайков','shuffle-files','shuffle'):'')+
     (!offlineMode?autoDownloadButton():'')+
     (offlineMode && (window.seeleDesktop || window.SeeleNative?.retry)?btn('Подключиться к сайту','retry-online','link'):'')+
-    (downloadBatch?btn('Отменить скачивание','cancel-download','x'):'');
+    (downloadBatch?btn('Отменить скачивание','cancel-download','x'):localFiles.some(isDownloaded)?btn('Удалить все скачанные','remove-downloads','x'):'');
   page.innerHTML=head('Мои файлы','Своя музыка с этого устройства — играет без интернета. Файлы никуда не отправляются.',actions)+size+
     (downloadBatch?'<p id="download-progress" class="page-status" role="status"></p>':'')+
     renderDownloadReport()+
@@ -4281,6 +4294,7 @@ document.addEventListener('click',async event => {
       cancelWave();setQueue(list[0],list);startTrack(list[0]);
       break;
     }
+    case 'remove-downloads':removeDownloads();break;
     case 'remove-file': {
       if(!track)break;
       if(!confirm('Удалить файл с этого устройства?'))break;

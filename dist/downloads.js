@@ -268,6 +268,13 @@ export function createAutoDownloads({getLikes,storageKey,ready,onSaved}) {
       excluded.add(key);
       saveExcluded();
       if(running?.key===key)running.controller.abort();
+    },
+    // После «Удалить все скачанные»: ни удалённое, ни нынешние лайки сами больше не скачиваются, только по кнопке.
+    skipAll(keys) {
+      for(const key of keys)if(key)excluded.add(key);
+      for(const track of getLikes())if(canDownload(track))excluded.add(trackKey(track));
+      saveExcluded();
+      return pause();
     }
   };
 }
