@@ -236,4 +236,9 @@ html{scrollbar-color:rgba(var(--accent-rgb),.35) transparent}
 @media(max-width:640px){
   #page-view .person-actions{width:100%}
   #page-view .person-actions .outline-button{flex:1 1 auto;padding:0 10px}
+  /* В чужом профиле все кнопки одной ширины и по одному краю */
+  #page-view :is(.person-follow,.person-head>.outline-button){width:100%}
+  #page-view .person-tools{margin-top:8px}
+  #page-view .person-tools .outline-button{flex:1 1 100%;min-width:0;padding:0 10px;white-space:normal}
 }
+@media(max-width:580px){#page-view .person-tools{margin-inline:8px}}
