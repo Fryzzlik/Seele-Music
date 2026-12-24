@@ -51,11 +51,12 @@ async function listenerSnapshot(db,account,ownerId,includeRank=true) {
   const row=await listenerView(db).prepare(
     'SELECT nickname,avatar_key,listening_ms,handle,bio,banner_key,pinned_json,style_json FROM volna_listener_profiles WHERE account_id=?'
   ).bind(account.id).first();
-  const [premium,ranking,popular,followers]=await Promise.all([
+  const [premium,ranking,popular,followers,releases]=await Promise.all([
     premiumState(db,account.id),
     includeRank?listenerRank(db,account.id,ownerId,row?.listening_ms||0).catch(()=>({rank:null,ranked:0})):null,
     popularCreators(db,[account.id]),
-    includeRank?listenerFollowState(db,account.id,account.id,ownerId):null
+    includeRank?listenerFollowState(db,account.id,account.id,ownerId):null,
+    includeRank?releasedTracks(db,account.id,account):null
   ]);
   return accessReply({
     accountId:account.id,
@@ -68,6 +69,7 @@ async function listenerSnapshot(db,account,ownerId,includeRank=true) {
     bio:row?.bio || '',
     banner:bannerLink(row?.banner_key),
     pinned:pinnedTracks(row?.pinned_json),
+    ...(releases?{releases}:{}),
     ...ranking,
     ...(followers?{followerCount:followers.followerCount}:{}),
     premium:premium.active,
@@ -407,11 +409,12 @@ async function personProfile(request,url,db,account,ownerId) {
   const [privacy,relation]=await Promise.all([privacyOf(db,row.account_id),relationOf(db,account.id,row.account_id)]);
   // Кто тебя заблокировал, того профиль не открывается. Владельцу сайта он нужен для управления.
   if(relation.blockedMe && !account.admin)return accessReply({error:'not_found'},404);
-  const [popular,followers,rank,look]=await Promise.all([
+  const [popular,followers,rank,look,releases]=await Promise.all([
     popularCreators(db,[row.account_id]),listenerFollowState(db,row.account_id,account.id,ownerId),
-    listenerRank(db,row.account_id,ownerId,row.listening_ms||0),premiumLook(db,row.account_id,!!account.admin)
+    listenerRank(db,row.account_id,ownerId,row.listening_ms||0),premiumLook(db,row.account_id,!!account.admin),
+    releasedTracks(db,row.account_id,account)
   ]);
-  return accessReply({...await personCard(row),banner:bannerLink(row.banner_key),pinned:pinnedTracks(row.pinned_json),
+  return accessReply({...await personCard(row),banner:bannerLink(row.banner_key),pinned:pinnedTracks(row.pinned_json),releases,
     seeleFounder:row.account_id===ownerId,
     listeningMs:row.listening_ms||0,self:row.account_id===account.id,...rank,...followers,
     blocked:relation.blocked,avatarHidden:relation.avatarHidden,

@@ -108,9 +108,18 @@ test('one account publishes audio and a playlist that another account can find a
   const discovered=await (await request('/api/community/discovery',{headers:listener})).json();
   assert.deepEqual(discovered.tracks.map(item=>item.id),[track.id,'seele:'+newerId]);
   assert.deepEqual(discovered.playlists.map(item=>item.url),[playerPath('published-playlist',listId),playerPath('published-playlist',newerListId)]);
+  // Выпущенные треки видны в профиле: свои и чужому человеку, новые сверху, без черновиков.
+  const {accountId}=await (await request('/api/profile',{headers:owner})).json();
+  assert.equal((await request('/api/profile',json('POST',owner,{accountId,nickname:'Автор',handle:'maker'}))).status,200);
+  const releases=async(profile,headers)=>(await (await request(profile,{headers})).json()).releases?.map(item=>[item.id,item.own]);
+  assert.deepEqual(await releases('/api/profile',owner),[['seele:'+newerId,true],[track.id,true]]);
+  assert.deepEqual(await releases('/api/people/maker',listener),[['seele:'+newerId,false],[track.id,false]]);
+  assert.deepEqual(await releases('/api/people/listener',owner),[]);
+  assert.equal(await releases('/api/profile?summary=1',owner),undefined);
   assert.equal((await request(path,{method:'DELETE',headers:{...listener,Origin:origin}})).status,403);
   assert.equal((await request(path,{method:'DELETE',headers:{...owner,Origin:origin}})).status,200);
   assert.equal((await request(path+'/audio',{headers:listener})).status,404);
+  assert.deepEqual(await releases('/api/people/maker',listener),[['seele:'+newerId,false]]);
   assert.equal((await request(path+'/cover',{headers:listener})).status,404);
   assert.deepEqual((await (await request(list,{headers:listener})).json()).tracks,[]);
   assert.equal((await request(list,json('DELETE',owner,{}))).status,200);

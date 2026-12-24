@@ -27,7 +27,7 @@ import {playerPath,playerRoute} from './routes-4.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
 import {createLyricsView} from './lyrics.js?v=5';
 import {createListenerSession} from './listener.js?v=11';
-import {createListenerViews} from './listener-ui-199.js';
+import {createListenerViews} from './listener-ui-200.js';
 import {creatorBadge} from './premium-ui-195.js';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-209.js';
@@ -279,7 +279,7 @@ const listener=createListenerSession({
     '/login?next='+encodeURIComponent(location.pathname+location.search):'/login')
 });
 const listenerViews=createListenerViews({page,session:listener,head,icon,escape:esc,signOut:signOutMember,syncLikes:openAccount,
-  rows:(list,scope)=>rows(list,scope),go,toast:message=>toast(message),onOwnProfile:handle=>{
+  rows:(list,scope)=>{playScopes[scope]=list;return rows(list,scope);},go,toast:message=>toast(message),onOwnProfile:handle=>{
     ownHandle=handle||'';
     if(view.name==='profile')updateSectionUrl('profile','','replaceState');
   }});
@@ -3375,7 +3375,7 @@ function openTrackUpload() {
     '<label>Исполнитель или псевдоним<input class="field" name="artist" maxlength="100" required></label>'+
     '<label>Обложка трека'+communityCoverInput+'</label>'+
     '<label><input name="permission" type="checkbox" required> У меня есть право публиковать этот трек и разрешать его скачивание.</label>'+
-    '<p>Трек появится в поиске у других пользователей Seele.</p><p role="status"></p>'+
+    '<p>Трек появится в поиске и в твоём профиле.</p><p role="status"></p>'+
     '<div class="form-actions"><button class="primary-button">Опубликовать</button></div></form>');
   const form=$('#community-upload');
   const status=form.querySelector('[role="status"]');

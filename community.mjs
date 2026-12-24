@@ -49,6 +49,13 @@ const communityTrack=(row,account)=>({id:'seele:'+row.id,platform:'seele',title:
 const communityPlaylist=(row,account)=>({id:'seele-playlist:'+row.id,platform:'seele',type:'playlist',
   title:row.title,count:row.count,url:'/playlists/'+row.id,own:row.owner===account.id});
 
+// Выпущенные человеком треки, новые сверху: для профиля и страницы «Мои публикации».
+async function releasedTracks(db,owner,account) {
+  const {results}=await db.prepare('SELECT '+communityTrackFields+' FROM seele_uploads WHERE owner=? AND published=1 ORDER BY created DESC')
+    .bind(owner).all();
+  return results.map(row=>communityTrack(row,account));
+}
+
 async function communitySearch(db,params,account) {
   const type=params.get('type')||'all';
   const terms=accountNormalize(params.get('q')).split(' ').filter(Boolean).slice(0,8);
@@ -270,11 +277,7 @@ async function communityApi(request,url,db,account) {
   if(path==='/api/community/discovery' && readMethods.has(method))return communityDiscovery(db,account);
   if(path==='/api/community/tracks') {
     if(method==='POST')return uploadStart(request,db,account);
-    if(readMethods.has(method)) {
-      const {results}=await db.prepare('SELECT '+communityTrackFields+' FROM seele_uploads WHERE owner=? AND published=1 ORDER BY created DESC')
-        .bind(account.id).all();
-      return communityReply({tracks:results.map(row=>communityTrack(row,account))});
-    }
+    if(readMethods.has(method))return communityReply({tracks:await releasedTracks(db,account.id,account)});
   }
   const parts=/^\/api\/community\/(tracks|playlists)\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(!parts || !communityId.test(parts[2]))return communityError('not_found',404);

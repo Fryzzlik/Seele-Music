@@ -69,12 +69,16 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
         '<div class="person-tools"><button type="button" class="outline-button" data-person-avatar aria-pressed="'+!!person.avatarHidden+'">'+
         (person.avatarHidden?'Показывать мою аватарку':'Скрыть мою аватарку от этого человека')+'</button>'+
         '<button type="button" class="outline-button danger" data-person-block>Заблокировать</button></div>')+
-      '<h2 class="person-section">Музыка в профиле</h2><div class="person-music"></div></section>';
+      (person.releases?.length?'<div class="person-section-head"><h2 class="person-section">Выпущенные треки</h2>'+
+        (self?'<button type="button" class="text-button" data-view="uploads">Мои публикации</button>':'')+'</div><div class="person-music person-releases"></div>':'')+
+      '<h2 class="person-section">Музыка в профиле</h2><div class="person-music person-pinned"></div></section>';
   }
   function fillShell(person,self) {
     avatar(page.querySelector('.person-avatar'),person.avatar);
     banner(page.querySelector('.person-banner'),person.banner);
-    const music=page.querySelector('.person-music');
+    const releases=page.querySelector('.person-releases');
+    if(releases)releases.innerHTML=rows(person.releases,'released');
+    const music=page.querySelector('.person-pinned');
     if(!music)return;
     music.innerHTML=person.pinned?.length?rows(person.pinned,'page'):
       '<p class="person-empty">'+(self?'Закрепи треки через ⋮ → «Закрепить в профиле», и они появятся здесь.':'Пока ничего не закреплено.')+'</p>';

@@ -75,6 +75,7 @@
 .person-followers b{color:var(--text);font-variant-numeric:tabular-nums}
 .person-edit{margin-bottom:6px}
 .person-section{font-size:1.15rem;margin:26px 0 10px}
+.person-section-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;position:relative;z-index:1}
 .person-empty{color:var(--muted)}
 .person-back{margin:6px 0 10px}
 .person-back svg{transform:rotate(90deg)}

@@ -74,7 +74,7 @@ me=await (await call('/api/profile')).json();
 assert.deepEqual([me.rank,me.ranked],[2,2]);
 const summary=await call('/api/profile?summary=1');
 assert.equal(summary.headers.get('Cache-Control'),'private, no-store');
-const {rank,ranked,followerCount,serverTime,...fullProfile}=me;
+const {rank,ranked,followerCount,releases,serverTime,...fullProfile}=me;
 const {serverTime:summaryTime,...shortProfile}=await summary.json();
 assert.deepEqual(shortProfile,fullProfile);
 assert.ok(summaryTime>=serverTime);
