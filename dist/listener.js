@@ -106,7 +106,7 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
       accumulated=0;
       return Promise.resolve();
     }
-    const credit={accountId:profile.accountId,milliseconds:Math.floor(accumulated),endedAt};
+    const credit={accountId:profile.accountId,milliseconds:Math.floor(accumulated),endedAt,offset:-new Date().getTimezoneOffset()};
     accumulated-=credit.milliseconds;
     const post=request('/api/listening',credit,last).catch(error=>{
       if(!last && !expired && error.message!=='invalid_progress') {
@@ -157,6 +157,10 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
     },
     async followPerson(key,following) {
       return request('/api/people/'+encodeURIComponent(key),{following});
+    },
+    async listeningPeriods() {
+      await flush();
+      return request('/api/listening?offset='+-new Date().getTimezoneOffset());
     },
     async leaderboard(period) {
       await flush();

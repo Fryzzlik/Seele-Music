@@ -196,7 +196,21 @@ async function listenerAvatar(request,url,db,ownerId,viewerId='') {
   const body=request.method==='HEAD'?null:Uint8Array.from(atob(row.avatar_jpeg),char=>char.charCodeAt(0));
   return new Response(body,{headers:{...accountHeaders,'Content-Type':'image/jpeg','Cross-Origin-Resource-Policy':'same-origin'}});
 }
+// Сдвиг часового пояса человека в минутах: его «сегодня» начинается в его полночь.
+const zoneOffset=value=>{const minutes=Number(value);return Number.isInteger(minutes) && Math.abs(minutes)<=840?minutes:0;};
+const localDay=(time,offset)=>Math.floor((time+offset*60000)/86400000);
+// Сколько человек слушал сегодня, на этой неделе (с понедельника), в этом месяце и в этом году. Видит только он сам.
+async function listeningPeriods(url,db,account) {
+  const today=localDay(Date.now(),zoneOffset(url.searchParams.get('offset')));
+  const date=new Date(today*86400000), first=(year,month)=>Date.UTC(year,month,1)/86400000;
+  const week=today-(today+3)%7, month=first(date.getUTCFullYear(),date.getUTCMonth()), year=first(date.getUTCFullYear(),0);
+  const since='coalesce(sum(CASE WHEN day>=? THEN listening_ms END),0)';
+  const row=await db.prepare('SELECT '+since+' AS day,'+since+' AS week,'+since+' AS month,'+since+' AS year '+
+    'FROM volna_listening_days WHERE account_id=? AND day>=?').bind(today,week,month,year,account.id,Math.min(week,year)).first();
+  return accessReply({day:row.day,week:row.week,month:row.month,year:row.year});
+}
 async function recordListening(request,url,db,account) {
+  if(request.method==='GET')return listeningPeriods(url,db,account);
   if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
   const input=await accessInput(request,url);
   if(!input)return accessReply({error:'invalid_request'},400);
@@ -209,13 +223,17 @@ async function recordListening(request,url,db,account) {
   const end=Math.min(endedAt,now), start=endedAt-milliseconds;
   if(end<=start)return accessReply({ok:true});
   // Take only the portion after the last accepted interval for this account.
-  // Сначала недельный счётчик (он читает старое last_listened_at), потом общий — в одной транзакции.
+  // Сначала счётчики за неделю и за день (они читают старое last_listened_at), потом общий — в одной транзакции.
   const last='coalesce((SELECT last_listened_at FROM volna_listener_profiles WHERE account_id=?),0)';
   await db.batch([
     db.prepare(
       'INSERT INTO volna_listening_weeks(account_id,week,listening_ms) SELECT ?,?,?-max('+last+',?) WHERE ?>'+last+' '+
       'ON CONFLICT(account_id,week) DO UPDATE SET listening_ms=listening_ms+excluded.listening_ms'
     ).bind(account.id,listeningWeek(end),end,account.id,start,end,account.id),
+    db.prepare(
+      'INSERT INTO volna_listening_days(account_id,day,listening_ms) SELECT ?,?,?-max('+last+',?) WHERE ?>'+last+' '+
+      'ON CONFLICT(account_id,day) DO UPDATE SET listening_ms=listening_ms+excluded.listening_ms'
+    ).bind(account.id,localDay(end,zoneOffset(input.offset)),end,account.id,start,end,account.id),
     db.prepare(
       'INSERT INTO volna_listener_profiles(account_id,listening_ms,last_listened_at) VALUES (?,?,?) '+
       'ON CONFLICT(account_id) DO UPDATE SET '+

@@ -143,3 +143,11 @@
 .leaders-mini-rows li[data-person]:not([data-person=""]){cursor:pointer}
 .leaders-mini-rows li[data-person]:hover{background:#ffffff0d}
 .profile-required{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:#8c7dff1f;border:1px solid #8c7dff55;color:var(--text)}
+
+/* Сколько слушал за день, неделю, месяц и год */
+.listening-periods{margin:14px 0;padding:16px 20px;border-radius:24px;background:#ffffff0d}
+.listening-periods h2{margin:0 0 12px;font-size:1rem}
+.listening-periods dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0}
+.listening-periods dt{font-size:.8rem;color:var(--muted)}
+.listening-periods dd{margin:3px 0 0;font-size:1.15rem;font-weight:700;font-variant-numeric:tabular-nums}
+@media(max-width:640px){.listening-periods dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 12px}}

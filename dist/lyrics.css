@@ -60,3 +60,10 @@
 .lyrics-list p[tabindex] { outline: none; -webkit-tap-highlight-color: transparent; }
 .lyrics-list p[tabindex]:focus { outline: none; }
 .lyrics-list p[tabindex]:focus-visible { outline: none; border-radius: 8px; background: rgba(255, 255, 255, .07); }
+
+/* Подсветка по словам: спетые слова яркие, остальные в строке приглушены. */
+.lyrics-list.by-words p[aria-current="true"] .lyric-word{opacity:.4;transition:opacity .18s ease-out}
+.lyrics-list.by-words p[aria-current="true"] .lyric-word.sung{opacity:1}
+.lyrics-mode{display:inline-flex;gap:2px;padding:3px;border-radius:99px;background:rgba(255,255,255,.06)}
+.lyrics-mode button{font:inherit;font-size:.72rem;color:inherit;background:none;border:0;border-radius:99px;padding:4px 10px;cursor:pointer;transition:background .2s,color .2s}
+.lyrics-mode button[aria-pressed="true"]{background:rgba(255,255,255,.16);color:#fff}

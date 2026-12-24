@@ -1,7 +1,11 @@
-import {prepareAvatar,prepareBanner} from './listener.js?v=10';
+import {prepareAvatar,prepareBanner} from './listener.js?v=11';
 import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-195.js';
 import {blocksChanged,bindPrivacy} from './privacy-3.js';
 
+function periodText(milliseconds) {
+  const minutes=Math.floor(milliseconds/60000), hours=Math.floor(minutes/60);
+  return hours?hours+' ч '+minutes%60+' мин':minutes+' мин';
+}
 function durationText(milliseconds) {
   const seconds=Math.floor(milliseconds/1000);
   const hours=Math.floor(seconds/3600), minutes=Math.floor(seconds%3600/60);
@@ -195,6 +199,14 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     });
   }
 
+  async function showPeriods() {
+    const box=page.querySelector('.listening-periods');
+    const times=await session.listeningPeriods().catch(()=>null);
+    if(!times || !box.isConnected)return;
+    box.innerHTML='<h2>Ты слушал</h2><dl>'+[['Сегодня',times.day],['Неделя',times.week],['Месяц',times.month],['Год',times.year]]
+      .map(([label,time])=>'<div><dt>'+label+'</dt><dd>'+periodText(time)+'</dd></div>').join('')+'</dl>';
+    box.hidden=false;
+  }
   async function profilePage() {
     page.innerHTML='<p class="page-status" id="profile-load" role="status">Загружаем профиль…</p>';
     const loading=page.querySelector('#profile-load');
@@ -205,6 +217,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     if(!active())return;
     onOwnProfile?.(profile.handle);
     page.innerHTML=profileShell(profile,true)+
+      '<section class="listening-periods" aria-label="Сколько ты слушал" hidden></section>'+
       (profile.premium?'<button type="button" class="premium-strip on" data-view="premium"><span class="premium-badge" aria-hidden="true"></span><b>Premium активен</b><span>Цвета, эффекты и рамка — в «Редактировать»</span></button>':
         '<button type="button" class="premium-strip" data-view="premium"><span class="premium-badge" aria-hidden="true"></span><b>Seele Premium</b><span>Эффекты профиля, цвета как в Nitro и значок возле ника — от $2/мес</span>'+icon('chevron-right')+'</button>')+
       (profile.admin?badgeAdmin(profile)+premiumViews.ownerPanel():'')+
@@ -226,6 +239,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     page.querySelector('#profile-privacy').addEventListener('click',openPrivacy);
     bindFollowers(profile,true);
     bindPeopleSearch();
+    showPeriods();
     miniLeaders(profile);
     premiumViews.bindOwnerPanel(()=>profilePage());
     bindBadgeAdmin(profile,null,profilePage);

@@ -25,13 +25,13 @@ import {bindSheetSwipe} from './sheet-swipe.js';
 import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute} from './routes-4.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
-import {createLyricsView} from './lyrics.js?v=4';
-import {createListenerSession} from './listener.js?v=10';
-import {createListenerViews} from './listener-ui-198.js';
+import {createLyricsView} from './lyrics.js?v=5';
+import {createListenerSession} from './listener.js?v=11';
+import {createListenerViews} from './listener-ui-199.js';
 import {creatorBadge} from './premium-ui-195.js';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-209.js';
-import {afterSorting,bindTrackOrder,cancelSorting,moveTrack,orderFiles,saveFilesOrder,sortingTracks} from './track-order.js';
+import {afterSorting,bindTrackOrder,cancelSorting,moveTrack,orderFiles,saveFilesOrder,sortingTracks} from './track-order.js?v=2';
 import {playlistCoverStorage} from './playlist-covers.js?v=1';
 import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save, browserProfile, playlistLimit, trackLimit} from './ui.js?v=43';
 
@@ -617,6 +617,29 @@ function head(title,copy='',actions='',art='') {
   return '<header class="page-top">'+(art?'<div class="playlist-heading">'+art+text+'</div>':text)+
     (actions?'<div class="page-actions">'+actions+'</div>':'')+'</header>';
 }
+// «42 треков · 2 ч 31 мин». Если у части песен длительность неизвестна, честно пишем «больше».
+function listSummary(list) {
+  const lengths=list.map(track=>Number(track.duration || playedDurations.get(track.id)) || 0);
+  const minutes=Math.round(lengths.reduce((sum,seconds)=>sum+seconds,0)/60), hours=Math.floor(minutes/60);
+  const time=minutes?(lengths.includes(0)?'больше'+' ':'')+(hours?hours+' ч ':'')+minutes%60+' мин':'';
+  return [list.length?list.length+' треков':'',time].filter(Boolean).join(' · ');
+}
+function librarySummary() {
+  if(view.name==='likes')return listSummary(visibleTracks(data.likes)) || 'Твоя музыкальная библиотека';
+  if(view.name==='group')return listSummary(visibleTracks(librarySelection));
+  return view.name==='playlist'?listSummary(visibleTracks(data.playlists.find(item=>item.id===view.playlist)?.tracks||[])):'';
+}
+// Треки добавили или убрали: число и время в шапке меняются без перерисовки всей страницы.
+function refreshSummary() {
+  const text=librarySummary(), title=page.querySelector('.page-top h1');
+  let copy=page.querySelector('.page-top .page-copy');
+  if(!copy && text && title) {
+    copy=document.createElement('p');
+    copy.className='page-copy';
+    title.after(copy);
+  }
+  if(copy)copy.textContent=text;
+}
 function libraryTracks() {
   const list = view.name === 'history' ? data.history : view.name === 'group' ? librarySelection : view.name === 'playlist' ? data.playlists.find(p => p.id === view.playlist)?.tracks || [] : data.likes;
   const query = normalize(view.localQuery);
@@ -627,6 +650,7 @@ function libraryTracks() {
 let libraryLimit = 200, libraryLimitFor = '';
 function libraryResults() {
   if(sortingTracks()){afterSorting(renderCurrentPage);return;}
+  refreshSummary();
   const list = libraryTracks();
   const containers = {history:['История пока пуста','Здесь появятся треки, которые ты слушал.'],playlist:['Плейлист пуст','Добавь трек через меню рядом с его названием.'],group:['Здесь пока пусто','Треки появятся после добавления лайков.'],likes:['Пока без лайков','Нажми сердечко рядом с треком или импортируй свою музыку.']};
   const [title,copy] = view.localQuery || view.localSource !== 'all' ? ['Ничего не найдено','Попробуй изменить запрос или фильтр.'] : containers[view.name];
@@ -1108,7 +1132,7 @@ function renderPage() {
       const actions=(playlistUrl?playlistLikeButton(playlistUrl)+playlistCoverButton(playlistUrl):'')+
         (list.length?btn('Слушать','play-search-collection','play')+
           btn('Добавить треки в плейлист','add-collection-to-playlist','plus')+roomAllButton()+collectionLikeButton(list):'');
-      page.innerHTML=head(collection.name||'Коллекция',[platforms[collection.platform],list.length?list.length+' доступных треков':''].filter(Boolean).join(' · '),
+      page.innerHTML=head(collection.name||'Коллекция',[platforms[collection.platform],listSummary(list)].filter(Boolean).join(' · '),
         back+actions+original,playlistUrl?playlistArtwork(playlistUrl):'')+
         (collection.partial ? '<p class="page-status">Показаны доступные треки с этой страницы источника.</p>' : '')+
         (list.length?rows(list):searchBusy?'<p class="page-status" role="status">Загружаем треки…</p>':
@@ -1134,7 +1158,7 @@ function renderPage() {
   const downloadable=view.name==='likes'?data.likes:view.name==='playlist'?playlist?.tracks:[];
   const downloadAction=!offlineMode && (view.name==='likes' || downloadable?.some(canDownload))
     ? iconAction('download','Скачать треки','download-collection') : '';
-  page.innerHTML = head(title,view.name === 'likes' ? 'Твоя музыкальная библиотека' : '',view.name==='likes' || playlist?pageTools(actions+downloadAction):actions) +
+  page.innerHTML = head(title,librarySummary(),view.name==='likes' || playlist?pageTools(actions+downloadAction):actions) +
     ((view.name === 'likes' || view.name === 'playlist' && data.playlists.length>1) && short ? '<div class="page-filters playlist-strip">' + short + '</div>' : '') +
     '<div class="page-filters library-bar"><input class="field" id="library-input" type="search" placeholder="Поиск в библиотеке" aria-label="Поиск в библиотеке" value="' +
     esc(view.localQuery) + '"><div class="source-filter">' + selector + '</div></div>'+'<div id="library-results"></div>';
@@ -3288,7 +3312,7 @@ async function renderCommunityPage() {
     if(track?.own)actions+=btn('Изменить обложку','edit-community-cover','',false,'data-id="'+storeTrack(track)+'"');
     if(collection?.own || track?.own)actions+=btn('Снять с публикации','unpublish-community','x');
     if(collection?.own)actions+=btn('Удалить плейлист','delete-playlist','x');
-    page.innerHTML=head(mine?'Мои публикации':collection?.title||track?.title||'',details,actions,collection?playlistArtwork(collection.url):'')+
+    page.innerHTML=head(mine?'Мои публикации':collection?.title||track?.title||'',[collection?listSummary(communityPageTracks):'',details].filter(Boolean).join(' · '),actions,collection?playlistArtwork(collection.url):'')+
       (mine ? communityPageTracks.map(item=>'<section class="setting">'+rows([item],'community')+
         '<div class="page-actions">'+btn('Открыть публикацию','view-published-track','link',false,'data-id="'+storeTrack(item)+'"')+
         btn('Изменить обложку','edit-community-cover','',false,'data-id="'+storeTrack(item)+'"')+
@@ -3652,6 +3676,40 @@ function sheetRow(iconName,title,subtitle,action,attrs='',chevron=false) {
   return '<button type="button" class="sheet-row" data-action="'+action+'" '+attrs+'><span class="sheet-icon">'+icon(iconName)+'</span><span class="sheet-text"><b>'+
     esc(title)+'</b>'+(subtitle?'<small>'+esc(subtitle)+'</small>':'')+'</span>'+(chevron?'<span class="sheet-chevron">'+icon('chevron-right')+'</span>':'')+'</button>';
 }
+// Перенос без перетаскивания: запасной способ для телефонов, где жест не срабатывает.
+const movableTracks=()=>view.name==='likes'?libraryTracks():view.name==='files'?[...localFiles]:[];
+function moveMenu(track) {
+  const place=()=>movableTracks().findIndex(item=>sameTrack(item,track));
+  modal('Переместить трек','<p class="page-copy" role="status"></p><div class="sheet-list">'+
+    [['top','В самый верх'],['up','Выше'],['down','Ниже'],['bottom','В самый низ']].map(([way,label])=>
+      '<button type="button" class="sheet-row" data-way="'+way+'"><span class="sheet-text"><b>'+label+'</b></span></button>').join('')+'</div>');
+  const list=dialog.querySelector('.sheet-list'), status=dialog.querySelector('[role="status"]');
+  function show() {
+    const at=place(), total=movableTracks().length;
+    status.textContent=track.title+' · '+(at+1)+' / '+total;
+    for(const button of list.children)button.disabled=at<0 || (['top','up'].includes(button.dataset.way)?at===0:at===total-1);
+  }
+  list.addEventListener('click',event=>{
+    const way=event.target.closest('[data-way]')?.dataset.way, from=place(), shown=movableTracks();
+    if(!way || from<0)return;
+    const to={top:0,up:from-1,down:from+1,bottom:shown.length-1}[way];
+    if(to===from || to<0 || to>=shown.length)return;
+    if(view.name==='likes') {
+      const likes=moveTrack(shown,data.likes,from,to,cachedKey);
+      if(!likes)return;
+      data.likes=likes;
+      save(data);
+      likesSync.reorder();
+      renderCurrentPage();
+    } else {
+      localFiles.splice(to,0,...localFiles.splice(from,1));
+      if(!saveFilesOrder(localFiles))toast('Не удалось сохранить порядок: на устройстве мало места');
+      renderFiles();
+    }
+    show();
+  });
+  show();
+}
 function trackMenu(track,playlist) {
   if (!track) return;
   const id=storeTrack(track);
@@ -3677,6 +3735,7 @@ function trackMenu(track,playlist) {
       sheetRow('list-music','Добавить в очередь','Сыграет следующим','queue-add','data-id="'+id+'"')+
       (!offlineMode && canDownload(track)?sheetRow('download','Скачать трек','Сохранить в «Мои файлы»','download-track','data-id="'+id+'"'):'')+
       (track.platform==='seele'?sheetRow('link','Открыть публикацию','','view-published-track','data-id="'+id+'"'):'')+
+      (movableTracks().length>1 && movableTracks().some(item=>sameTrack(item,track))?sheetRow('list-music','Переместить','Поменять место в списке','track-move','data-id="'+id+'"',true):'')+
       sheetRow('sliders','Эффекты звука','Slowed, speed up, басы, эхо','sheet-sound','',true)+
       sheetRow('timer','Таймер сна',sleepLabel(),'sheet-sleep','',true)+
       sheetRow('activity','Устройства','Выбрать, где играет музыка','sheet-devices','',true)+
@@ -4741,6 +4800,7 @@ document.addEventListener('click',async event => {
       searchInput.value=track.artist;clearTimeout(search.timer);resetSearch(track.artist);go('search');runSearch(track.artist);
       break;
     case 'sheet-sound':dialog.close();closeNow();if($('#sound-panel').hidden)focusSound();break;
+    case 'track-move':if(track)moveMenu(track);break;
     case 'sheet-sleep':sleepSheet();break;
     case 'sheet-devices':devicesSheet();break;
     case 'device-pick':pickDevice(value);break;

@@ -25,7 +25,7 @@ export function bindTrackOrder(container,onMove) {
     if(!press)return;
     clearTimeout(press.timer);
     press=null;
-    for(const [name,listener] of tracking)window.removeEventListener(name,listener,true);
+    for(const [name,listener] of tracking)window.removeEventListener(name,listener,trackingOptions);
   }
   function begin() {
     const {row,y,type}=press;
@@ -96,9 +96,34 @@ export function bindTrackOrder(container,onMove) {
     place();
     frame=requestAnimationFrame(scroll);
   }
+  // Палец ведём по событиям touch: часть телефонов (Huawei и другие) посреди переноса присылает pointercancel,
+  // хотя палец ещё на экране, и трек возвращался на место.
+  const finger=event=>[...event.changedTouches].find(touch=>touch.identifier===press?.touch);
+  const ownPointer=event=>event.pointerId===press?.id && press.touch===undefined;
+  const trackingOptions={capture:true,passive:false};
   const tracking=[
+    ['touchmove',event=>{
+      const touch=finger(event);
+      if(!touch)return;
+      if(sorting) {
+        if(event.cancelable)event.preventDefault();
+        sorting.move(touch.clientY);
+      } else if(Math.hypot(touch.clientX-press.x,touch.clientY-press.y)>14)release();
+    }],
+    ['touchend',event=>{
+      if(!finger(event))return;
+      if(sorting) {
+        if(event.cancelable)event.preventDefault();
+        sorting.drop();
+      } else release();
+    }],
+    // Система отобрала касание: трек остаётся там, куда его уже довели.
+    ['touchcancel',event=>{
+      if(!finger(event))return;
+      if(sorting)sorting.drop(); else release();
+    }],
     ['pointermove',event=>{
-      if(event.pointerId!==press?.id)return;
+      if(!ownPointer(event))return;
       if(sorting){sorting.move(event.clientY);return;}
       const distance=Math.hypot(event.clientX-press.x,event.clientY-press.y);
       if(press.type==='mouse') {
@@ -107,11 +132,11 @@ export function bindTrackOrder(container,onMove) {
       } else if(distance>10)release();
     }],
     ['pointerup',event=>{
-      if(event.pointerId!==press?.id)return;
+      if(!ownPointer(event))return;
       if(sorting)sorting.drop(); else release();
     }],
     ['pointercancel',event=>{
-      if(event.pointerId!==press?.id)return;
+      if(!ownPointer(event))return;
       if(sorting)sorting.finish(false); else release();
     }]
   ];
@@ -122,8 +147,12 @@ export function bindTrackOrder(container,onMove) {
     release();
     press={id:event.pointerId,type:event.pointerType,x:event.clientX,y:event.clientY,row};
     if(press.type!=='mouse')press.timer=setTimeout(begin,holdTime);
-    for(const [name,listener] of tracking)window.addEventListener(name,listener,true);
+    for(const [name,listener] of tracking)window.addEventListener(name,listener,trackingOptions);
   });
+  container.addEventListener('touchstart',event=>{
+    if(event.touches.length>1){if(!sorting)release();return;}
+    if(press && press.type!=='mouse')press.touch=event.changedTouches[0].identifier;
+  },{passive:true});
   // Без этого телефон во время переноса прокручивал бы страницу или открывал меню картинки.
   container.addEventListener('touchmove',event=>{if(sorting && event.cancelable)event.preventDefault();},{passive:false});
   container.addEventListener('contextmenu',event=>{if(sorting || press && press.type!=='mouse')event.preventDefault();});

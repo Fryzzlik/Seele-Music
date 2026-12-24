@@ -77,13 +77,35 @@ export function timedLyrics(value) {
     if(shift)offset=Number(shift[1])/1000;
     const prefix=line.match(/^(?:\[\d{1,3}:[0-5]\d(?:[.:]\d{1,3})?\])+/)?.[0];
     if(!prefix)continue;
-    const text=line.slice(prefix.length).trim();
+    const marked=line.slice(prefix.length).trim();
+    const marks=[...marked.matchAll(/<(\d{1,3}):([0-5]\d(?:[.:]\d{1,3})?)>([^<]*)/g)];
+    const text=marks.length?marked.replace(/<\d{1,3}:[\d.:]+>/g,' ').replace(/\s+/g,' ').trim():marked;
+    // Точное время каждого слова есть только у части песен.
+    const words=marks.flatMap(([,minutes,seconds,part])=>part.split(/\s+/).filter(Boolean)
+      .map(()=>Number(minutes)*60+Number(seconds.replace(':','.'))));
     for(const [,minutes,seconds] of prefix.matchAll(/\[(\d{1,3}):([^\]]+)\]/g)) {
-      lines.push({time:Number(minutes)*60+Number(seconds.replace(':','.')),text});
+      lines.push({time:Number(minutes)*60+Number(seconds.replace(':','.')),text,...(words.length?{words}:{})});
     }
   }
-  return lines.map(line=>({...line,time:Math.max(0,Math.round((line.time-offset)*1000)/1000)})).sort((a,b)=>a.time-b.time);
+  const shifted=time=>Math.max(0,Math.round((time-offset)*1000)/1000);
+  return lines.map(line=>({...line,time:shifted(line.time),...(line.words?{words:line.words.map(shifted)}:{})})).sort((a,b)=>a.time-b.time);
 }
+
+// Когда загорается каждое слово строки. Если точного времени нет, делим строку по длине слов.
+export function wordTimes(line,next) {
+  const words=line.text.split(/\s+/).filter(Boolean);
+  if(line.words?.length===words.length)return line.words;
+  const weights=words.map(word=>word.length+1.5), total=weights.reduce((sum,weight)=>sum+weight,0);
+  const span=Math.min(next?Math.max(.2,(next.time-line.time)*.92):Infinity,total*.14);
+  let passed=0;
+  return weights.map(weight=>{
+    const time=line.time+span*passed/total;
+    passed+=weight;
+    return time;
+  });
+}
+const modeKey='seele.lyrics-mode';
+const wordMode=()=>{try{return localStorage.getItem(modeKey)!=='lines';}catch{return true;}};
 
 const offsets=(()=>{try{return JSON.parse(localStorage.getItem('ongaku-lyrics-offsets')||'{}');}catch{return {};}})();
 function saveOffset(key,value) {
@@ -119,9 +141,16 @@ export function createLyricsView(dialog,sameTrack,{seek}={}) {
     if(!bar) {
       bar=document.createElement('div');
       bar.className='lyrics-sync';
-      bar.innerHTML='<span class="lyrics-source"></span><span class="lyrics-offset"><button type="button" data-shift="-0.5" aria-label="Текст раньше">−0,5 с</button>'+
+      bar.innerHTML='<span class="lyrics-mode"><button type="button" data-mode="words">По словам</button><button type="button" data-mode="lines">По строчкам</button></span>'+
+        '<span class="lyrics-source"></span><span class="lyrics-offset"><button type="button" data-shift="-0.5" aria-label="Текст раньше">−0,5 с</button>'+
         '<output></output><button type="button" data-shift="0.5" aria-label="Текст позже">+0,5 с</button></span>';
       bar.addEventListener('click',event=>{
+        const mode=event.target.closest('[data-mode]')?.dataset.mode;
+        if(mode) {
+          try{localStorage.setItem(modeKey,mode);}catch{}
+          if(current)showMode(current,mode==='words');
+          return;
+        }
         const shift=Number(event.target.closest('[data-shift]')?.dataset.shift);
         if(!shift || !current)return;
         current.offset=(current.offset||0)+shift;
@@ -134,6 +163,11 @@ export function createLyricsView(dialog,sameTrack,{seek}={}) {
     }
     view.bar=bar;
     bar.hidden=true;
+    showMode(view,wordMode());
+  }
+  function showMode(view,words) {
+    view.list.classList.toggle('by-words',words);
+    for(const button of view.bar.querySelectorAll('[data-mode]'))button.setAttribute('aria-pressed',String((button.dataset.mode==='words')===words));
   }
   function showOffset(view) {
     const value=view.offset||0;
@@ -144,16 +178,22 @@ export function createLyricsView(dialog,sameTrack,{seek}={}) {
     view.bar.hidden=!lines.length;
     view.bar.querySelector('.lyrics-source').textContent=source==='ai'?'Текст распознан ИИ — может быть неточным':'';
     if(lines.some(line=>line.text)) {
-      view.lines=lines.map(line=>{
+      view.lines=lines.map((line,index)=>{
         const el=document.createElement('p');
-        el.textContent=line.text;
+        const spans=line.text.split(/\s+/).filter(Boolean).map(word=>{
+          const span=document.createElement('span');
+          span.className='lyric-word';
+          span.textContent=word;
+          return span;
+        });
+        spans.forEach((span,at)=>el.append(at?' ':'',span));
         if(!line.text)el.className='lyric-pause';
         else if(seek) {
           el.tabIndex=0;
           el.addEventListener('click',()=>seek(Math.max(0,line.time-(view.offset||0))));
         }
         view.list.append(el);
-        return {...line,el};
+        return {...line,el,spans,times:line.text?wordTimes(line,lines[index+1]):[],sung:0};
       });
     } else if(plain) {
       const el=document.createElement('p');
@@ -223,13 +263,26 @@ export function createLyricsView(dialog,sameTrack,{seek}={}) {
     const time=position(view)+LEAD+(view.offset||0);
     let index=view.lines.findLastIndex(line=>line.time<=time);
     if(index!==view.highlight) {
-      view.lines[view.highlight]?.el.removeAttribute('aria-current');
+      const old=view.lines[view.highlight];
+      if(old) {
+        old.el.removeAttribute('aria-current');
+        old.spans.forEach(span=>span.classList.remove('sung'));
+        old.sung=0;
+      }
       view.highlight=index;
       const line=view.lines[index]?.el;
       if(line) {
         line.setAttribute('aria-current','true');
         if((!view.auto || view.auto.checked) && !(view.manualUntil>performance.now()))
           view.list.scrollTo({top:line.offsetTop-view.list.clientHeight*.38,behavior:'smooth'});
+      }
+    }
+    const now=view.lines[index];
+    if(now) {
+      const sung=now.times.filter(at=>at<=time).length;
+      if(sung!==now.sung) {
+        now.sung=sung;
+        now.spans.forEach((span,at)=>span.classList.toggle('sung',at<sung));
       }
     }
     if(view.state?.isPlaying)frame=requestAnimationFrame(tick);

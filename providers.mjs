@@ -1007,7 +1007,10 @@ function whisperLines(result) {
     const text=clean(segment.text);
     if(!text || /^[\p{P}\s♪]*$/u.test(text) || /^(?:thank you\.?|субтитры.*|продолжение следует.*)$/i.test(text))continue;
     if(lines.at(-1)?.text===text && Number(segment.start)-lines.at(-1).time<4)continue;
-    lines.push({time:Math.max(0,Math.round(Number(segment.start)*100)/100),text:text.slice(0,200)});
+    const short=text.slice(0,200), words=(Array.isArray(segment.words)?segment.words:[]).map(word=>Number(word?.start));
+    const exact=words.length===short.split(/\s+/).length && words.every(Number.isFinite);
+    lines.push({time:Math.max(0,Math.round(Number(segment.start)*100)/100),text:short,
+      ...(exact?{words:words.map(time=>Math.max(0,Math.round(time*100)/100))}:{})});
   }
   return lines;
 }
