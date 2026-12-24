@@ -229,3 +229,11 @@ html{scrollbar-color:rgba(var(--accent-rgb),.35) transparent}
 .update-box b{color:var(--text);font-size:1rem}
 .update-dialog .form-actions :is(.primary-button,.outline-button){min-height:42px;padding:0 20px;border-radius:999px}
 .update-dialog .form-actions .outline-button{border-color:transparent;background:rgb(255 255 255 / .08);box-shadow:none}
+/* Кнопки профиля: одинаковые мягкие «таблетки» без обводки */
+#page-view .person-follow,#page-view .person-head>.outline-button,#page-view :is(.person-actions,.person-tools) .outline-button{min-height:42px;padding:0 18px;border-color:transparent;border-radius:999px}
+#page-view .person-head>.outline-button,#page-view :is(.person-actions,.person-tools) .outline-button{background:rgb(255 255 255 / .1);box-shadow:none;backdrop-filter:none}
+#page-view .person-head>.outline-button:is(:hover,:active),#page-view :is(.person-actions,.person-tools) .outline-button:is(:hover,:active){background:rgb(255 255 255 / .17)}
+@media(max-width:640px){
+  #page-view .person-actions{width:100%}
+  #page-view .person-actions .outline-button{flex:1 1 auto;padding:0 10px}
+}
