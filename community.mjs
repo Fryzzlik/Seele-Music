@@ -10,7 +10,11 @@ const communityCoverLimit=384*1024;
 const creatorPlaySlot=30*60*1000;
 const discoveryDay=86400000;
 const discoveryDays=30;
-const creatorBadgeThreshold=45;
+// Значок «На волне»: столько разных людей должны послушать автора за календарный месяц (по UTC).
+const creatorBadgeThreshold=50;
+const creatorListenTime=40000;
+// С одной сети засчитываем не больше двух слушателей, чтобы один человек не набирал их запасными аккаунтами.
+const listenersPerNetwork=2;
 
 async function popularCreators(db,ids) {
   const authors=[...new Set(ids)];
@@ -18,13 +22,45 @@ async function popularCreators(db,ids) {
   const now=new Date();
   const monthStart=Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1)/creatorPlaySlot;
   const {results}=await listenerView(db).prepare(
-    'WITH targets AS (SELECT value FROM json_each(?)), roles AS ('+
-    'SELECT author, 0 AS manual FROM seele_creator_plays WHERE slot>=? AND author IN (SELECT value FROM targets) '+
-    'GROUP BY author HAVING count(*)>=? UNION ALL '+
+    'WITH targets AS (SELECT value FROM json_each(?)), people AS ('+
+    'SELECT p.author,p.listener,max(p.network) AS network FROM seele_creator_plays p LEFT JOIN volna_members m ON m.id=p.listener '+
+    'WHERE p.slot>=? AND p.author IN (SELECT value FROM targets) AND p.listener<>p.author AND m.disabled_at IS NULL '+
+    'GROUP BY p.author,p.listener), networks AS ('+
+    'SELECT author,CASE WHEN network IS NULL THEN count(*) ELSE min(count(*),?) END AS listeners FROM people GROUP BY author,network), roles AS ('+
+    'SELECT author, 0 AS manual FROM networks GROUP BY author HAVING sum(listeners)>=? UNION ALL '+
     'SELECT author, 1 FROM seele_creator_badge_grants WHERE author IN (SELECT value FROM targets)) '+
     'SELECT author,max(manual) AS manual FROM roles GROUP BY author'
-  ).bind(JSON.stringify(authors),monthStart,creatorBadgeThreshold).all();
+  ).bind(JSON.stringify(authors),monthStart,listenersPerNetwork,creatorBadgeThreshold).all();
   return new Map(results.map(row=>[row.author,row.manual===1]));
+}
+// Сеть слушателя храним только в виде подписи, своей для каждого месяца: сам адрес по ней не узнать.
+async function listenerNetwork(request,secret) {
+  const network=pairNetwork(request);
+  if(!network || !secret)return null;
+  const key=await crypto.subtle.importKey('raw',accessEncoder.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const month=new Date().toISOString().slice(0,7);
+  return hexAccess(await crypto.subtle.sign('HMAC',key,accessEncoder.encode('listen:'+month+':'+network))).slice(0,24);
+}
+// Прослушивание засчитывается в два шага: плеер сообщает о начале и потом о 40 секундах, а время между ними
+// считает сервер. Начатое прослушивание у человека одно, поэтому слушать сразу много треков нельзя.
+async function communityListen(request,db,account,row,secret) {
+  if(!row.published)return communityError('not_found',404);
+  const input=await readAccountBody(request,256).catch(()=>null);
+  const done=new Response(null,{status:204,headers:accountHeaders});
+  // Старые открытые версии плеера присылают запрос без шага: их прослушивания проверить нельзя.
+  if(row.owner===account.id || !['start','finish'].includes(input?.stage))return done;
+  const now=Date.now();
+  if(input.stage==='start') {
+    await db.prepare('INSERT INTO seele_listen_starts (listener,track,started) VALUES (?,?,?) '+
+      'ON CONFLICT(listener) DO UPDATE SET track=excluded.track,started=excluded.started').bind(account.id,row.id,now).run();
+    return done;
+  }
+  const started=await db.prepare('DELETE FROM seele_listen_starts WHERE listener=? AND track=? AND started<=? RETURNING started')
+    .bind(account.id,row.id,now-creatorListenTime).first();
+  if(!started)return communityError('listen_restart',409);
+  await db.prepare('INSERT INTO seele_creator_plays (track,listener,slot,author,network) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING')
+    .bind(row.id,account.id,Math.floor(now/creatorPlaySlot),row.owner,await listenerNetwork(request,secret)).run();
+  return done;
 }
 function creatorBadgeState(popular,id) {
   return {popularCreator:popular.has(id),manualCreatorBadge:popular.get(id)===true};
@@ -73,7 +109,7 @@ async function communitySearch(db,params,account) {
 async function communityDiscovery(db,account) {
   const startDay=Math.floor(Date.now()/discoveryDay)-discoveryDays+1;
   const [tracks,playlists]=await Promise.all([
-    db.prepare('WITH popularity AS (SELECT track,count(*) AS score FROM seele_creator_plays WHERE slot>=? GROUP BY track) '+
+    db.prepare('WITH popularity AS (SELECT track,count(DISTINCT listener) AS score FROM seele_creator_plays WHERE slot>=? GROUP BY track) '+
       'SELECT u.id,u.owner,u.title,u.artist,u.cover_version,u.duration FROM seele_uploads u '+
       'LEFT JOIN popularity p ON p.track=u.id WHERE u.published=1 ORDER BY coalesce(p.score,0) DESC,u.created DESC,u.id LIMIT 6')
       .bind(startDay*discoveryDay/creatorPlaySlot).all(),
@@ -156,18 +192,11 @@ async function uploadStart(request,db,account) {
   return inserted?communityReply({id,chunkSize:uploadChunkSize},201):communityError('upload_quota',409);
 }
 
-async function communityUpload(request,db,account,id,action) {
+async function communityUpload(request,db,account,id,action,secret='') {
   const row=await db.prepare('SELECT * FROM seele_uploads WHERE id=?').bind(id).first();
   if(!row)return communityError('not_found',404);
   const method=request.method;
-  if(method==='POST' && action==='listen') {
-    if(!row.published)return communityError('not_found',404);
-    if(row.owner!==account.id)await db.prepare(
-      'INSERT INTO seele_creator_plays (track,listener,slot,author) '+
-      'SELECT id,?,?,owner FROM seele_uploads WHERE id=? AND published=1 ON CONFLICT DO NOTHING'
-    ).bind(account.id,Math.floor(Date.now()/creatorPlaySlot),id).run();
-    return new Response(null,{status:204,headers:accountHeaders});
-  }
+  if(method==='POST' && action==='listen')return communityListen(request,db,account,row,secret);
   if(readMethods.has(method)) {
     if(!row.published)return communityError('not_found',404);
     if(action==='audio')return communityAudio(request,db,row);
@@ -270,7 +299,7 @@ async function communityPlaylistRequest(request,db,account,id) {
     communityError('playlist_quota',409);
 }
 
-async function communityApi(request,url,db,account) {
+async function communityApi(request,url,db,account,secret='') {
   const method=request.method,path=url.pathname;
   if(!readMethods.has(method) && request.headers.get('Origin')!==url.origin)return communityError('invalid_origin',403);
   if(path==='/api/community/search' && readMethods.has(method))return communitySearch(db,url.searchParams,account);
@@ -287,6 +316,6 @@ async function communityApi(request,url,db,account) {
       .bind(Math.floor(Date.now()/discoveryDay),account.id,parts[2],account.id).run();
     return new Response(null,{status:204,headers:accountHeaders});
   }
-  return parts[1]==='tracks'?communityUpload(request,db,account,parts[2],parts[3]||''):
+  return parts[1]==='tracks'?communityUpload(request,db,account,parts[2],parts[3]||'',secret):
     parts[3]?communityError('not_found',404):communityPlaylistRequest(request,db,account,parts[2]);
 }

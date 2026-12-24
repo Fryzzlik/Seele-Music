@@ -35,7 +35,7 @@ export function activeLook(person) {
 }
 export function creatorBadge(person) {
   if(!person?.popularCreator)return '';
-  const reason=person.manualCreatorBadge?'На волне · Выдан владельцем Seele':'На волне · 45 прослушиваний за месяц';
+  const reason=person.manualCreatorBadge?'На волне · Выдан владельцем Seele':'На волне · 50 слушателей за месяц';
   return '<span class="creator-badge" role="img" aria-label="На волне" title="'+reason+'"><span aria-hidden="true">✦</span></span>';
 }
 export function badge(person) {

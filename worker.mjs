@@ -95,7 +95,7 @@ const seeleApp = {
         if(path==='/api/auth/two-step')return await emailTwoStepSettings(request,url,env,account);
         if(path==='/api/auth/credentials')return await accountCredentials(request,url,env,account);
         if(path==='/api/admin/creator-badge')return await setCreatorBadge(request,url,env,account);
-        if(path.startsWith('/api/community/'))return await communityApi(request,url,env.DB,account);
+        if(path.startsWith('/api/community/'))return await communityApi(request,url,env.DB,account,env.VOLNA_INVITE_SECRET);
         if(path==='/api/devices/socket')return await deviceSocket(request,url,env,account);
         if(path==='/api/chat/socket')return await chatSocket(request,url,env,account);
         if(path==='/api/rooms' || path==='/api/rooms/socket')return await roomsApi(request,url,env,account);

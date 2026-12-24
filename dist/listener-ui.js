@@ -1,5 +1,5 @@
 import {prepareAvatar,prepareBanner} from './listener.js?v=11';
-import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-195.js';
+import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-196.js';
 import {blocksChanged,bindPrivacy} from './privacy-3.js';
 
 function periodText(milliseconds) {

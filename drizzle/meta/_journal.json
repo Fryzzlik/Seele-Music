@@ -99,6 +99,13 @@
       "when": 1798070400000,
       "tag": "0029_listening_days",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1798156800000,
+      "tag": "0030_fair_listens",
+      "breakpoints": true
     }
   ]
 }

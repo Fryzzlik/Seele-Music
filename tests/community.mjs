@@ -48,17 +48,34 @@ test('one account publishes audio and a playlist that another account can find a
   assert.equal(hits[0].duration,245);
   const creatorFlag=async()=> (await (await request('/api/profile',{headers:owner})).json()).popularCreator;
   const slot=Math.floor(Date.now()/1800000);
-  for(let i=0;i<45;i++)env.DB.prepare('INSERT INTO seele_creator_plays VALUES (?,?,?,?)')
-    .bind(id,'previous-'+i,0,'owner').run();
-  for(let i=0;i<44;i++)env.DB.prepare('INSERT INTO seele_creator_plays VALUES (?,?,?,?)')
-    .bind(id,'listener-'+i,slot,'owner').run();
+  const play=(person,when,network=null)=>env.DB.prepare('INSERT INTO seele_creator_plays (track,listener,slot,author,network) VALUES (?,?,?,?,?)')
+    .bind(id,person,when,'owner',network).run();
+  // Прошлый месяц, сам автор, повторы одного человека и третий аккаунт из одной сети значок не дают.
+  for(let i=0;i<60;i++)play('previous-'+i,0);
+  for(let i=1;i<=60;i++)play('fan',slot+i);
+  play('owner',slot);
+  for(let i=0;i<10;i++)play('spare-'+i,slot,'home');
+  for(let i=0;i<46;i++)play('listener-'+i,slot,'network-'+i);
   assert.equal(await creatorFlag(),false);
-  assert.equal((await request(path+'/listen',json('POST',owner,{}))).status,204);
+  const listen=(headers,stage)=>request(path+'/listen',json('POST',headers,stage?{stage}:{}));
+  const total=()=>env.DB.prepare('SELECT count(*) AS total FROM seele_creator_plays WHERE slot=?').bind(slot).first().total;
+  const before=total();
+  assert.equal((await listen(owner,'start')).status,204);
+  assert.equal((await listen(owner,'finish')).status,204);
+  assert.equal((await listen(listener)).status,204);
+  assert.equal((await listen(listener,'finish')).status,409);
+  assert.equal((await listen(listener,'start')).status,204);
+  assert.equal((await listen(listener,'finish')).status,409);
+  const wait=seconds=>env.DB.prepare('UPDATE seele_listen_starts SET started=?').bind(Date.now()-seconds*1000).run();
+  wait(38);
+  assert.equal((await listen(listener,'finish')).status,409);
+  assert.equal(total(),before);
   assert.equal(await creatorFlag(),false);
-  assert.equal((await request(path+'/listen',json('POST',listener,{}))).status,204);
-  assert.equal((await request(path+'/listen',json('POST',listener,{}))).status,204);
+  wait(40);
+  assert.equal((await listen(listener,'finish')).status,204);
+  assert.equal((await listen(listener,'finish')).status,409);
+  assert.equal(total(),before+1);
   assert.equal(await creatorFlag(),true);
-  assert.equal(env.DB.prepare('SELECT count(*) AS total FROM seele_creator_plays WHERE slot=?').bind(slot).first().total,45);
   const grant=(headers,person,granted)=>request('/api/admin/creator-badge',json('POST',headers,{person,granted}));
   assert.equal((await grant(listener,null,true)).status,403);
   assert.equal((await grant(owner,'@missing',true)).status,404);

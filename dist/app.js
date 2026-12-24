@@ -27,8 +27,8 @@ import {playerPath,playerRoute} from './routes-4.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
 import {createLyricsView} from './lyrics.js?v=5';
 import {createListenerSession} from './listener.js?v=11';
-import {createListenerViews} from './listener-ui-200.js';
-import {creatorBadge} from './premium-ui-195.js';
+import {createListenerViews} from './listener-ui-201.js';
+import {creatorBadge} from './premium-ui-196.js';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-209.js';
 import {afterSorting,bindTrackOrder,cancelSorting,moveTrack,orderFiles,saveFilesOrder,sortingTracks} from './track-order.js?v=2';
@@ -1452,22 +1452,30 @@ let desktopKey='';
 let creatorPlay;
 function observeCreatorPlay(track,state) {
   if(track?.platform!=='seele' || !communityAudioUrl(track) || track.own) {creatorPlay=null;return;}
-  if(creatorPlay?.epoch!==state.epoch || creatorPlay.id!==track.id)
+  if(creatorPlay?.id!==track.id || creatorPlay.sent && creatorPlay.epoch!==state.epoch)
     creatorPlay={id:track.id,epoch:state.epoch,seconds:0};
   const sample=creatorPlay;
   if(sample.sent)return;
   if(!state.isPlaying || playback.loading || state.mode!=='direct') {sample.position=null;return;}
+  const listen=stage=>communityRequest('tracks/'+track.id.slice(6)+'/listen',{method:'POST',body:{stage}});
+  // Сначала сообщаем серверу о начале: 40 секунд он отсчитывает сам.
+  if(sample.start!=='ready') {
+    if(sample.start)return;
+    sample.start='sent';
+    listen('start').then(()=>{sample.start='ready';},()=>setTimeout(()=>{sample.start='';},10000));
+    return;
+  }
   const now=performance.now();
   const elapsed=(now-sample.at)/1000;
   const advance=state.time-sample.position;
   if(sample.position!=null && sample.generation===state.generation && advance>0 &&
-    advance<=elapsed*Math.max(1,primaryAudio.playbackRate)+.35)sample.seconds+=advance;
+    advance<=elapsed*Math.max(1,primaryAudio.playbackRate)+.35)sample.seconds+=Math.min(advance,elapsed);
   Object.assign(sample,{at:now,position:state.time,generation:state.generation});
-  const threshold=state.total>0?Math.min(30,state.total*.8):30;
-  if(sample.seconds<threshold)return;
+  if(sample.seconds<40)return;
   sample.sent=true;
-  communityRequest('tracks/'+track.id.slice(6)+'/listen',{method:'POST'}).catch(error=>{
-    if(error instanceof TypeError && creatorPlay===sample)setTimeout(()=>{sample.sent=false;},10000);
+  listen('finish').catch(error=>{
+    if(error.message==='listen_restart')Object.assign(sample,{sent:false,start:'',seconds:0,position:null});
+    else if(error instanceof TypeError && creatorPlay===sample)setTimeout(()=>{sample.sent=false;},10000);
   });
 }
 function playbackSource(track,state=audio.state) {
