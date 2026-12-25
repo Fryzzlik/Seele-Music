@@ -1,4 +1,4 @@
-import {prepareAvatar,prepareBanner} from './listener.js?v=17';
+import {prepareAvatar,prepareBanner} from './listener.js?v=18';
 import {cropImage} from './crop.js?v=2';
 import {createPremiumViews,activeLook,badge,founderLabel,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-201.js';
 import {blocksChanged,bindPrivacy} from './privacy-6.js';

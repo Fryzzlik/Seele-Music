@@ -5,9 +5,13 @@ const heartbeat=180000;
 const refreshEvery=300000;
 const maximumCredit=185000;
 const pauseDelay=12000;
+// Музыка, которую три часа никто не трогал, играет дальше, но время не засчитывается: иначе часы набирают, оставив Seele на ночь.
+export const awakeFor=3*60*60000;
+// Совсем тихо — всё равно что без звука.
+export const audible=state=>state.volume>.02;
 
 export function playbackProgress(before,state,now) {
-  if(!state.isPlaying || !state.mode || state.detached || !state.volume || !Number.isFinite(state.time)) {
+  if(!state.isPlaying || !state.mode || state.detached || !audible(state) || !Number.isFinite(state.time)) {
     return {sample:null,milliseconds:0};
   }
   if(before && before.generation===state.generation && before.position===state.time) {
@@ -34,7 +38,8 @@ function trackFacts(track) {
 export function createListenerSession({browserProfile,onProfile,onExpired}) {
   let profile=null, checkedAt=-Infinity, clock=0, sample=null;
   let refreshing=null, fullRefresh=null, sending=null, pauseTimer, expired=false, started=false;
-  let accumulated=0, endedAt=0;
+  let accumulated=0, endedAt=0, touchedAt=Date.now(); // Date.now идёт и во время сна устройства
+  const touch=()=>{touchedAt=Date.now();};
   const heard=new Map(); // время по трекам, которое ещё не ушло на сервер
   let turn={key:'',generation:-1,position:0,ms:0,counted:false}; // сколько подряд играет текущий трек
   // Прослушивание засчитывается после 30 секунд (у коротких треков — после половины). Повтор трека считается заново.
@@ -114,7 +119,7 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
     const now=performance.now();
     const next=playbackProgress(sample,state,now);
     sample=next.sample;
-    if(next.milliseconds) {
+    if(next.milliseconds && Date.now()-touchedAt<awakeFor) {
       const total=Math.min(maximumCredit,accumulated+next.milliseconds), facts=total>accumulated && track?trackFacts(track):null;
       if(facts)addHeard(facts,total-accumulated,playCounted(facts,state,total-accumulated));
       accumulated=total;
@@ -157,6 +162,7 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
     if(started)return;
     started=true;
     refresh();
+    for(const type of ['pointerdown','keydown','wheel','touchstart'])window.addEventListener(type,event=>{if(event.isTrusted)touch();},{capture:true,passive:true});
     setInterval(()=>{if(!document.hidden && !authorized())refresh();},60000);
     setInterval(()=>flush(),heartbeat);
     const refreshVisible=()=>{if(!document.hidden && !authorized())refresh();};
@@ -165,7 +171,7 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
     window.addEventListener('pageshow',event=>{if(event.persisted)refreshVisible();});
     window.addEventListener('pagehide',()=>{flush(true);sample=null;});
     document.addEventListener('visibilitychange',()=>{
-      if(!document.hidden)refreshVisible();
+      if(!document.hidden){touch();refreshVisible();}
       else flush();
     });
   }
@@ -175,7 +181,7 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
     return profile;
   }
   return {
-    start,expire,observe,flush,authorized,canContinuePlayback:()=>!!profile&&!expired,
+    start,expire,observe,touch,flush,authorized,canContinuePlayback:()=>!!profile&&!expired,
     ensure:()=>authorized()?Promise.resolve(true):refresh(),
     getProfile,
     async saveProfile(changes) {

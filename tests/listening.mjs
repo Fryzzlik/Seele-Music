@@ -193,3 +193,35 @@ test('lyrics match the length of the playing sound and the majority timing',()=>
   assert.equal(pick([{id:4,trackName:'Песня',artistName:'Кто-то',duration:200,plainLyrics:'слова'}],{duration:200}),4);
   assert.equal(pick([],{duration:200}),undefined);
 });
+test('no more than 14 hours a day are counted',async()=>{
+  const env2={...env,DB:previewDatabase()}, real=Date.now, midnight=(Math.floor(real()/86400000)+1)*86400000;
+  const send=(time,path,body)=>{Date.now=()=>time;return handler.fetch(new Request('https://x.test'+path,{method:body?'POST':'GET',
+    headers:{'oai-authenticated-user-id':'owner',Origin:'https://x.test','Content-Type':'application/json'},body:body&&JSON.stringify(body)}),env2);};
+  try {
+    const {accountId}=await (await send(midnight,'/api/profile')).json();
+    const total=async time=>(await (await send(time,'/api/profile')).json()).listeningMs;
+    const push=async(from,hours)=>{for(let time=from+180000;time<=from+hours*3600000;time+=180000)
+      assert.equal((await send(time,'/api/listening',{accountId,milliseconds:180000,endedAt:time,offset:(time/180000%2?-600:600)})).status,200);};
+    await push(midnight,2);assert.equal(await total(midnight+2*3600000),2*3600000);
+    await push(midnight+2*3600000,18);assert.equal(await total(midnight+20*3600000),14*3600000);
+    await push(midnight+86400000,1);assert.equal(await total(midnight+90000000),15*3600000);
+  } finally {Date.now=real;}
+});
+test('silent music and music left alone for hours are not counted',async()=>{
+  const {playbackProgress,createListenerSession,awakeFor}=await import('../dist/listener.js');
+  const state={isPlaying:true,mode:'direct',generation:1,volume:.5,time:0,total:1e6};
+  const run=volume=>playbackProgress({generation:1,position:0,time:0},{...state,volume,time:1},1000).milliseconds;
+  assert.deepEqual([0,.01,.02,.03,.5].map(run),[0,0,0,1000,1000]);
+  const realFetch=globalThis.fetch, realNow=Date.now, perf=performance.now, sent=[];let clock=1e6;
+  Date.now=()=>1.8e12+clock;performance.now=()=>clock;
+  globalThis.fetch=async(url,options)=>{if(options?.method==='POST')sent.push(JSON.parse(options.body));return {ok:true,status:200,json:async()=>({accountId:'me',admin:true,serverTime:Date.now()})};};
+  try {
+    const session=createListenerSession({browserProfile:'me',onProfile(){},onExpired(){}});
+    await session.ensure();
+    let time=0;
+    const play=async seconds=>{for(let i=0;i<seconds;i++){clock+=1000;time++;session.observe({...state,time},{id:'a',title:'A',artist:'B'});}const before=sent.length;await session.flush();return sent.length>before?sent.at(-1).milliseconds:0;};
+    assert.ok(await play(60)>=58000);
+    clock+=awakeFor;assert.equal(await play(60),0);
+    session.touch();assert.ok(await play(60)>=58000);
+  } finally {globalThis.fetch=realFetch;Date.now=realNow;performance.now=perf;}
+});

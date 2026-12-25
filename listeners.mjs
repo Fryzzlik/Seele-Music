@@ -436,6 +436,8 @@ async function reviewData(db,id,year) {
   const {ms,days:active}=days.results[0], {tracks:trackCount,plays}=counts.results[0];
   return {year,ready:ms>=600000 && top.tracks.length>0,ms,days:active,bestDay:best.results[0]||null,trackCount,plays,...top,months:months.results};
 }
+// Больше 14 часов за сутки (по UTC) не засчитываем: столько набирают только оставленная музыка и программы.
+const listeningDayLimit=14*3600000;
 async function recordListening(request,url,db,account) {
   if(request.method==='GET') {
     if(url.searchParams.has('top'))return accessReply(await listeningTop(db,account));
@@ -457,13 +459,19 @@ async function recordListening(request,url,db,account) {
     milliseconds>185000 || endedAt>now+2500 || endedAt<now-45000) {
     return accessReply({error:'invalid_progress'},400);
   }
-  const end=Math.min(endedAt,now), start=endedAt-milliseconds;
+  const limitDay=Math.floor(now/86400000);
+  const used=(await db.prepare('SELECT listening_ms FROM seele_listening_limits WHERE account_id=? AND day=?').bind(account.id,limitDay).first())?.listening_ms||0;
+  const end=Math.min(endedAt,now), start=Math.max(endedAt-milliseconds,end-Math.max(0,listeningDayLimit-used));
   if(end<=start)return accessReply({ok:true});
   // Take only the portion after the last accepted interval for this account.
   // Сначала счётчики за неделю и за день (они читают старое last_listened_at), потом общий — в одной транзакции.
   const last='coalesce((SELECT last_listened_at FROM volna_listener_profiles WHERE account_id=?),0)';
   const tracks=listenedTracks(input.tracks,end-start);
   await db.batch([
+    db.prepare(
+      'INSERT INTO seele_listening_limits(account_id,day,listening_ms) SELECT ?,?,?-max('+last+',?) WHERE ?>'+last+' '+
+      'ON CONFLICT(account_id) DO UPDATE SET listening_ms=excluded.listening_ms+CASE WHEN day=excluded.day THEN listening_ms ELSE 0 END,day=excluded.day'
+    ).bind(account.id,limitDay,end,account.id,start,end,account.id),
     // Если часть отрезка уже засчитана с другого устройства, время треков уменьшается в той же доле.
     ...(tracks.length?[db.prepare(
       'INSERT INTO seele_listening_tracks(account_id,month,track_key,title,artist,genre,cover,listening_ms,plays,first_at,last_at) '+

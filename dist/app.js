@@ -28,8 +28,8 @@ import {playerPath,playerRoute} from './routes-4.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
 import {createLyricsView,lyricsByWords} from './lyrics.js?v=6';
 import {createYearReview} from './year-review.js?v=5';
-import {createListenerSession} from './listener.js?v=17';
-import {createListenerViews} from './listener-ui-210.js';
+import {audible,createListenerSession} from './listener.js?v=18';
+import {createListenerViews} from './listener-ui-211.js';
 import {badge as personBadges} from './premium-ui-201.js';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-209.js';
@@ -1511,7 +1511,7 @@ function observeCreatorPlay(track,state) {
     creatorPlay={id:track.id,epoch:state.epoch,seconds:0};
   const sample=creatorPlay;
   if(sample.sent)return;
-  if(!state.isPlaying || playback.loading || state.mode!=='direct') {sample.position=null;return;}
+  if(!state.isPlaying || playback.loading || state.mode!=='direct' || !audible(state)) {sample.position=null;return;}
   const listen=stage=>communityRequest('tracks/'+track.id.slice(6)+'/listen',{method:'POST',body:{stage}});
   // Сначала сообщаем серверу о начале: 40 секунд он отсчитывает сам.
   if(sample.start!=='ready') {
@@ -3211,6 +3211,7 @@ function onAndroidControl(command) {
     return;
   }
   if(!sameTrack(track,playback.current))return;
+  listener.touch();
   switch(action) {
     case 'play':
       if(!audio.state.isPlaying && !playback.loading && !audio.state.buffering)togglePlay();
@@ -3765,6 +3766,7 @@ function cleanRemoteTrack(value) {
   return supportedTrack(out);
 }
 async function remoteCommand(command,from) {
+  listener.touch();
   switch(command.action) {
     case 'play': {
       const track=cleanRemoteTrack(command.track);
@@ -5338,7 +5340,7 @@ if(mediaSession) {
   }
   const bindMediaActions=()=>{
     for(const [action,handler] of Object.entries(handlers)) {
-      try {mediaSession.setActionHandler(action,handler);} catch {}
+      try {mediaSession.setActionHandler(action,details=>{listener.touch();handler(details);});} catch {}
     }
   };
   bindMediaActions();
@@ -5379,6 +5381,7 @@ if(window.seeleDesktop) {
   try {
     window.seeleDesktop.setProfile(browserProfile||'',document.documentElement.lang||'ru');
     window.seeleDesktop.onCommand(name=>{
+      listener.touch();
       if(name==='toggle')togglePlay();
       else if(name==='next')advance(1,{automatic:true,mediaControl:true});
       else if(name==='previous')advance(-1,{automatic:true,mediaControl:true});
