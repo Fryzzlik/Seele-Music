@@ -26,7 +26,7 @@ for(const person of [boris,vera])assert.equal((await person('/api/people/anna_te
 const handles=async promise=>(await json(promise)).people.map(person=>person.handle).sort();
 assert.deepEqual(await handles(anna('/api/people/me/followers')),['boris_test','vera_test']);
 assert.deepEqual(await handles(boris('/api/people/anna_test/followers')),['boris_test','vera_test']);
-assert.deepEqual(await json(anna('/api/privacy')),{followers:'all',searchable:true,leaderboard:true,blocked:[],avatarHidden:[]});
+assert.deepEqual(await json(anna('/api/privacy')),{followers:'all',searchable:true,leaderboard:true,blocked:[],avatarHidden:[],badges:[]});
 assert.deepEqual(await json(anna('/api/privacy',{followers:'me'})),{followers:'me',searchable:true,leaderboard:true});
 assert.equal((await boris('/api/people/anna_test/followers')).status,403);
 assert.equal((await owner('/api/people/anna_test/followers')).status,403,'даже владельцу сайта');
@@ -185,6 +185,36 @@ console.log('privacy ok');
   await room.say(ra,{type:'profile'});
   assert.deepEqual(rv.last('room').room.people.find(person=>person.id===idOf('anna_test')).marks,['friend']);
   assert.deepEqual(rv.last('chat').messages.find(message=>message.text==='привет').marks,['friend']);
+  // У кого значка нет, тот не может ни включить его, ни выключить, ни выдать себе
+  const plain=['popularCreator','manualCreatorBadge','seeleFounder','seeleFriend','premium'];
+  assert.deepEqual((await json(vera('/api/privacy'))).badges,[]);
+  for(const badge of ['premium','wave','founder','friend','review'])for(const shown of [true,false])
+    assert.equal((await vera('/api/privacy',{badge,shown})).status,403,badge+' '+shown);
+  assert.equal((await vera('/api/admin/creator-badge',{person:null,granted:true})).status,403);
+  assert.equal((await vera('/api/admin/creator-badge',{person:null,granted:true,badge:'friend'})).status,403);
+  const {accountId:veraId}=await json(vera('/api/profile'));
+  assert.equal((await vera('/api/premium/grant',{person:'vera_test',days:30,accountId:veraId})).status,403);
+  assert.equal((await vera('/api/listening',{accountId:veraId,reviewSeen:true,offset:0})).status,403);
+  const bare=await json(anna('/api/people/vera_test'));
+  assert.deepEqual([...plain.map(key=>bare[key]),bare.reviewBadge],[false,false,false,false,false,0]);
+  assert.equal(env.DB.prepare("SELECT count(*) AS n FROM seele_privacy WHERE account_id=? AND hidden_badges<>''").bind(idOf('vera_test')).all().results[0].n,0);
+  // Есть один значок — остальные всё равно недоступны
+  assert.equal((await anna('/api/privacy',{badge:'premium',shown:true})).status,403);
+  // Скрытый значок не виден ни в профиле, ни в чате; владельческие права и остальное не меняются
+  assert.deepEqual((await json(anna('/api/privacy'))).badges,[{kind:'friend',shown:true}]);
+  assert.equal((await anna('/api/privacy',{badge:'crown',shown:false})).status,400);
+  assert.equal((await json(vera('/api/people/anna_test'))).seeleFriend,true);
+  assert.equal((await json(vera('/api/people/anna_test'))).granted,undefined);
+  const before=(await json(anna('/api/privacy'))).searchable;
+  assert.deepEqual((await json(anna('/api/privacy',{badge:'friend',shown:false}))).badges,[{kind:'friend',shown:false}]);
+  assert.equal((await json(anna('/api/privacy'))).searchable,before);
+  assert.equal((await json(vera('/api/people/anna_test'))).seeleFriend,false);
+  assert.equal((await json(anna('/api/profile'))).seeleFriend,false);
+  await chat.say(a,{type:'profile'});
+  assert.deepEqual(v.last('person').person.marks,[]);
+  await anna('/api/privacy',{searchable:true});
+  assert.deepEqual((await json(anna('/api/privacy',{badge:'friend',shown:true}))).badges,[{kind:'friend',shown:true}]);
+  assert.equal((await json(vera('/api/people/anna_test'))).seeleFriend,true);
   // Старая ссылка не обходит скрытие, а после удаления аватарки ничего не показывает
   await anna('/api/people/vera_test',{avatarHidden:true});
   assert.deepEqual([await bytes(vera,avatar),await bytes(vera,next)],[404,404]);

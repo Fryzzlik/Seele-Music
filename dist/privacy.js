@@ -1,3 +1,4 @@
+import {badgeIcon,badgeNames} from './premium-ui-199.js';
 // «Конфиденциальность» в настройках: кто видит подписчиков, поиск, скрытая аватарка и чёрный список.
 async function request(path,body) {
   const options={credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(12000)};
@@ -36,6 +37,9 @@ export function bindPrivacy(box,{esc,icon,toast,openPerson,onChange=()=>{}}) {
     box.innerHTML=toggle('followers','Мои подписчики видны всем','Если выключить, список подписчиков сможешь открыть только ты.',state.followers==='all')+
       toggle('searchable','Меня можно найти в поиске','Если выключить, другие не найдут тебя по нику и @юзернейму. В чатах и комнатах ты останешься.',state.searchable)+
       toggle('leaderboard','Показывать меня в таблице лидеров','Если выключить, тебя не будет в таблице, а место в профиле пропадёт. Время прослушивания продолжит считаться.',state.leaderboard)+
+      (state.badges?.length?'<h3 class="privacy-title">Мои значки</h3><p class="studio-note">Выключенный значок не увидит никто. Включить обратно можно в любой момент.</p>'+
+        state.badges.map(({kind,shown:on,year})=>'<button type="button" class="privacy-switch" role="switch" data-badge-kind="'+kind+'" aria-checked="'+on+'"><span><b>'+badgeIcon(kind,year)+badgeNames[kind]+(year?' '+year:'')+'</b></span>'+
+          '<i class="toggle'+(on?' on':'')+'" aria-hidden="true"></i></button>').join(''):'')+
       Object.entries(lists).map(([key,text])=>'<button type="button" class="outline-button privacy-more" data-privacy-list="'+key+'" aria-expanded="'+(shown===key)+'">'+
         '<span>'+text.title+'</span> <b>'+state[key].length+'</b></button>'+(shown===key?listView(key):'')).join('');
   }
@@ -59,6 +63,17 @@ export function bindPrivacy(box,{esc,icon,toast,openPerson,onChange=()=>{}}) {
     if(!target || target.type==='submit')return;
     const {privacy,privacyList,privacyOpen,privacyUndo,key}=target.dataset;
     if(target.hasAttribute('data-privacy-retry')){load();return;}
+    const kind=target.dataset.badgeKind;
+    if(kind){
+      change(async()=>{
+        Object.assign(state,await request('/api/privacy',{badge:kind,shown:!state.badges.find(item=>item.kind===kind).shown}));
+        document.dispatchEvent(new CustomEvent('seele-badges-change'));
+        if(!box.isConnected)return;
+        render();
+        box.querySelector('[data-badge-kind="'+kind+'"]')?.focus({preventScroll:true});
+      });
+      return;
+    }
     if(privacyList){shown=shown===privacyList?'':privacyList;render();return;}
     if(privacyOpen){openPerson(privacyOpen);return;}
     if(privacyUndo){

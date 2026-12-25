@@ -1,7 +1,7 @@
-import {prepareAvatar,prepareBanner} from './listener.js?v=15';
+import {prepareAvatar,prepareBanner} from './listener.js?v=16';
 import {cropImage} from './crop.js?v=2';
-import {createPremiumViews,activeLook,badge,founderLabel,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-198.js';
-import {blocksChanged,bindPrivacy} from './privacy-3.js';
+import {createPremiumViews,activeLook,badge,founderLabel,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-199.js';
+import {blocksChanged,bindPrivacy} from './privacy-4.js';
 
 function periodText(milliseconds) {
   const minutes=Math.floor(milliseconds/60000), hours=Math.floor(minutes/60);
@@ -178,15 +178,16 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     invalid_avatar:'Не удалось обработать аватарку.',premium_required:'Оформление профиля доступно с Premium.',invalid_style:'Не удалось сохранить оформление.',invalid_banner:'Не удалось обработать баннер. Попробуй картинку поменьше.'};
 
   function badgeAdmin(person) {
+    const granted=person.granted||{};
     return '<section class="listener-card creator-badge-admin"><h2>Значки</h2><div class="badge-grants"><button type="button" class="outline-button" data-badge="wave">'+
-      (person.manualCreatorBadge?'Забрать значок «На волне»':'Выдать значок «На волне»')+'</button>'+
-      (person.self===false?'<button type="button" class="outline-button" data-badge="friend">'+(person.seeleFriend?'Забрать значок друга':'Выдать значок друга')+'</button>':'')+'</div>'+
+      (granted.wave?'Забрать значок «На волне»':'Выдать значок «На волне»')+'</button>'+
+      (person.self===false?'<button type="button" class="outline-button" data-badge="friend">'+(granted.friend?'Забрать значок друга':'Выдать значок друга')+'</button>':'')+'</div>'+
       '<p class="page-status" role="status" id="creator-badge-status" hidden></p></section>';
   }
   function bindBadgeAdmin(person,key,reload) {
     const message=page.querySelector('#creator-badge-status');
     for(const button of page.querySelectorAll('[data-badge]'))button.addEventListener('click',async()=>{
-      const friend=button.dataset.badge==='friend', granted=!(friend?person.seeleFriend:person.manualCreatorBadge);
+      const friend=button.dataset.badge==='friend', granted=!(friend?person.granted?.friend:person.granted?.wave);
       button.disabled=true;
       try {
         const response=await fetch('/api/admin/creator-badge',{method:'POST',

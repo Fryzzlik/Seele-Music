@@ -134,6 +134,20 @@
       "when": 1798502400000,
       "tag": "0034_friends",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1798588800000,
+      "tag": "0035_review_badges",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1798675200000,
+      "tag": "0036_hidden_badges",
+      "breakpoints": true
     }
   ]
 }

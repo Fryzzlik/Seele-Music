@@ -79,10 +79,20 @@ async function relatedPeople(db,sql,me) {
   ).bind('Без имени',me).all()).results||[];
   return Promise.all(rows.map(personCard));
 }
-// Настройки конфиденциальности: GET — всё сразу, POST — изменить followers, searchable или leaderboard.
-async function privacySettings(request,url,db,account) {
+// Настройки конфиденциальности: GET — всё сразу, POST — изменить followers, searchable, leaderboard или показ одного значка (badge, shown).
+async function privacySettings(request,url,db,account,ownerId) {
   if(request.method==='POST') {
     const input=await accessInput(request,url);
+    if(input?.badge!==undefined) {
+      if(!badgeKinds.includes(input.badge) || typeof input.shown!=='boolean')return accessReply({error:'invalid_request'},400);
+      // Переключать можно только свои значки: сама настройка ничего не выдаёт, но и чужого в ней быть не должно.
+      if(!(await ownBadges(db,account.id,ownerId)).some(item=>item.kind===input.badge))return accessReply({error:'badge_missing'},403);
+      const hidden=((await hiddenBadges(db,[account.id])).get(account.id)||[]).filter(kind=>kind!==input.badge);
+      if(!input.shown)hidden.push(input.badge);
+      await db.prepare('INSERT INTO seele_privacy(account_id,hidden_badges) VALUES (?,?) ON CONFLICT(account_id) DO UPDATE SET hidden_badges=excluded.hidden_badges')
+        .bind(account.id,hidden.join()).run();
+      return accessReply({badges:await ownBadges(db,account.id,ownerId)});
+    }
     const followers=input?.followers, searchable=input?.searchable, leaderboard=input?.leaderboard;
     if(!input || (followers===undefined && searchable===undefined && leaderboard===undefined) || (followers!==undefined && followers!=='all' && followers!=='me') ||
       (searchable!==undefined && typeof searchable!=='boolean') || (leaderboard!==undefined && typeof leaderboard!=='boolean'))return accessReply({error:'invalid_request'},400);
@@ -93,10 +103,11 @@ async function privacySettings(request,url,db,account) {
     return accessReply(await privacyOf(db,account.id));
   }
   if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
-  const [privacy,blocked,avatarHidden]=await Promise.all([
+  const [privacy,blocked,avatarHidden,badges]=await Promise.all([
     privacyOf(db,account.id),
     relatedPeople(db,'SELECT blocked AS id,created FROM seele_blocks WHERE blocker=?',account.id),
-    relatedPeople(db,'SELECT viewer AS id,created FROM seele_avatar_hidden WHERE account_id=?',account.id)
+    relatedPeople(db,'SELECT viewer AS id,created FROM seele_avatar_hidden WHERE account_id=?',account.id),
+    ownBadges(db,account.id,ownerId)
   ]);
-  return accessReply({...privacy,blocked,avatarHidden});
+  return accessReply({...privacy,blocked,avatarHidden,badges});
 }

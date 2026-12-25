@@ -1,10 +1,11 @@
+import {reviewMark} from './premium-ui-199.js';
 // «Итоги года»: обложка на главной и в профиле появляется сама с 15 по 31 декабря, начиная с 2027 года.
 // Открыт ли показ, решает сервер; здесь дата проверяется заранее, чтобы весь год не отправлять лишних запросов.
 export function reviewYear(date=new Date()) {
   const year=date.getMonth()===11 && date.getDate()>=15?date.getFullYear():0;
   return year>=2027?year:0;
 }
-export function createYearReview({session,icon,escape,art}) {
+export function createYearReview({session,icon,escape,art,onBadge}) {
   const lang=document.documentElement.lang||undefined;
   const number=value=>new Intl.NumberFormat(lang).format(value);
   const minutes=ms=>number(Math.round(ms/60000))+' мин';
@@ -66,7 +67,7 @@ export function createYearReview({session,icon,escape,art}) {
       '<p class="year-sub">Трек каждого месяца</p><ol class="year-list months">'+data.months.map(item=>'<li><b>'+escape(monthName(item.month,'short'))+'</b><span>'+escape(item.title)+'<small>'+escape(item.artist)+'</small></span></li>').join('')+'</ol>');
     list.push(back(track)+'<p class="year-kicker">Твой <i>'+data.year+'</i> в Seele</p><div class="year-total"><div class="year-total-art">'+data.artists.slice(0,3).map(item=>'<span>'+picture(item,'person')+'</span>').join('')+'</div><dl>'+
       [['Исполнитель года',artist?.name],['Трек года',track?.title],['Жанр года',genre?.name],['Время с музыкой',minutes(data.ms)]].filter(row=>row[1])
-        .map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+escape(value)+'</dd></div>').join('')+'</dl></div><p class="year-lead">Спасибо, что был с нами</p>');
+        .map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+escape(value)+'</dd></div>').join('')+'</dl></div><p class="year-lead">Спасибо, что был с нами</p><p class="year-reward" hidden></p>');
     return list;
   }
 
@@ -79,7 +80,13 @@ export function createYearReview({session,icon,escape,art}) {
       '<button type="button" class="year-close" aria-label="Закрыть">'+icon('x')+'</button><div class="year-slide" aria-live="polite"></div>'+
       '<div class="year-nav"><button type="button" class="outline-button" data-step="-1">Назад</button><button type="button" class="primary-button" data-step="1"></button></div>';
     const slide=view.querySelector('.year-slide'), [back,next]=view.querySelectorAll('[data-step]'), steps=view.querySelector('.year-steps').children;
-    let at=0;
+    let at=0, reward=null, earned=0;
+    // Последний экран открыт — итоги досмотрены, сервер даёт значок.
+    function finish() {
+      const line=slide.querySelector('.year-reward');
+      reward ||= session.reviewSeen().then(result=>{earned=result.reviewBadge||0;}).catch(()=>{reward=null;});
+      reward.then(()=>{if(earned && line){line.innerHTML='<span>Теперь у тебя в профиле есть значок</span>'+reviewMark(earned);line.hidden=false;}});
+    }
     function show(index) {
       if(index>=list.length){view.close();return;}
       at=Math.max(0,index);
@@ -90,6 +97,7 @@ export function createYearReview({session,icon,escape,art}) {
       slide.scrollTop=0;
       for(let i=0;i<steps.length;i++)steps[i].classList.toggle('done',i<=at);
       back.style.visibility=at?'':'hidden';
+      if(at===list.length-1)finish();
       next.textContent=at===list.length-1?'Готово':at?'Дальше':'Смотреть';
     }
     back.addEventListener('click',()=>show(at-1));
@@ -111,7 +119,7 @@ export function createYearReview({session,icon,escape,art}) {
       event.preventDefault();event.stopPropagation();
       show(event.key==='ArrowLeft'?at-1:Math.min(at+1,list.length-1));
     });
-    view.addEventListener('close',()=>{view.remove();before?.focus?.({preventScroll:true});});
+    view.addEventListener('close',()=>{view.remove();if(earned)onBadge?.();before?.focus?.({preventScroll:true});});
     document.body.append(view);
     show(0);
     view.showModal();

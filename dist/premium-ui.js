@@ -38,15 +38,23 @@ export function activeLook(person) {
 const crown='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 16.6 4 8.2l4.4 3.1L12 5.6l3.6 5.7L20 8.2l-1.2 8.4Z"/></svg>';
 const waveStar='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6c1 5.4 3 7.4 8.4 8.4-5.4 1-7.4 3-8.4 8.4-1-5.4-3-7.4-8.4-8.4 5.4-1 7.4-3 8.4-8.4Z"/></svg>';
 const heart='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.2S4.8 15 4.8 9.9A3.9 3.9 0 0 1 12 7.8a3.9 3.9 0 0 1 7.2 2.1c0 5.1-7.2 9.3-7.2 9.3Z"/></svg>';
+// «Итоги года»: логотип Seele и год на ровном синем круге.
+const reviewArt=year=>'<svg viewBox="0 0 48 48" aria-hidden="true"><g fill="#3454f5"><circle cx="24" cy="24" r="24"/><circle cx="30" cy="17.5" r="12" fill="#8ea0ff"/><circle cx="25.5" cy="17.5" r="12.6"/>'+
+  '<circle cx="25.5" cy="17.5" r="12" fill="#c3cdff"/><circle cx="21" cy="17.5" r="12.6"/><circle cx="21" cy="17.5" r="12" fill="#fff"/><g transform="translate(13.6 11.6) scale(.69)"><path d="M0 1.6v13.8a1.4 1.4 0 0 0 2.2 1.1l9-6.9a1.4 1.4 0 0 0 0-2.2l-9-6.9A1.4 1.4 0 0 0 0 1.6Z"/><rect x="12.4" y="5" width="2.5" height="7" rx="1.25"/><rect x="16" y="2.4" width="2.5" height="12.2" rx="1.25"/><rect x="19.6" width="2.5" height="17" rx="1.25"/></g></g>'+
+  '<text x="24" y="41.5" text-anchor="middle" fill="#fff">'+Number(year)+'</text></svg>';
+export const reviewMark=year=>'<span class="mark mark-review" role="img" aria-label="Итоги года" title="Итоги года">'+reviewArt(year)+'</span>';
+export const badgeNames={premium:'Premium',wave:'На волне',founder:'Создатель Seele',friend:'Друг создателя Seele',review:'Итоги года'};
+export const badgeIcon=(kind,year)=>badge(kind==='review'?{reviewBadge:year}:{marks:[kind]});
 const mark=(kind,label,title,glyph)=>'<span class="mark mark-'+kind+'" role="img" aria-label="'+label+'" title="'+title+'">'+glyph+'</span>';
 export const founderLabel=person=>person?.seeleFounder?'<span class="person-founder">'+crown+'<span>Создатель Seele</span></span>':'';
 export function badge(person,{founder='icon'}={}) {
   const marks=person?.marks||[];
   const has=(field,name)=>person?.[field]||marks.includes(name);
-  const badges=(has('premium','premium')?'<span class="premium-badge" role="img" aria-label="Premium" title="Seele Premium"></span>':'')+
+  const badges=(has('premium','premium') && !person.premiumHidden?'<span class="premium-badge" role="img" aria-label="Premium" title="Seele Premium"></span>':'')+
     (has('popularCreator','wave')?mark('wave','На волне',person.manualCreatorBadge?'На волне · Выдан владельцем Seele':marks.length?'На волне':'На волне · 50 слушателей за месяц',waveStar):'')+
     (has('seeleFriend','friend')?mark('friend','Друг создателя Seele','Друг создателя Seele',heart):'')+
-    (has('seeleFounder','founder')?founder==='label'?founderLabel(person):founder==='icon'?mark('founder','Создатель Seele','Создатель Seele',crown):'':'');
+    (has('seeleFounder','founder')?founder==='label'?founderLabel(person):founder==='icon'?mark('founder','Создатель Seele','Создатель Seele',crown):'':'')+
+    (person?.reviewBadge?reviewMark(person.reviewBadge):'');
   return badges?'<span class="profile-badges">'+badges+'</span>':'';
 }
 // Старая открытая версия плеера импортирует это имя.

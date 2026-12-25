@@ -112,6 +112,13 @@ test('the year in review opens on 15 December 2027 and counts only its year',asy
   assert.equal(review.trackCount,2);assert.equal(review.plays,9);
   assert.deepEqual(review.tracks.map(item=>[item.title,item.ms,item.plays]),[['a',900000,6],['b',600000,3]]);
   assert.deepEqual(review.months.map(item=>[item.month,item.title,item.ms]),[[202701,'a',600000],[202707,'b',900000]]);
+  // Значок в профиле: только в дни показа и только тем, у кого есть итоги
+  const seen=async(time,body={accountId,reviewSeen:true,offset:180})=>{Date.now=()=>time;try {return await handler.fetch(new Request('https://x.test/api/listening',{method:'POST',headers:{'oai-authenticated-user-id':'owner',Origin:'https://x.test','Content-Type':'application/json'},body:JSON.stringify(body)}),own);} finally {Date.now=real;}};
+  assert.equal((await seen(Date.UTC(2027,11,14,9))).status,403);
+  assert.equal((await at(open,'/api/profile')).reviewBadge,0);
+  assert.deepEqual(await (await seen(open)).json(),{reviewBadge:2027});
+  assert.equal((await seen(open)).status,200);
+  assert.equal((await at(Date.UTC(2028,5,1),'/api/profile')).reviewBadge,2027); // остаётся навсегда
   assert.equal((await at(Date.UTC(2027,11,31,9))).year,2027);
   assert.equal((await at(Date.UTC(2027,5,1),'/api/listening?year=1&preview=1')).year,0); // раньше срока не видно никому
 });

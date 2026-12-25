@@ -16,21 +16,21 @@ import {watchWinterTheme,winterPreference,setWinterPreference} from './winter.js
 import {playWinterChime} from './winter-sound.js?v=1';
 import {bindCredentialSettings} from './credentials.js';
 import {bindAccountSwitcher} from './accounts.js';
-import {bindPrivacy} from './privacy-3.js';
+import {bindPrivacy} from './privacy-4.js';
 import {settingsIndex,settingsSection} from './settings-menu-3.js';
 import {createLastSession} from './last-session.js?v=2';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
-import {createRooms} from './rooms-13.js';
+import {createRooms} from './rooms-14.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute} from './routes-4.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
 import {createLyricsView} from './lyrics.js?v=5';
-import {createYearReview} from './year-review.js?v=2';
-import {createListenerSession} from './listener.js?v=15';
-import {createListenerViews} from './listener-ui-207.js';
-import {badge as personBadges} from './premium-ui-198.js';
+import {createYearReview} from './year-review.js?v=3';
+import {createListenerSession} from './listener.js?v=16';
+import {createListenerViews} from './listener-ui-208.js';
+import {badge as personBadges} from './premium-ui-199.js';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-209.js';
 import {afterSorting,bindTrackOrder,cancelSorting,moveTrack,orderFiles,saveFilesOrder,sortingTracks} from './track-order.js?v=2';
@@ -282,7 +282,9 @@ const listener=createListenerSession({
   onExpired:()=>lockPlayer(useSectionUrls && playerRoute(location.pathname)?
     '/login?next='+encodeURIComponent(location.pathname+location.search):'/login')
 });
-const yearReview=createYearReview({session:listener,icon,escape:esc,art:artUrl});
+// Человек скрыл или показал свой значок: чат и комната обновляют его сразу.
+document.addEventListener('seele-badges-change',()=>rooms.profileChanged());
+const yearReview=createYearReview({session:listener,icon,escape:esc,art:artUrl,onBadge:()=>{if(view.name==='profile')listenerViews.profilePage();}});
 const listenerViews=createListenerViews({yearReview,page,session:listener,art:artUrl,head,icon,escape:esc,signOut:signOutMember,syncLikes:openAccount,
   rows:(list,scope)=>{playScopes[scope]=list;return rows(list,scope);},go,toast:message=>toast(message),onOwnProfile:handle=>{
     ownHandle=handle||'';

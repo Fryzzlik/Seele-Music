@@ -57,36 +57,75 @@ async function friendSet(db,ids) {
   const {results}=await db.prepare('SELECT account_id FROM seele_friends WHERE account_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all();
   return new Set(results.map(row=>row.account_id));
 }
+// Значки, которые человек сам скрыл в «Конфиденциальности»: их не видит никто.
+const badgeKinds=['premium','wave','founder','friend','review'];
+async function hiddenBadges(db,ids) {
+  const {results}=await db.prepare("SELECT account_id,hidden_badges FROM seele_privacy WHERE hidden_badges<>'' AND account_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all();
+  return new Map(results.map(row=>[row.account_id,row.hidden_badges.split(',')]));
+}
+// premium — действует ли подписка (от неё зависит оформление), premiumHidden — скрыт только её значок.
+function withoutHidden(state,hidden=[]) {
+  const shown={...state};
+  if(hidden.includes('premium'))shown.premiumHidden=true;
+  if(hidden.includes('wave'))Object.assign(shown,{popularCreator:false,manualCreatorBadge:false});
+  if(hidden.includes('founder'))shown.seeleFounder=false;
+  if(hidden.includes('friend'))shown.seeleFriend=false;
+  if(hidden.includes('review'))shown.reviewBadge=0;
+  return shown;
+}
 // Все значки людей сразу: возвращает функцию «id → значки».
 async function badgesOf(db,ids,ownerId) {
-  const [premium,popular,founders,friends]=await Promise.all([premiumSet(db,ids),popularCreators(db,ids),founderSet(db,ids,ownerId),friendSet(db,ids)]);
-  return id=>({premium:premium.has(id),...creatorBadgeState(popular,id),seeleFounder:founders.has(id),seeleFriend:friends.has(id)});
+  const [premium,popular,founders,friends,hidden]=await Promise.all([premiumSet(db,ids),popularCreators(db,ids),founderSet(db,ids,ownerId),friendSet(db,ids),hiddenBadges(db,ids)]);
+  return id=>withoutHidden({premium:premium.has(id),...creatorBadgeState(popular,id),seeleFounder:founders.has(id),seeleFriend:friends.has(id)},hidden.get(id));
+}
+// Значки одного человека для профиля. granted — что выдано на самом деле, это нужно кнопкам владельца.
+async function profileBadges(db,id,ownerId,admin) {
+  const [popular,founders,friends,review,hidden]=await Promise.all([popularCreators(db,[id]),founderSet(db,[id],ownerId),friendSet(db,[id]),reviewBadge(db,id),hiddenBadges(db,[id])]);
+  const state={...creatorBadgeState(popular,id),seeleFounder:founders.has(id),seeleFriend:friends.has(id),reviewBadge:review};
+  return {...withoutHidden(state,hidden.get(id)),...(admin?{granted:{wave:state.manualCreatorBadge,friend:state.seeleFriend}}:{})};
+}
+// Для настроек: какие значки у человека есть и какие из них скрыты.
+async function ownBadges(db,id,ownerId) {
+  const [premium,popular,founders,friends,review,hidden]=await Promise.all([premiumSet(db,[id]),popularCreators(db,[id]),founderSet(db,[id],ownerId),friendSet(db,[id]),reviewBadge(db,id),hiddenBadges(db,[id])]);
+  const has={premium:premium.has(id),wave:popular.has(id),founder:founders.has(id),friend:friends.has(id),review:review>0};
+  return badgeKinds.filter(kind=>has[kind]).map(kind=>({kind,shown:!hidden.get(id)?.includes(kind),...(kind==='review'?{year:review}:{})}));
 }
 // То же коротким списком для чата и комнат.
 async function marksOf(db,ids,ownerId) {
   const badges=await badgesOf(db,ids,ownerId).catch(()=>()=>({}));
   return id=>{
     const state=badges(id);
-    return [state.premium&&'premium',state.popularCreator&&'wave',state.seeleFounder&&'founder',state.seeleFriend&&'friend'].filter(Boolean);
+    return [state.premium&&!state.premiumHidden&&'premium',state.popularCreator&&'wave',state.seeleFounder&&'founder',state.seeleFriend&&'friend'].filter(Boolean);
   };
+}
+// Значок «Итоги 2027» в профиле: у тех, кто досмотрел итоги года до конца. Показываем последний год.
+async function reviewBadge(db,id) {
+  const row=await db.prepare('SELECT max(year) AS year FROM seele_review_badges WHERE account_id=?').bind(id).first();
+  return row?.year||0;
+}
+async function reviewSeen(input,db,account) {
+  const year=reviewYear(localDay(Date.now(),zoneOffset(input.offset)));
+  const heard=year && await db.prepare('SELECT coalesce(sum(listening_ms),0) AS ms FROM volna_listening_days WHERE account_id=? AND day>=? AND day<?')
+    .bind(account.id,Date.UTC(year,0,1)/86400000,Date.UTC(year+1,0,1)/86400000).first();
+  if(!year || heard.ms<600000)return accessReply({error:'review_closed'},403);
+  await db.prepare('INSERT INTO seele_review_badges (account_id,year) VALUES (?,?) ON CONFLICT DO NOTHING').bind(account.id,year).run();
+  return accessReply({reviewBadge:year});
 }
 async function listenerSnapshot(db,account,ownerId,includeRank=true) {
   const row=await listenerView(db).prepare(
     'SELECT nickname,avatar_key,listening_ms,handle,bio,banner_key,pinned_json,style_json FROM volna_listener_profiles WHERE account_id=?'
   ).bind(account.id).first();
-  const [premium,ranking,popular,followers,releases,founders,friends]=await Promise.all([
+  const [premium,ranking,badges,followers,releases]=await Promise.all([
     premiumState(db,account.id),
     includeRank?listenerRank(db,account.id,ownerId,row?.listening_ms||0).catch(()=>({rank:null,ranked:0})):null,
-    popularCreators(db,[account.id]),
+    profileBadges(db,account.id,ownerId,account.admin),
     includeRank?listenerFollowState(db,account.id,account.id,ownerId):null,
-    includeRank?releasedTracks(db,account.id,account):null,
-    founderSet(db,[account.id],ownerId),friendSet(db,[account.id])
+    includeRank?releasedTracks(db,account.id,account):null
   ]);
   return accessReply({
     accountId:account.id,
     admin:account.admin,
-    seeleFounder:founders.has(account.id),
-    seeleFriend:friends.has(account.id),
+    ...badges,
     nickname:row?.nickname || account.name?.slice(0,40) || 'Владелец',
     avatar:avatarLink(row?.avatar_key),
     listeningMs:row?.listening_ms || 0,
@@ -98,7 +137,6 @@ async function listenerSnapshot(db,account,ownerId,includeRank=true) {
     ...ranking,
     ...(followers?{followerCount:followers.followerCount}:{}),
     premium:premium.active,
-    ...creatorBadgeState(popular,account.id),
     premiumUntil:premium.until,
     style:parseStyle(row?.style_json),
     serverTime:Date.now()
@@ -343,6 +381,7 @@ async function recordListening(request,url,db,account) {
   const input=await accessInput(request,url,32768);
   if(!input)return accessReply({error:'invalid_request'},400);
   if(input.accountId!==account.id)return accessReply({error:'account_changed'},409);
+  if(input.reviewSeen===true)return reviewSeen(input,db,account);
   const {endedAt,milliseconds}=input, now=Date.now();
   if(!Number.isSafeInteger(endedAt) || !Number.isSafeInteger(milliseconds) || milliseconds<100 ||
     milliseconds>185000 || endedAt>now+2500 || endedAt<now-45000) {
@@ -546,15 +585,14 @@ async function personProfile(request,url,db,account,ownerId) {
   const [privacy,relation]=await Promise.all([privacyOf(db,row.account_id),relationOf(db,account.id,row.account_id)]);
   // Кто тебя заблокировал, того профиль не открывается. Владельцу сайта он нужен для управления.
   if(relation.blockedMe && !account.admin)return accessReply({error:'not_found'},404);
-  const [popular,followers,rank,look,releases,founders,friends]=await Promise.all([
-    popularCreators(db,[row.account_id]),listenerFollowState(db,row.account_id,account.id,ownerId),
+  const [badges,followers,rank,look,releases]=await Promise.all([
+    profileBadges(db,row.account_id,ownerId,!!account.admin),listenerFollowState(db,row.account_id,account.id,ownerId),
     listenerRank(db,row.account_id,ownerId,row.listening_ms||0),premiumLook(db,row.account_id,!!account.admin),
-    releasedTracks(db,row.account_id,account),founderSet(db,[row.account_id],ownerId),friendSet(db,[row.account_id])
+    releasedTracks(db,row.account_id,account)
   ]);
   return accessReply({...await personCard(row),banner:bannerLink(row.banner_key),pinned:pinnedTracks(row.pinned_json),releases,
-    seeleFounder:founders.has(row.account_id),seeleFriend:friends.has(row.account_id),
     listeningMs:row.listening_ms||0,self:row.account_id===account.id,...rank,...followers,
     blocked:relation.blocked,avatarHidden:relation.avatarHidden,
     followersVisible:row.account_id===account.id || (privacy.followers==='all' && !relation.blockedMe),
-    ...creatorBadgeState(popular,row.account_id),...look});
+    ...badges,...look});
 }

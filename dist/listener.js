@@ -203,6 +203,7 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
       await flush();
       return request('/api/listening?year=1&offset='+-new Date().getTimezoneOffset());
     },
+    reviewSeen:()=>request('/api/listening',{accountId:profile.accountId,reviewSeen:true,offset:-new Date().getTimezoneOffset()}),
     async trackTime(track) {
       const key=trackKey(track).slice(0,200);
       await sending; // время, которое прямо сейчас уходит на сервер, тоже должно попасть в ответ
