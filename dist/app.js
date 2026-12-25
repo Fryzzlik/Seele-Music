@@ -18,7 +18,7 @@ import {bindCredentialSettings} from './credentials.js';
 import {bindAccountSwitcher} from './accounts.js';
 import {bindPrivacy} from './privacy-3.js';
 import {settingsIndex,settingsSection} from './settings-menu-3.js';
-import {createLastSession} from './last-session.js';
+import {createLastSession} from './last-session.js?v=2';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
 import {createRooms} from './rooms-12.js';
@@ -106,7 +106,7 @@ function openNow() {
 }
 function nextUp() {
   if(data.shuffle && !playback.likedShuffle)return null;
-  return playback.queue[playback.index+1] || null;
+  return playback.queue[playback.index+1] || (loopsQueue()?playback.queue[0]:null);
 }
 // На телефоне полноэкранный плеер и меню трека тоже закрываются свайпом вниз.
 bindSheetSwipe(nowView,{close:()=>closeNow(),bar:'.now-top'});
@@ -1533,14 +1533,27 @@ function rememberSession(state=audio.state,force=false) {
   if(playback.resume || !playback.current || !state.mode && !playback.loading || rooms.active())return;
   lastSession.save({track:playback.current,queue:playback.queue,index:playback.index,
     time:playback.loading?0:state.time||0,total:state.total||0,
-    wave:playback.wave,waveMode:playback.waveMode,likedShuffle:playback.likedShuffle,context:playback.context||''},{force});
+    wave:playback.wave,waveMode:playback.waveMode,likedShuffle:playback.likedShuffle,loop:!!playback.loop,context:playback.context||''},{force});
 }
 // При запуске показываем песню, на которой человек остановился. Сама она не включается: ждёт ▶.
+function savedQueue(saved) {
+  const part=visibleTracks(saved.queue);
+  if(!part.length || !(saved.size>part.length))return part;
+  // Длинный список целиком берём из лайков или плейлиста, если он с тех пор не менялся.
+  for(const tracks of [data.likes,...data.playlists.map(item=>item.tracks)]) {
+    if(tracks.length<saved.size)continue;
+    const list=uniqueTracks(visibleTracks(tracks));
+    if(list.length===saved.size && part.every((track,index)=>sameTrack(track,list[saved.start+index])))return list;
+  }
+  return part;
+}
 function restoreSession() {
   const saved=playback.current?null:lastSession.load();
   const track=saved && supportedTrack(saved.track);
   if(!track)return;
-  playback.queue=visibleTracks(saved.queue);
+  playback.queue=savedQueue(saved);
+  // От длинного списка сохранилась только часть: по кругу её не гоняем.
+  playback.loop=!!saved.loop && playback.queue.length>=(saved.size||0);
   const at=playback.queue.findIndex(item=>sameTrack(item,track));
   if(at<0)playback.queue.unshift(track);
   playback.index=Math.max(0,at);
@@ -2137,6 +2150,12 @@ function setQueue(track,list) {
   const at=playback.queue.findIndex(item=>sameTrack(item,track));
   if(at<0)playback.queue.unshift(track);
   playback.index=Math.max(0,at);
+  playback.loop=true;
+}
+// Список (лайки, плейлист, файлы, альбом) закончился — играет сначала. Волна, комната и поиск отдельных песен идут как раньше.
+function loopsQueue() {
+  return !!playback.loop && !playback.wave && !rooms.active() && playback.queue.length>1 &&
+    !(playback.fromSearch && !playback.fromCollection);
 }
 function sourceSignal(signal,timeout) {
   const deadline=AbortSignal.timeout(timeout);
@@ -3056,7 +3075,8 @@ function followingTrack() {
     return {track:queue[next],index:next};
   }
   const next=queue.findIndex((track,i)=>i>index && (!playback.wave || (!isRejected(track)&&!sameTrack(track,current))));
-  return next<0?null:{track:queue[next],index:next};
+  if(next>=0)return {track:queue[next],index:next};
+  return loopsQueue()?{track:queue[0],index:0}:null;
 }
 async function advance(direction,{automatic=false,mediaControl=false}={}) {
   if(rooms.onAdvance(direction,automatic))return;
@@ -3743,6 +3763,7 @@ async function remoteCommand(command,from) {
       const queue=(Array.isArray(command.queue)?command.queue:[]).slice(0,60).map(cleanRemoteTrack).filter(Boolean);
       cancelWave();
       setQueue(track,queue.length?queue:[track]);
+      playback.loop=queue.length<60; // с другого устройства приходит не больше 60 треков
       playback.context='С устройства «'+(from.name||'')+'»';
       toast('Включено с «'+(from.name||'другого устройства')+'»');
       await startTrack(track);
@@ -4136,7 +4157,7 @@ function addLikes(list) {
 function playCollection(list,fromSearch=false) {
   list=visibleTracks(list);
   if (!list.length) {toast('В плейлисте пока нет треков');return;}
-  cancelWave();setQueue(list[0],list);playback.fromSearch=fromSearch;startTrack(list[0]);
+  cancelWave();setQueue(list[0],list);playback.fromSearch=fromSearch;playback.fromCollection=true;startTrack(list[0]);
 }
 function playShuffledLikes() {
   const cycle=shuffleCycle(uniqueTracks(visibleTracks(data.likes)),audio.state.isPlaying?playback.current:null,sameTrack);
@@ -4491,6 +4512,7 @@ document.addEventListener('click',async event => {
       cancelWave();
       setQueue(track,playScopes[scope] || [track]);
       playback.fromSearch=view.name==='search';
+      playback.fromCollection=!!search.collection;
       playback.context=({likes:'Любимые',history:'История',search:'Поиск',library:'Медиатека',
         playlist:data.playlists.find(p=>p.id===view.playlist)?.name||'Плейлист'})[view.name]||'';
       startTrack(track);

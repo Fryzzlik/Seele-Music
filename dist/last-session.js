@@ -17,7 +17,7 @@ export function createLastSession(profile,{storage=globalThis.localStorage}={}) 
     const key=[track.id,index,queue.length,part.at(-1)?.id,extra.wave].join('|');
     if(key!==written) {
       written=key;
-      write(base,{track,queue:part,index:Math.max(0,index-start),...extra});
+      write(base,{track,queue:part,index:Math.max(0,index-start),start,size:queue.length,...extra});
     }
     if(!force && place.id===track.id && Math.abs(place.time-time)<step)return;
     place={id:track.id,time};
