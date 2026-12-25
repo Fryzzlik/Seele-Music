@@ -5,7 +5,7 @@ export const styleChoices = {
   layout:{dock:'Док снизу',side:'Меню слева'},
   density:{cozy:'Просторно',compact:'Компактно'},
   font:{onest:'Onest',system:'Системный',mono:'Моно'},
-  artwork:{halftone:'Растр',original:'Оригинал',monochrome:'Ч/б'},
+  artwork:{halftone:'Растр',dots:'Растр везде',original:'Оригинал',monochrome:'Ч/б'},
   align:{left:'Слева',center:'По центру'},
   scale:{small:'Малая',normal:'Обычная',large:'Большая'},
   player:{glass:'Стекло',solid:'Матовый',line:'Минимальный'},
