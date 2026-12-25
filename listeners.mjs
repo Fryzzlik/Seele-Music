@@ -57,45 +57,47 @@ async function friendSet(db,ids) {
   const {results}=await db.prepare('SELECT account_id FROM seele_friends WHERE account_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all();
   return new Set(results.map(row=>row.account_id));
 }
-// Значки, которые человек сам скрыл в «Конфиденциальности»: их не видит никто.
-const badgeKinds=['premium','wave','founder','friend','review'];
-async function hiddenBadges(db,ids) {
-  const {results}=await db.prepare("SELECT account_id,hidden_badges FROM seele_privacy WHERE hidden_badges<>'' AND account_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all();
-  return new Map(results.map(row=>[row.account_id,row.hidden_badges.split(',')]));
+// Настройки значков из «Конфиденциальности»: какие человек скрыл (их не видит никто) и в каком порядке они стоят.
+const badgeKinds=['premium','wave','friend','founder','review'];
+async function badgePrefs(db,ids) {
+  const {results}=await db.prepare("SELECT account_id,hidden_badges,badge_order FROM seele_privacy WHERE (hidden_badges<>'' OR badge_order<>'') AND account_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all();
+  return new Map(results.map(row=>[row.account_id,{hidden:row.hidden_badges.split(',').filter(Boolean),order:row.badge_order.split(',').filter(Boolean)}]));
 }
 // premium — действует ли подписка (от неё зависит оформление), premiumHidden — скрыт только её значок.
-function withoutHidden(state,hidden=[]) {
-  const shown={...state};
-  if(hidden.includes('premium'))shown.premiumHidden=true;
+// premiumHidden и badgeOrder есть в ответе всегда: приложение дополняет старый профиль новым и иначе помнило бы прежнее.
+function withBadgePrefs(state,{hidden=[],order=[]}={}) {
+  const shown={...state,premiumHidden:hidden.includes('premium'),badgeOrder:order};
   if(hidden.includes('wave'))Object.assign(shown,{popularCreator:false,manualCreatorBadge:false});
   if(hidden.includes('founder'))shown.seeleFounder=false;
   if(hidden.includes('friend'))shown.seeleFriend=false;
   if(hidden.includes('review'))Object.assign(shown,{reviewBadge:0,reviewOpen:false,reviews:[]});
   return shown;
 }
+// Сначала в порядке человека, потом те, которым он место не выбирал.
+const inOrder=(kinds,order=[])=>[...order.filter(kind=>kinds.includes(kind)),...kinds.filter(kind=>!order.includes(kind))];
 // Все значки людей сразу: возвращает функцию «id → значки».
 async function badgesOf(db,ids,ownerId) {
-  const [premium,popular,founders,friends,hidden]=await Promise.all([premiumSet(db,ids),popularCreators(db,ids),founderSet(db,ids,ownerId),friendSet(db,ids),hiddenBadges(db,ids)]);
-  return id=>withoutHidden({premium:premium.has(id),...creatorBadgeState(popular,id),seeleFounder:founders.has(id),seeleFriend:friends.has(id)},hidden.get(id));
+  const [premium,popular,founders,friends,hidden]=await Promise.all([premiumSet(db,ids),popularCreators(db,ids),founderSet(db,ids,ownerId),friendSet(db,ids),badgePrefs(db,ids)]);
+  return id=>withBadgePrefs({premium:premium.has(id),...creatorBadgeState(popular,id),seeleFounder:founders.has(id),seeleFriend:friends.has(id)},hidden.get(id));
 }
 // Значки одного человека для профиля. granted — что выдано на самом деле, это нужно кнопкам владельца.
 async function profileBadges(db,id,ownerId,admin) {
-  const [popular,founders,friends,review,hidden]=await Promise.all([popularCreators(db,[id]),founderSet(db,[id],ownerId),friendSet(db,[id]),reviewBadge(db,id),hiddenBadges(db,[id])]);
+  const [popular,founders,friends,review,hidden]=await Promise.all([popularCreators(db,[id]),founderSet(db,[id],ownerId),friendSet(db,[id]),reviewBadge(db,id),badgePrefs(db,[id])]);
   const state={...creatorBadgeState(popular,id),seeleFounder:founders.has(id),seeleFriend:friends.has(id),reviewBadge:review.year,reviewOpen:review.open,reviews:review.all};
-  return {...withoutHidden(state,hidden.get(id)),...(admin?{granted:{wave:state.manualCreatorBadge,friend:state.seeleFriend}}:{})};
+  return {...withBadgePrefs(state,hidden.get(id)),...(admin?{granted:{wave:state.manualCreatorBadge,friend:state.seeleFriend}}:{})};
 }
 // Для настроек: какие значки у человека есть и какие из них скрыты.
 async function ownBadges(db,id,ownerId) {
-  const [premium,popular,founders,friends,review,hidden]=await Promise.all([premiumSet(db,[id]),popularCreators(db,[id]),founderSet(db,[id],ownerId),friendSet(db,[id]),reviewBadge(db,id),hiddenBadges(db,[id])]);
+  const [premium,popular,founders,friends,review,hidden]=await Promise.all([premiumSet(db,[id]),popularCreators(db,[id]),founderSet(db,[id],ownerId),friendSet(db,[id]),reviewBadge(db,id),badgePrefs(db,[id])]);
   const has={premium:premium.has(id),wave:popular.has(id),founder:founders.has(id),friend:friends.has(id),review:review.year>0};
-  return badgeKinds.filter(kind=>has[kind]).map(kind=>({kind,shown:!hidden.get(id)?.includes(kind),...(kind==='review'?{year:review.year}:{})}));
+  return inOrder(badgeKinds.filter(kind=>has[kind]),hidden.get(id)?.order).map(kind=>({kind,shown:!hidden.get(id)?.hidden.includes(kind),...(kind==='review'?{year:review.year}:{})}));
 }
 // То же коротким списком для чата и комнат.
 async function marksOf(db,ids,ownerId) {
   const badges=await badgesOf(db,ids,ownerId).catch(()=>()=>({}));
   return id=>{
     const state=badges(id);
-    return [state.premium&&!state.premiumHidden&&'premium',state.popularCreator&&'wave',state.seeleFounder&&'founder',state.seeleFriend&&'friend'].filter(Boolean);
+    return inOrder([state.premium&&!state.premiumHidden&&'premium',state.popularCreator&&'wave',state.seeleFriend&&'friend',state.seeleFounder&&'founder'].filter(Boolean),state.badgeOrder);
   };
 }
 // Значок «Итоги 2027» получает тот, кто открыл свои итоги года. По нему открываются итоги: свои — всегда,
@@ -140,9 +142,9 @@ async function personReview(request,url,db,account,ownerId) {
   const id=await personAccount(db,decodeURIComponent(url.pathname.split('/').at(-2)||'').toLowerCase().replace(/^@/,''),ownerId);
   const year=Number(url.searchParams.get('year'))||0, closed=()=>accessReply({error:'not_found'},404);
   if(!id)return closed();
-  const [row,owner,relation,hidden]=await Promise.all([reviewRow(db,id,year),reviewOwner(db,id,ownerId),relationOf(db,account.id,id),hiddenBadges(db,[id])]);
+  const [row,owner,relation,hidden]=await Promise.all([reviewRow(db,id,year),reviewOwner(db,id,ownerId),relationOf(db,account.id,id),badgePrefs(db,[id])]);
   if(!row || !owner)return closed();
-  if(id!==account.id && (!row.finished || !row.shown || relation.blockedMe || hidden.get(id)?.includes('review')))return closed();
+  if(id!==account.id && (!row.finished || !row.shown || relation.blockedMe || hidden.get(id)?.hidden.includes('review')))return closed();
   return accessReply({...await reviewData(db,id,year),...(id===account.id?reviewState(row):{owner:owner.name})});
 }
 // Итоги по ссылке: открываются без входа, пока человек не выключил показ.

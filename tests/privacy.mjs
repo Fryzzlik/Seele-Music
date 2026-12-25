@@ -215,6 +215,22 @@ console.log('privacy ok');
   await anna('/api/privacy',{searchable:true});
   assert.deepEqual((await json(anna('/api/privacy',{badge:'friend',shown:true}))).badges,[{kind:'friend',shown:true}]);
   assert.equal((await json(vera('/api/people/anna_test'))).seeleFriend,true);
+  // Premium-значок после возврата снова виден: ответ всегда говорит, скрыт он или нет
+  assert.equal((await json(anna('/api/profile'))).premiumHidden,false);
+  // Порядок значков: только свои и каждый один раз
+  {
+    env.DB.prepare('INSERT OR IGNORE INTO seele_friends (account_id) VALUES (?)').bind(idOf('anna_test')).run();
+    env.DB.prepare('INSERT OR IGNORE INTO seele_review_badges (account_id,year) VALUES (?,2026)').bind(idOf('anna_test')).run();
+    const own=(await json(anna('/api/privacy'))).badges.map(item=>item.kind), order=[...own].reverse();
+    assert.ok(own.length>1);
+    for(const bad of [own.slice(1),[...own,'premium'],own.map(()=>own[0]),'premium',['x',...own.slice(1)]])assert.equal((await anna('/api/privacy',{badgeOrder:bad})).status,400);
+    assert.deepEqual((await json(anna('/api/privacy',{badgeOrder:order}))).badges.map(item=>item.kind),order);
+    assert.deepEqual((await json(vera('/api/people/anna_test'))).badgeOrder,order);
+    await anna('/api/privacy',{badge:order[0],shown:false});await anna('/api/privacy',{badge:order[0],shown:true});
+    assert.deepEqual((await json(anna('/api/profile'))).badgeOrder,order);
+    await anna('/api/privacy',{badgeOrder:own});
+    env.DB.prepare('DELETE FROM seele_review_badges').bind().run();
+  }
   // Чужие итоги года: видны, только если досмотрены, не выключены, значок не скрыт и нет блокировки
   const review=async()=>(await vera('/api/people/anna_test/review?year=2027')).status, set=sql=>env.DB.prepare('UPDATE seele_review_badges SET '+sql+' WHERE account_id=?').bind(idOf('anna_test')).run();
   assert.equal(await review(),404);

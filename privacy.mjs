@@ -87,10 +87,18 @@ async function privacySettings(request,url,db,account,ownerId) {
       if(!badgeKinds.includes(input.badge) || typeof input.shown!=='boolean')return accessReply({error:'invalid_request'},400);
       // Переключать можно только свои значки: сама настройка ничего не выдаёт, но и чужого в ней быть не должно.
       if(!(await ownBadges(db,account.id,ownerId)).some(item=>item.kind===input.badge))return accessReply({error:'badge_missing'},403);
-      const hidden=((await hiddenBadges(db,[account.id])).get(account.id)||[]).filter(kind=>kind!==input.badge);
+      const hidden=((await badgePrefs(db,[account.id])).get(account.id)?.hidden||[]).filter(kind=>kind!==input.badge);
       if(!input.shown)hidden.push(input.badge);
       await db.prepare('INSERT INTO seele_privacy(account_id,hidden_badges) VALUES (?,?) ON CONFLICT(account_id) DO UPDATE SET hidden_badges=excluded.hidden_badges')
         .bind(account.id,hidden.join()).run();
+      return accessReply({badges:await ownBadges(db,account.id,ownerId)});
+    }
+    // Порядок значков: только свои, каждый один раз.
+    if(input?.badgeOrder!==undefined) {
+      const order=input.badgeOrder, own=(await ownBadges(db,account.id,ownerId)).map(item=>item.kind);
+      if(!Array.isArray(order) || order.length!==own.length || own.some(kind=>!order.includes(kind)))return accessReply({error:'invalid_request'},400);
+      await db.prepare('INSERT INTO seele_privacy(account_id,badge_order) VALUES (?,?) ON CONFLICT(account_id) DO UPDATE SET badge_order=excluded.badge_order')
+        .bind(account.id,order.join()).run();
       return accessReply({badges:await ownBadges(db,account.id,ownerId)});
     }
     const followers=input?.followers, searchable=input?.searchable, leaderboard=input?.leaderboard;

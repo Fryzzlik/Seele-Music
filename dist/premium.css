@@ -21,10 +21,24 @@ h1 .profile-badges{--mark:max(28px,.82em);gap:.2em;margin-inline-start:0;transla
 .profile-badges .mark.mark svg{display:block;width:100%;height:100%;margin:0;padding:12%;opacity:1;box-sizing:border-box;fill:var(--mark-ink);color:inherit;stroke:none;vertical-align:0}
 .mark-wave{--mark-ink:#12283c;--mark-fill:linear-gradient(145deg,#e6fff6 4%,#7ef2c9 46%,#89aaff 100%)}
 .mark-friend{--mark-ink:#fff;--mark-fill:linear-gradient(145deg,#ff9f8f,#ff4f79)}
-.mark-review{background:none}
+.mark-review{background:#3454f5}
+.mark-review[data-year="2026"]{background:#0e8f4a}
+/* При наведении любой значок немного увеличивается */
+.profile-badges>:is(.mark,.premium-badge),.person-founder{transition:scale .18s}
+@media(hover:hover){.profile-badges>:is(.mark,.premium-badge):hover{scale:1.12}.person-founder:hover{scale:1.05}}
+.privacy-switch .profile-badges>*:hover{scale:1}
 .mark-review.mark-review.mark svg,.mark-review svg{display:block;width:100%;height:100%;margin:0;padding:0;stroke:none}
 .mark-review text{font-family:inherit;font-size:12px;font-weight:900;letter-spacing:-.02em}
 .privacy-switch .profile-badges{--mark:20px;margin:0 .5em 0 0}
+/* «Мои значки»: слева ручка, за которую значок перетаскивают */
+.badge-rows{width:100%;justify-self:stretch;align-self:stretch}
+.badge-row{display:flex;align-items:center;gap:6px;border-radius:18px;transition:translate .18s,background .18s}
+.badge-row .privacy-switch{flex:1;min-width:0}
+.badge-row b{display:flex;align-items:center}
+.badge-grip{flex:none;display:grid;place-items:center;width:34px;height:40px;margin-left:-8px;padding:0;border:0;border-radius:12px;background:none;color:var(--muted);cursor:grab;touch-action:none;-webkit-tap-highlight-color:transparent}
+.badge-grip svg{width:18px;height:18px;fill:currentColor;stroke:none}
+.badge-row.moving{position:relative;z-index:2;transition:background .18s;background:color-mix(in srgb,var(--text) 9%,transparent)}
+.badge-row.moving .badge-grip{cursor:grabbing;color:var(--text)}
 .privacy-title{margin:18px 0 2px;font-size:1rem}
 .mark-founder{--mark-ink:#4a2d05;--mark-fill:linear-gradient(145deg,#ffeab8,#e9ab45)}
 .person-founder{display:inline-flex;align-items:center;gap:.35em;flex:none;height:22px;margin:0;padding:0 .75em 0 .55em;border:0;border-radius:999px;

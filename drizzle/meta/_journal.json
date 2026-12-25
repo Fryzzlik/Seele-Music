@@ -155,6 +155,13 @@
       "when": 1798761600000,
       "tag": "0037_review_sharing",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1798848000000,
+      "tag": "0038_badge_order",
+      "breakpoints": true
     }
   ]
 }

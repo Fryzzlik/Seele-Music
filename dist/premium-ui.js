@@ -40,7 +40,7 @@ const waveStar='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6c1 5
 const heart='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.2S4.8 15 4.8 9.9A3.9 3.9 0 0 1 12 7.8a3.9 3.9 0 0 1 7.2 2.1c0 5.1-7.2 9.3-7.2 9.3Z"/></svg>';
 // «Итоги года»: логотип Seele и год на ровном синем круге.
 // Значок 2026 года зелёный, следующих — синий.
-const reviewArt=(year,[main,far,near]=year===2026?['#0e8f4a','#7fdba6','#c2f2d6']:['#3454f5','#8ea0ff','#c3cdff'])=>'<svg viewBox="0 0 48 48" aria-hidden="true"><g fill="'+main+'"><circle cx="24" cy="24" r="24"/><circle cx="30" cy="17.5" r="12" fill="'+far+'"/><circle cx="25.5" cy="17.5" r="12.6"/>'+
+const reviewArt=(year,[main,far,near]=year===2026?['#0e8f4a','#7fdba6','#c2f2d6']:['#3454f5','#8ea0ff','#c3cdff'])=>'<svg viewBox="0 0 48 48" aria-hidden="true"><g fill="'+main+'"><circle cx="30" cy="17.5" r="12" fill="'+far+'"/><circle cx="25.5" cy="17.5" r="12.6"/>'+
   '<circle cx="25.5" cy="17.5" r="12" fill="'+near+'"/><circle cx="21" cy="17.5" r="12.6"/><circle cx="21" cy="17.5" r="12" fill="#fff"/><g transform="translate(13.6 11.6) scale(.69)"><path d="M0 1.6v13.8a1.4 1.4 0 0 0 2.2 1.1l9-6.9a1.4 1.4 0 0 0 0-2.2l-9-6.9A1.4 1.4 0 0 0 0 1.6Z"/><rect x="12.4" y="5" width="2.5" height="7" rx="1.25"/><rect x="16" y="2.4" width="2.5" height="12.2" rx="1.25"/><rect x="19.6" width="2.5" height="17" rx="1.25"/></g></g>'+
   '<text x="24" y="41.5" text-anchor="middle" fill="#fff">'+Number(year)+'</text></svg>';
 export const reviewMark=year=>'<span class="mark mark-review" data-year="'+Number(year)+'" role="img" aria-label="Итоги года" title="Итоги года">'+reviewArt(year)+'</span>';
@@ -51,11 +51,15 @@ export const founderLabel=person=>person?.seeleFounder?'<span class="person-foun
 export function badge(person,{founder='icon'}={}) {
   const marks=person?.marks||[];
   const has=(field,name)=>person?.[field]||marks.includes(name);
-  const badges=(has('premium','premium') && !person.premiumHidden?'<span class="premium-badge" role="img" aria-label="Premium" title="Seele Premium"></span>':'')+
-    (has('popularCreator','wave')?mark('wave','На волне',person.manualCreatorBadge?'На волне · Выдан владельцем Seele':marks.length?'На волне':'На волне · 50 слушателей за месяц',waveStar):'')+
-    (has('seeleFriend','friend')?mark('friend','Друг создателя Seele','Друг создателя Seele',heart):'')+
-    (has('seeleFounder','founder')?founder==='label'?founderLabel(person):founder==='icon'?mark('founder','Создатель Seele','Создатель Seele',crown):'':'')+
-    (person?.reviews||(person?.reviewBadge?[{year:person.reviewBadge}]:[])).map(item=>reviewMark(item.year)).join('');
+  const all={
+    premium:has('premium','premium') && !person.premiumHidden?'<span class="premium-badge" role="img" aria-label="Premium" title="Seele Premium"></span>':'',
+    wave:has('popularCreator','wave')?mark('wave','На волне',person.manualCreatorBadge?'На волне · Выдан владельцем Seele':marks.length?'На волне':'На волне · 50 слушателей за месяц',waveStar):'',
+    friend:has('seeleFriend','friend')?mark('friend','Друг создателя Seele','Друг создателя Seele',heart):'',
+    founder:has('seeleFounder','founder')?founder==='label'?founderLabel(person):founder==='icon'?mark('founder','Создатель Seele','Создатель Seele',crown):'':'',
+    review:(person?.reviews||(person?.reviewBadge?[{year:person.reviewBadge}]:[])).map(item=>reviewMark(item.year)).join('')
+  };
+  // Порядок выбирает сам человек; в чатах и комнатах значки уже приходят в этом порядке.
+  const badges=[...new Set([...(person?.badgeOrder||marks),...Object.keys(all)])].map(kind=>all[kind]||'').join('');
   return badges?'<span class="profile-badges">'+badges+'</span>':'';
 }
 // Старая открытая версия плеера импортирует это имя.

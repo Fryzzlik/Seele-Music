@@ -1,6 +1,6 @@
 // Чьи-то итоги года по ссылке seele-music.cc/recap/…: работает без входа в аккаунт.
 import {icon,escape} from './ui.js?v=43';
-import {createYearReview} from './year-review.js?v=4';
+import {createYearReview} from './year-review.js?v=5';
 
 const data=JSON.parse(document.querySelector('#recap-data').textContent), box=document.querySelector('#recap');
 const review=createYearReview({icon,escape,art:cover=>/^(?:https:\/\/|\/api\/community\/)/.test(cover||'')?cover:'',onClose:()=>land()});
