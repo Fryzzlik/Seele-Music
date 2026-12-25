@@ -61,3 +61,9 @@
   :root[data-align="center"] #wave-view .visual-stage{position:absolute;inset:0;grid-column:1;min-height:0;z-index:-1;opacity:.35}
   :root[data-align="center"] #wave-view .winter-trees{position:absolute;right:clamp(16px,3vw,40px);bottom:clamp(16px,2vw,28px);width:clamp(56px,8vw,108px)}
 }
+
+/* Liquid Glass: плотная подложка под доком и плеером. --dock-fill и --player-fill: 1 = непрозрачные (ползунок на 0%), 0 = обычное стекло */
+:root[data-glass="on"]:root .sidebar{background-color:rgb(21 22 25 / var(--dock-fill,0))}
+:root[data-glass="on"][data-player="glass"]:root .player{background-color:rgb(19 20 23 / var(--player-fill,0))}
+:root[data-paint="on"][data-glass="on"]:root .sidebar{background:color-mix(in srgb,var(--paint-dock) calc((var(--dock-fill,0) + (1 - var(--dock-fill,0)) * var(--surface-opacity,.9) * var(--dock-alpha,1)) * 100%),transparent)!important}
+:root[data-paint="on"][data-glass="on"]:not([data-player-tint="on"]):root .player{background:color-mix(in srgb,var(--paint-dock) calc((var(--player-fill,0) + (1 - var(--player-fill,0)) * var(--surface-opacity,.9) * var(--player-alpha,1)) * 100%),transparent)!important}

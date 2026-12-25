@@ -11,16 +11,18 @@ export const styleChoices = {
   player:{glass:'Стекло',solid:'Матовый',line:'Минимальный'},
   clock:{minimal:'Часы',seconds:'С секундами',off:'Без часов'}
 };
+// Liquid Glass: своя шкала прозрачности дока и плеера. 0% = непрозрачные, 70% = обычное стекло, 100% = ничего нет.
+const glassUsual = 70;
 export const styleDefaults = {
   background:'forest',wallpaper:'',shade:57,blur:1,saturation:0,transparency:25,visualColor:'',
   accent:'',layout:'dock',density:'cozy',font:'onest',artwork:'halftone',
-  align:'left',scale:'normal',player:'glass',clock:'minimal',visualScale:100,dockTransparency:0,playerTransparency:0,glassBlur:22,
+  align:'left',scale:'normal',player:'glass',clock:'minimal',visualScale:100,dockTransparency:0,playerTransparency:0,glassDock:glassUsual,glassPlayer:glassUsual,glassBlur:22,
   speed:100,animate:true,grain:true,greeting:true,mobileBackdrop:false,mixes:true,history:true,communityTracks:true,communityPlaylists:true,glass:false,presets:[],
   playerColor:'',playerColor2:'',playerGlow:false,
   paintOn:false,paintBackdrop:true,paintBg:'#0d0b24',paintPanel:'#1a1640',paintDock:'#221c52',paintText:'#f3f0ff',paintAccent:'#8c7dff',paintAccent2:'#ff6ad5'
 };
 // dockTransparency / playerTransparency — бесплатные: 0% = как раньше, 100% = полностью прозрачные.
-const numeric = {shade:[18,92],blur:[0,22],saturation:[0,135],transparency:[0,90],visualScale:[60,150],speed:[20,180],dockTransparency:[0,100],playerTransparency:[0,100],glassBlur:[0,40]};
+const numeric = {shade:[18,92],blur:[0,22],saturation:[0,135],transparency:[0,90],visualScale:[60,150],speed:[20,180],dockTransparency:[0,100],playerTransparency:[0,100],glassDock:[0,100],glassPlayer:[0,100],glassBlur:[0,40]};
 const switches = ['animate','grain','greeting','mobileBackdrop','mixes','history','communityTracks','communityPlaylists','playerGlow','paintOn','paintBackdrop','glass'];
 export function checkedStyle(value, includePresets = true) {
   const raw = value && typeof value === 'object' ? value : {};
@@ -33,6 +35,9 @@ export function checkedStyle(value, includePresets = true) {
   }
   // «Плотность панелей» became «Прозрачность панелей»: older saves keep their look.
   if (!Number.isFinite(raw.transparency) && Number.isFinite(raw.surface)) style.transparency = Math.min(90,Math.max(0,Math.round(100-raw.surface)));
+  // Раньше у стекла были общие ползунки, где 0% уже был стеклом: переводим на новую шкалу, вид не меняется.
+  for (const [key,old] of [['glassDock','dockTransparency'],['glassPlayer','playerTransparency']])
+    if (!Number.isFinite(raw[key])) style[key] = Math.round(glassUsual+(100-glassUsual)*style[old]/100);
   for (const key of switches) if (typeof raw[key] === 'boolean') style[key] = raw[key];
   if (/^#[\da-f]{6}$/i.test(raw.accent || '')) style.accent = raw.accent;
   for (const key of ['playerColor','playerColor2','visualColor',...paintKeys]) if (/^#[\da-f]{6}$/i.test(raw[key] || '')) style[key] = raw[key].toLowerCase();
@@ -53,8 +58,17 @@ export const looks = {
   vinyl:{label:'Тёплый винил',theme:'amber',visual:'waveform',radius:8,style:{...styleDefaults,background:'cover',shade:75,saturation:90,blur:10,player:'solid',grain:true}},
   oled:{label:'Чистый OLED',theme:'oled',visual:'rings',radius:12,style:{...styleDefaults,background:'solid',grain:false,player:'line',density:'compact',artwork:'original'}}
 };
+// Какие ползунки прозрачности действуют сейчас: у Liquid Glass свои, у матового, минимального и цветного плеера обычный.
+export const clearKeys = (style,tinted) => ({dock:style.glass?'glassDock':'dockTransparency',
+  player:style.glass && style.player==='glass' && !tinted?'glassPlayer':'playerTransparency'});
+// alpha — сколько видно самой панели, fill — насколько плотная подложка под стеклом.
+export function clearLook(style,key) {
+  const value=style[key];
+  if(!key.startsWith('glass'))return {alpha:1-value/100,fill:0};
+  return {alpha:Math.min(1,(100-value)/(100-glassUsual)),fill:Math.max(0,1-value/glassUsual)};
+}
 export const scaleLabels = {shade:'Затемнение фона',blur:'Размытие фона',saturation:'Насыщенность фона',transparency:'Прозрачность панелей',visualScale:'Размер визуализатора',speed:'Скорость движения',
-  dockTransparency:'Прозрачность дока',playerTransparency:'Прозрачность плеера',glassBlur:'Размытие стекла'};
+  dockTransparency:'Прозрачность дока',playerTransparency:'Прозрачность плеера',glassDock:'Прозрачность дока',glassPlayer:'Прозрачность плеера',glassBlur:'Размытие стекла'};
 const layoutLabels = {layout:'Навигация',density:'Плотность интерфейса',font:'Шрифт',scale:'Размер текста',align:'Выравнивание обложки волны',artwork:'Обработка картинок',player:'Вид плеера',clock:'Часы в вайб-режиме'};
 // Premium: repaint the whole app. [name, background, panels, dock and player, text, accent, second accent]
 export const paintKeys=['paintBg','paintPanel','paintDock','paintText','paintAccent','paintAccent2'];
@@ -104,6 +118,7 @@ export function designControls(data,{esc,icon,chip,btn,themes,visualNames,premiu
   const options = (key,title=layoutLabels[key]) =>
     '<div class="studio-control"><h3>'+esc(title)+'</h3><div class="chips">'+
     Object.entries(styleChoices[key]).map(([value,name])=>chip(esc(name)+(key==='background'&&value==='custom'?'<span class="premium-badge" role="img" aria-label="Premium"></span>':''),'style-option',style[key]===value,'data-group="'+key+'" data-value="'+value+'"')).join('')+'</div></div>';
+  const clear = clearKeys(style,premium && style.playerColor);
   const slider = key => {
     const [min,max] = numeric[key];
     const id = 'style-' + key;
@@ -134,8 +149,8 @@ export function designControls(data,{esc,icon,chip,btn,themes,visualNames,premiu
       '<button type="button" class="glass-cta'+(style.glass?' on':'')+'" data-action="style-toggle" data-value="glass" role="switch" aria-checked="'+style.glass+'">'+
       '<span class="glass-cta-text"><b>'+(style.glass?'Liquid Glass включён':'Включить Liquid Glass')+'</b><small>'+(style.glass?'Нажми, чтобы выключить':'Нажми, чтобы включить')+'</small></span>'+
       '<span class="toggle'+(style.glass?' on':'')+'" aria-hidden="true"></span></button>'+
-      '<div class="studio-columns studio-sliders">'+(style.glass?slider('glassBlur'):'')+slider('dockTransparency')+slider('playerTransparency')+'</div>'+
-      (style.glass?'<p class="studio-note">Насколько прозрачное стекло — ползунок «Прозрачность панелей» в разделе «Цвета и фон».</p>':'')) +
+      '<div class="studio-columns studio-sliders">'+(style.glass?slider('glassBlur'):'')+slider(clear.dock)+slider(clear.player)+'</div>'+
+      (style.glass?'<p class="studio-note">0% — док и плеер непрозрачные, 100% — полностью прозрачные. Размытие видно, когда стекло прозрачное.</p><p class="studio-note">Насколько прозрачное стекло — ползунок «Прозрачность панелей» в разделе «Цвета и фон».</p>':'')) +
     panel('studio-winter','Сезонное оформление','sparkles',
       '<button type="button" class="studio-switch" data-action="winter-preference" role="switch" aria-checked="'+winterEnabled+'">'+
       '<span>Зимняя тема</span><span class="toggle'+(winterEnabled?' on':'')+'" aria-hidden="true"></span></button>'+
