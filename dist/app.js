@@ -659,15 +659,39 @@ function libraryResults() {
   if (!list.length) { $('#library-results').innerHTML = blank(title,copy,view.name === 'likes' ? 'heart' : 'music'); return; }
   const html = rows(list.slice(0,libraryLimit),'page',view.name === 'playlist' ? view.playlist : '');
   playScopes.page = list; // играть по порядку можно весь список, даже ещё не показанную часть
-  $('#library-results').innerHTML = (view.name==='likes' && list.length>1?'<p class="page-status sort-hint">'+'Зажми трек и перетащи, чтобы поменять порядок.'+'</p>':'') + html + (list.length > libraryLimit ?
+  $('#library-results').innerHTML = (['likes','playlist'].includes(view.name) && list.length>1?'<p class="page-status sort-hint">'+'Зажми трек и перетащи, чтобы поменять порядок.'+'</p>':'') + html + (list.length > libraryLimit ?
     '<div class="more-results">' + btn('Показать ещё (' + (list.length - libraryLimit) + ')','library-more','plus') + '</div>' : '');
-  if(view.name==='likes')bindTrackOrder($('#library-results .tracks'),(from,to)=>{
-    const likes=moveTrack(list,data.likes,from,to,cachedKey);
-    if(!likes){renderCurrentPage();return;}
+  if(['likes','playlist'].includes(view.name))bindTrackOrder($('#library-results .tracks'),(from,to)=>{
+    if(!moveInLibrary(list,from,to))renderCurrentPage();
+  });
+}
+// Новое место трека в лайках или в открытом плейлисте. shown — показанный список, он меняется на месте.
+function moveInLibrary(shown,from,to) {
+  if(view.name==='likes') {
+    const likes=moveTrack(shown,data.likes,from,to,cachedKey);
+    if(!likes)return false;
     data.likes=likes;
     save(data);
     likesSync.reorder();
-  });
+    return true;
+  }
+  const playlist=data.playlists.find(item=>item.id===view.playlist);
+  if(!playlist)return false;
+  // Один трек может стоять в плейлисте дважды, а у старых треков показана копия записи,
+  // поэтому каждому показанному треку по порядку находим его собственную запись.
+  const originals=new Map();
+  let next=0;
+  for(const track of shown) {
+    const at=playlist.tracks.findIndex((item,index)=>index>=next && cachedKey(item)===cachedKey(track));
+    if(at<0)return false;
+    originals.set(track,playlist.tracks[at]);
+    next=at+1;
+  }
+  const tracks=moveTrack(shown,playlist.tracks,from,to,item=>originals.get(item)||item);
+  if(!tracks)return false;
+  playlist.tracks=tracks;
+  save(data);
+  return true;
 }
 const libraryTabs = {all:'Все',playlists:'Плейлисты',albums:'Альбомы',artists:'Исполнители'};
 function libraryGroups(key) {return groupedTracks(visibleTracks(data.likes),key);}
@@ -3692,7 +3716,7 @@ function sheetRow(iconName,title,subtitle,action,attrs='',chevron=false) {
     esc(title)+'</b>'+(subtitle?'<small>'+esc(subtitle)+'</small>':'')+'</span>'+(chevron?'<span class="sheet-chevron">'+icon('chevron-right')+'</span>':'')+'</button>';
 }
 // Перенос без перетаскивания: запасной способ для телефонов, где жест не срабатывает.
-const movableTracks=()=>view.name==='likes'?libraryTracks():view.name==='files'?[...localFiles]:[];
+const movableTracks=()=>['likes','playlist'].includes(view.name)?libraryTracks():view.name==='files'?[...localFiles]:[];
 function moveMenu(track) {
   const place=()=>movableTracks().findIndex(item=>sameTrack(item,track));
   modal('Переместить трек','<p class="page-copy" role="status"></p><div class="sheet-list">'+
@@ -3709,12 +3733,8 @@ function moveMenu(track) {
     if(!way || from<0)return;
     const to={top:0,up:from-1,down:from+1,bottom:shown.length-1}[way];
     if(to===from || to<0 || to>=shown.length)return;
-    if(view.name==='likes') {
-      const likes=moveTrack(shown,data.likes,from,to,cachedKey);
-      if(!likes)return;
-      data.likes=likes;
-      save(data);
-      likesSync.reorder();
+    if(view.name!=='files') {
+      if(!moveInLibrary(shown,from,to))return;
       renderCurrentPage();
     } else {
       localFiles.splice(to,0,...localFiles.splice(from,1));
