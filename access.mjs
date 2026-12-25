@@ -329,21 +329,11 @@ async function issueInvite(db,secret,id,name) {
   return accessReply({error:'invite_unavailable'},409);
 }
 async function manageMembers(request,url,env) {
-  if(!(await accessAccount(request,env))?.admin)return accessReply({error:'forbidden'},403);
+  const account=await accessAccount(request,env);
+  if(!account?.admin)return accessReply({error:'forbidden'},403);
   const db=env?.DB, secret=env?.VOLNA_INVITE_SECRET;
   if(!db||!secret)return accessReply({error:'storage_unavailable'},503);
-  if(request.method==='GET') {
-    const view=db.withSession?db.withSession('first-primary'):db;
-    const rows=await view.prepare(
-      'SELECT m.id,m.name,m.email,m.created_at AS createdAt,m.disabled_at AS disabledAt,m.last_login_at AS lastLoginAt,'+
-      '(m.invite_digest IS NOT NULL AND m.invite_expires_at IS NULL) AS permanentCode,'+
-      '(m.encrypted_code IS NOT NULL AND m.invite_digest IS NOT NULL AND m.invite_expires_at IS NULL AND m.disabled_at IS NULL) AS canRevealCode,'+
-      'CASE WHEN m.invite_expires_at>? THEN m.invite_expires_at END AS inviteExpiresAt,'+
-      '(SELECT count(*) FROM volna_sessions s WHERE s.account_id=m.id AND s.expires_at>?) AS sessions '+
-      "FROM volna_members m WHERE m.id GLOB 'member:*' ORDER BY m.created_at DESC,m.id"
-    ).bind(Date.now(),Date.now()).all();
-    return accessReply({members:rows.results});
-  }
+  if(request.method==='GET')return searchMembers(url,db,account);
   if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
   const body=await accessInput(request,url);
   if(!body)return accessReply({error:'invalid_request'},403);

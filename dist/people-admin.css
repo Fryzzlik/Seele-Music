@@ -1,0 +1,27 @@
+/* Поиск людей, часы и Premium для владельца: админ-панель, панель владельца и чужой профиль */
+.people-search{display:flex;gap:8px;margin:0}
+.people-search .field{flex:1;min-width:0;width:auto;min-height:44px;margin:0;padding:0 18px;border:1px solid transparent;border-radius:999px;background:rgb(255 255 255 / .07);color:var(--text);font:inherit}
+.people-search .field{font-size:16px;text-overflow:ellipsis}
+.people-search .field::placeholder{color:var(--muted);opacity:1}
+.people-button{min-height:38px;padding:0 15px;border:0;border-radius:999px;background:rgb(255 255 255 / .1);color:var(--text);font:inherit;font-size:.8125rem;font-weight:700;white-space:nowrap;cursor:pointer;transition:background .18s,scale .17s}
+.people-button:hover{background:rgb(255 255 255 / .17)}
+.people-button:active{scale:.97}
+.people-button.solid{min-height:44px;padding:0 20px;background:var(--text);color:#111}
+.people-button.danger{color:#ff9aa6}
+.people-button[data-sure]{background:#ff5b6e;color:#fff}
+.people-status{margin:8px 4px 0;color:var(--muted);font-size:.8125rem}
+.people-status:empty{display:none}
+.people-status.error{color:#ff9aa6}
+.people-results-list{display:grid;gap:10px;margin-top:10px}
+.people-results-list:empty{display:none}
+.people-card{display:grid;gap:10px;min-width:0;padding:16px 18px;border-radius:22px;background:rgb(255 255 255 / .055)}
+.people-top{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:0;overflow-wrap:anywhere}
+.people-top b{font-size:1rem}
+.people-handle{color:var(--muted);font-size:.875rem}
+.people-tag{padding:3px 10px;border-radius:999px;background:rgb(150 125 255 / .22);color:#d9d0ff;font-size:.75rem;font-weight:700}
+.people-tag.off{background:rgb(255 91 110 / .18);color:#ff9aa6}
+.people-card .people-facts{margin:-4px 0 0;color:var(--muted);font-size:.875rem;overflow-wrap:anywhere}
+.people-row{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.people-row .people-hours{flex:none;width:92px;min-width:0;min-height:38px;margin:0;padding:0 14px;border:1px solid transparent;border-radius:999px;background:rgb(255 255 255 / .07);color:var(--text);font:inherit}
+.people-unit{margin-right:4px;color:var(--muted)}
+.people-button[hidden],.people-tag[hidden]{display:none}

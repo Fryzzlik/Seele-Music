@@ -236,9 +236,66 @@ async function premiumList(request,env,account) {
 async function findPerson(env,person) {
   const key=String(person||'').trim().toLowerCase().replace(/^@/,'');
   if(!key)return null;
-  const rows=await listenerView(env.DB).prepare(everyoneSql).bind('Владелец',env.VOLNA_OWNER_ID||'',env.VOLNA_OWNER_ID||'').all();
-  for(const row of rows.results||[]) if(row.handle===key || await personRef(row.account_id)===key)return row;
-  return null;
+  const owner=env.VOLNA_OWNER_ID||'';
+  const id=/^member:[0-9a-f-]{36}$/.test(key)?key:await personAccount(env.DB,key,owner);
+  if(!id)return null;
+  return listenerView(env.DB).prepare(
+    'SELECT a.id AS account_id,p.handle,coalesce(p.nickname,a.name,?) AS nickname FROM (SELECT id,name FROM volna_members WHERE id=? AND disabled_at IS NULL '+
+    'UNION SELECT ?,NULL WHERE ?=? AND NOT EXISTS (SELECT 1 FROM volna_members WHERE id=?)) a LEFT JOIN volna_listener_profiles p ON p.account_id=a.id'
+  ).bind('Владелец',id,id,id,owner,id).first();
+}
+
+// Админ-панель: поиск людей по никнейму, @юзернейму, имени и почте. Без запроса — последние зарегистрированные.
+const memberSearchLimit=50;
+async function searchMembers(url,db,account) {
+  const query=(url.searchParams.get('q')||'').trim().toLowerCase().slice(0,100), view=listenerView(db), now=Date.now();
+  const handleOnly=query.startsWith('@'), needle=query.replace(/^@/,'');
+  const all=(await view.prepare('SELECT m.id,m.name,m.email,p.handle,p.nickname FROM volna_members m '+
+    "LEFT JOIN volna_listener_profiles p ON p.account_id=m.id WHERE m.id GLOB 'member:*' ORDER BY m.created_at DESC,m.id"+(needle?'':' LIMIT '+memberSearchLimit)).bind().all()).results||[];
+  // Регистр кириллицы SQLite не понимает, поэтому сравниваем здесь. Сначала точные совпадения, потом начало слова.
+  const rank=row=>Math.min(...(handleOnly?[row.handle]:[row.handle,row.email,row.nickname,row.name]).map(value=>{
+    const text=String(value||'').toLowerCase();
+    return text===needle?0:text.startsWith(needle)?1:text.includes(needle)?2:3;
+  }));
+  const found=needle?all.map(row=>[rank(row),row.id]).filter(([place])=>place<3).sort((a,b)=>a[0]-b[0]):all.map(row=>[0,row.id]);
+  const ids=found.slice(0,memberSearchLimit).map(([,id])=>id);
+  const rows=ids.length?(await view.prepare(
+    'SELECT m.id,m.name,m.email,m.disabled_at AS disabledAt,m.last_login_at AS lastLoginAt,p.handle,p.nickname,coalesce(p.listening_ms,0) AS listeningMs,'+
+    '(SELECT count(*) FROM volna_sessions s WHERE s.account_id=m.id AND s.expires_at>?) AS sessions,'+
+    'coalesce(v.until_at,0) AS until,coalesce(v.bulk_until_at,0) AS bulk,v.source,v.status,v.stripe_subscription IS NOT NULL AS subscribed '+
+    'FROM volna_members m LEFT JOIN volna_listener_profiles p ON p.account_id=m.id LEFT JOIN volna_premium v ON v.account_id=m.id '+
+    'WHERE m.id IN (SELECT value FROM json_each(?))'
+  ).bind(now,JSON.stringify(ids)).all()).results||[]:[];
+  const byId=new Map(rows.map(row=>[row.id,row]));
+  return accessReply({accountId:account.id,found:needle?found.length:null,members:ids.flatMap(id=>{
+    const row=byId.get(id);
+    if(!row)return [];
+    const {until,bulk,source,status,subscribed,...member}=row;
+    return [{...member,premium:until+premiumGrace>now || bulk>now,premiumUntil:Math.max(until,bulk),
+      // Оплаченная подписка продолжит списывать деньги, даже если забрать Premium здесь.
+      paying:subscribed===1 && ['active','trialing','past_due'].includes(status)}];
+  })});
+}
+
+// Забрать часы: сначала подаренные, потом самые свежие дни. Так меняются и общий счёт, и неделя, и таблица лидеров.
+async function takeListening(db,accountId,amount) {
+  const profile=await db.prepare('SELECT listening_ms FROM volna_listener_profiles WHERE account_id=?').bind(accountId).first();
+  let left=Math.min(amount,profile?.listening_ms||0);
+  if(left<=0)return;
+  const {results}=await db.prepare('SELECT day,listening_ms FROM volna_listening_days WHERE account_id=? AND listening_ms>0 ORDER BY day<0 DESC,day DESC').bind(accountId).all();
+  const changes=[db.prepare('UPDATE volna_listener_profiles SET listening_ms=max(0,listening_ms-?) WHERE account_id=?').bind(left,accountId)], weeks=new Map();
+  for(const row of results) {
+    if(left<=0)break;
+    const cut=Math.min(left,row.listening_ms);
+    left-=cut;
+    changes.push(db.prepare('UPDATE volna_listening_days SET listening_ms=max(0,listening_ms-?) WHERE account_id=? AND day=?').bind(cut,accountId,row.day));
+    if(row.day>=0) {
+      const week=Math.floor((row.day+3)/7);
+      weeks.set(week,(weeks.get(week)||0)+cut);
+    }
+  }
+  for(const [week,cut] of weeks)changes.push(db.prepare('UPDATE volna_listening_weeks SET listening_ms=max(0,listening_ms-?) WHERE account_id=? AND week=?').bind(cut,accountId,week));
+  await db.batch(changes);
 }
 
 // Admin: add (or take away, with a negative number) listening hours. Never goes below zero.
@@ -252,10 +309,14 @@ async function listeningGrant(request,url,env,account) {
   const target=await findPerson(env,input.person);
   if(!target)return accessReply({error:'not_found'},404);
   const delta=Math.round(hours*3600000);
-  await env.DB.prepare(
-    'INSERT INTO volna_listener_profiles(account_id,listening_ms) VALUES (?,max(0,?)) '+
-    'ON CONFLICT(account_id) DO UPDATE SET listening_ms=max(0,listening_ms+?)'
-  ).bind(target.account_id,delta,delta).run();
+  if(delta<0)await takeListening(env.DB,target.account_id,-delta);
+  else await env.DB.batch([
+    env.DB.prepare('INSERT INTO volna_listener_profiles(account_id,listening_ms) VALUES (?,?) '+
+      'ON CONFLICT(account_id) DO UPDATE SET listening_ms=listening_ms+excluded.listening_ms').bind(target.account_id,delta),
+    env.DB.prepare('INSERT INTO volna_listening_days(account_id,day,listening_ms) VALUES (?,?,?) '+
+      'ON CONFLICT(account_id,day) DO UPDATE SET listening_ms=listening_ms+excluded.listening_ms').bind(target.account_id,-new Date().getUTCFullYear(),delta)
+  ]);
+  peopleCache=null;
   const row=await env.DB.prepare('SELECT listening_ms FROM volna_listener_profiles WHERE account_id=?').bind(target.account_id).first();
   return accessReply({ok:true,nickname:target.nickname,listeningMs:row?.listening_ms||0});
 }

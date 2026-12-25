@@ -1490,3 +1490,25 @@ Seele закроется на несколько секунд и откроет�
 Поменять место в списке|Change its place in the list|Position in der Liste ändern
 В самый верх|To the top|Ganz nach oben
 В самый низ|To the bottom|Ganz nach unten
+Это может только владелец.|Only the owner can do this.|Das kann nur der Inhaber.
+Часы и Premium|Hours and Premium|Stunden und Premium
+Выдать часы|Add hours|Stunden vergeben
+Забрать часы|Take hours|Stunden entziehen
+Забрать все часы|Take all hours|Alle Stunden entziehen
+Точно забрать все?|Really take all?|Wirklich alle entziehen?
+Все часы забраны|All hours taken|Alle Stunden entzogen
+Теперь|Now|Jetzt
+Premium забран. У человека оплачена подписка: отмени её и в Stripe, иначе после следующей оплаты Premium вернётся.|Premium revoked. This person has a paid subscription: cancel it in Stripe too, otherwise Premium returns after the next payment.|Premium entzogen. Diese Person hat ein bezahltes Abo: Kündige es auch in Stripe, sonst kommt Premium nach der nächsten Zahlung zurück.
+Никнейм, @юзернейм или почта|Nickname, @username or email|Nickname, @Benutzername oder E-Mail
+Premium навсегда|Premium forever|Premium für immer
+Слушал|Listened|Gehört
+Никого не нашли. Проверь никнейм или почту.|Nobody found. Check the nickname or email.|Niemand gefunden. Prüfe Nickname oder E-Mail.
+Последние зарегистрированные|Recently registered|Zuletzt registriert
+Показаны первые 50. Напиши точнее, чтобы найти нужного.|Showing the first 50. Type more to narrow it down.|Die ersten 50 werden angezeigt. Gib mehr ein, um einzugrenzen.
+Нашли|Found|Gefunden
+Здесь можно забрать или выдать часы и забрать Premium.|Add or take hours and revoke Premium here.|Hier kannst du Stunden vergeben oder entziehen und Premium entziehen.
+Найди человека, чтобы забрать или выдать часы, забрать Premium или отключить аккаунт.|Find a person to add or take hours, revoke Premium or disable the account.|Finde eine Person, um Stunden zu vergeben oder zu entziehen, Premium zu entziehen oder das Konto zu sperren.
+Часы прослушивания|Listening hours|Hörstunden
+Можно и себе.|You can also do this for yourself.|Geht auch für dich selbst.
+Забираем…|Taking…|Wird entzogen…
+Управление|Management|Verwaltung

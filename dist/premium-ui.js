@@ -1,5 +1,6 @@
 import {bindWinterControl} from './winter.js?v=1';
 import {bindBulkPremium} from './premium-bulk.js';
+import {bindPeopleSearch,peopleTools} from './people-admin.js';
 
 // Seele Premium on the client: badge, profile look (colours, effects, avatar ring, name style),
 // the Premium page with plans and the premium part of the profile editor.
@@ -313,17 +314,18 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
 
   // Owner tools on someone's profile.
   function adminBlock(person) {
-    return '<section class="listener-card premium-admin"><h2>'+gem+'Premium · управление</h2><p>'+
+    return '<section class="listener-card premium-admin"><h2>'+gem+'Управление</h2><p>'+
       (person.premium?'У пользователя есть Premium'+(person.premiumUntil?' до '+dateText(person.premiumUntil):'.'):'У пользователя нет Premium.')+'</p>'+
       '<form class="premium-owner-form premium-admin-form">'+termFields()+'<button class="primary-button" type="submit">Выдать</button></form>'+
-      (person.premium?'<div class="listener-private-actions"><button class="outline-button" type="button" data-grant="0">Забрать Premium</button></div>':'')+
-      '<p class="listener-status" role="status"></p></section>';
+      '<p class="listener-status" role="status"></p><h3>Часы и Premium</h3><div data-person-tools></div></section>';
   }
-  function bindAdmin(key,reload) {
+  function bindAdmin(key,reload,person) {
     const block=page.querySelector('.premium-admin');
     if(!block)return;
     const out=block.querySelector('.listener-status'), form=block.querySelector('form');
     bindTerm(form);
+    if(person)block.querySelector('[data-person-tools]').append(peopleTools({...person,id:key},{hours:session.grantListening,premium:session.grantPremium},
+      {changed:now=>{if(person.premium!==now.premium)setTimeout(reload,1500);}}));
     form.addEventListener('submit',async event=>{
       event.preventDefault();
       const term=readTerm(form);
@@ -333,16 +335,6 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
       try {
         const result=await session.grantPremium(key,term.days);
         toast?.(term.forever?'Premium выдан'+' навсегда.':'Premium выдан до'+' '+dateText(result.until));
-        reload();
-      } catch {out.textContent='Не получилось. Попробуй ещё раз.';out.classList.add('error');button.disabled=false;}
-    });
-    block.addEventListener('click',async event=>{
-      const button=event.target.closest('[data-grant="0"]');
-      if(!button || !confirmRemove(block))return;
-      button.disabled=true;out.textContent='Сохраняем…';out.classList.remove('error');
-      try {
-        await session.grantPremium(key,0);
-        toast?.('Premium забран');
         reload();
       } catch {out.textContent='Не получилось. Попробуй ещё раз.';out.classList.add('error');button.disabled=false;}
     });
@@ -367,14 +359,6 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
     if(days>3650)return {error:'Максимум — 10 лет. Для бессрочного выбери «Навсегда».'};
     return {days,forever:false};
   }
-  // Two-step remove without a browser dialog.
-  function confirmRemove(block) {
-    const button=block.querySelector('[data-grant="0"]');
-    if(button.dataset.sure)return true;
-    button.dataset.sure='1';button.textContent='Точно забрать?';
-    setTimeout(()=>{if(button.isConnected){delete button.dataset.sure;button.textContent='Забрать Premium';}},4000);
-    return false;
-  }
   // Owner panel in my profile: give Premium by @nickname and see who has it.
   const grantErrors={not_found:'Такого пользователя нет. Проверь @юзернейм.',invalid_days:'Выбери срок.',forbidden:'Выдавать Premium может только владелец.'};
   function ownerPanel() {
@@ -382,6 +366,7 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
       '<div data-winter-control><h3>Зимняя тема</h3><button class="outline-button" type="button" disabled>Загружаем…</button>'+
       '<p class="listener-status" role="status" hidden></p></div>'+
       '<h3>Пользователи</h3><div class="owner-stats" role="status">Загружаем…</div>'+
+      '<h3>Найти человека</h3><p class="owner-stats-note">Здесь можно забрать или выдать часы и забрать Premium.</p><div data-people-admin></div>'+
       '<h3>Выдать Premium</h3>'+
       '<form class="premium-owner-form"><input class="field" id="grant-person" placeholder="@юзернейм" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="40" aria-label="Никнейм" required>'+
       termFields()+
@@ -389,9 +374,9 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
       '<h3>Выдать Premium всем</h3><form class="premium-owner-form" data-premium-bulk>'+
       '<input class="field grant-amount" type="number" name="days" min="1" max="3650" step="1" value="30" aria-label="Срок в днях" required><span class="hours-unit">дней</span>'+
       '<button class="primary-button" type="submit">Выдать всем</button><p class="listener-status" role="status"></p></form>'+
-      '<h3>Выдать часы прослушивания</h3><form class="premium-owner-form hours-form"><input class="field" id="hours-person" placeholder="@юзернейм" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="40" aria-label="Никнейм" required>'+
-      '<input class="field hours-input" id="hours-amount" type="number" step="0.5" min="-100000" max="100000" value="10" aria-label="Часы" required><span class="hours-unit">ч</span>'+
-      '<button class="primary-button" type="submit">Выдать</button></form><p class="listener-status hours-status" role="status">Можно и себе. Минус перед числом — забрать часы.</p>'+
+      '<h3>Часы прослушивания</h3><form class="premium-owner-form hours-form"><input class="field" id="hours-person" placeholder="@юзернейм" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="40" aria-label="Никнейм" required>'+
+      '<input class="field hours-input" id="hours-amount" type="number" step="0.5" min="0.5" max="100000" value="10" aria-label="Часы" required><span class="hours-unit">ч</span>'+
+      '<button class="primary-button" type="submit">Выдать</button><button class="outline-button" type="submit" value="take">Забрать</button></form><p class="listener-status hours-status" role="status">Можно и себе.</p>'+
       '<div class="premium-owner-head"><h3>У кого есть Premium</h3><button type="button" class="text-button" data-owner-list-toggle aria-expanded="'+!ownerListHidden()+'">'+(ownerListHidden()?'Показать':'Скрыть')+'</button></div>'+
       '<div class="premium-owner-list" role="status"'+(ownerListHidden()?' hidden':'')+'>Загружаем…</div></section>';
   }
@@ -433,10 +418,10 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
     hoursForm.addEventListener('submit',async event=>{
       event.preventDefault();
       const person=hoursForm.querySelector('#hours-person').value.trim().replace(/^@/,'').toLowerCase();
-      const hours=Number(hoursForm.querySelector('#hours-amount').value);
+      const button=event.submitter||hoursForm.querySelector('[type="submit"]'), take=button.value==='take';
+      const hours=(take?-1:1)*Number(hoursForm.querySelector('#hours-amount').value);
       if(!person || !hours){hoursOut.textContent='Впиши @юзернейм и количество часов.';hoursOut.classList.add('error');return;}
-      const button=hoursForm.querySelector('[type="submit"]');
-      button.disabled=true;hoursOut.textContent='Выдаём…';hoursOut.classList.remove('error');
+      button.disabled=true;hoursOut.textContent=take?'Забираем…':'Выдаём…';hoursOut.classList.remove('error');
       try {
         const result=await session.grantListening(person,hours);
         toast?.(result.nickname+': '+(hours>0?'+':'')+hours+' ч · теперь '+Math.floor(result.listeningMs/3600000)+' ч прослушивания');
@@ -444,7 +429,8 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
       } catch(error) {hoursOut.textContent=({...grantErrors,invalid_hours:'Впиши число часов, например 10.'})[error.message]||'Не получилось. Попробуй ещё раз.';hoursOut.classList.add('error');}
       finally {button.disabled=false;}
     });
-    const form=panel.querySelector('form'), out=form.nextElementSibling, list=panel.querySelector('.premium-owner-list');
+    bindPeopleSearch(panel.querySelector('[data-people-admin]'),{open:person=>go('user',person.handle),changed:()=>fillOwnerList(list)});
+    const form=panel.querySelector('#grant-person').form, out=form.nextElementSibling, list=panel.querySelector('.premium-owner-list');
     fillOwnerList(list);
     bindBulkPremium(panel,()=>fillOwnerList(list));
     panel.querySelector('[data-owner-list-toggle]')?.addEventListener('click',event=>{

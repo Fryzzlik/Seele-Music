@@ -25,6 +25,45 @@ test('listening is counted once for the day, week, month and year',async()=>{
   assert.equal(other.year,80000);
   assert.equal((await call('/api/listening?offset=junk')).status,200);
 });
+test('hours given and taken by the owner change every counter',async()=>{
+  const db=previewDatabase(), own={...env,DB:db}, id='member:11111111-1111-4111-8111-111111111111', session=(path,body)=>handler.fetch(new Request('https://x.test'+path,{method:body?'POST':'GET',
+    headers:{'oai-authenticated-user-id':'owner',Origin:'https://x.test','Content-Type':'application/json'},body:body&&JSON.stringify(body)}),own);
+  const {accountId}=await (await session('/api/profile')).json();
+  db.prepare('INSERT INTO volna_members (id,name,email,created_at) VALUES (?,?,?,?)').bind(id,'Иван','Ivan.Test@mail.test',1).run();
+  db.prepare('INSERT INTO volna_listener_profiles (account_id,nickname,handle,listening_ms) VALUES (?,?,?,?)').bind(id,'Ёжик','hedgehog',7200000).run();
+  const today=Math.floor(Date.now()/86400000), week=Math.floor((today+3)/7), hour=3600000;
+  db.prepare('INSERT INTO volna_listening_days VALUES (?,?,?)').bind(id,today,2*hour).run();
+  db.prepare('INSERT INTO volna_listening_weeks VALUES (?,?,?)').bind(id,week,2*hour).run();
+  const find=async q=>(await (await session('/api/admin/members?q='+encodeURIComponent(q))).json()).members;
+  for(const q of ['ёжик','ЁЖ','@hedgehog','hedge','ivan.test@mail.test','IVAN.TEST','иван'])assert.equal((await find(q))[0]?.id,id,q);
+  assert.deepEqual(await find('@иван'),[]);
+  assert.deepEqual(await find('никого-нет'),[]);
+  assert.equal((await find('')).length,1);
+  const grant=async hours=>(await (await session('/api/listening/grant',{accountId,person:id,hours})).json()).listeningMs;
+  const sum=table=>db.prepare('SELECT coalesce(sum(listening_ms),0) AS n FROM '+table+' WHERE account_id=?').bind(id).first().n;
+  assert.equal(await grant(10),12*hour);
+  assert.equal(sum('volna_listening_days'),12*hour);
+  assert.equal(sum('volna_listening_weeks'),2*hour);
+  assert.equal(await grant(-9),3*hour); // сначала уходят подаренные
+  assert.equal(sum('volna_listening_weeks'),2*hour);
+  assert.equal(await grant(-2),hour);
+  assert.equal(sum('volna_listening_days'),hour);
+  assert.equal(sum('volna_listening_weeks'),hour);
+  assert.equal(await grant(-100000),0);
+  assert.equal(sum('volna_listening_days')+sum('volna_listening_weeks'),0);
+  assert.equal((await session('/api/premium/grant',{accountId,person:id,days:30})).status,200);
+  assert.equal((await find('hedgehog'))[0].premium,true);
+  assert.equal((await session('/api/premium/grant',{accountId,person:id,days:0})).status,200);
+  assert.equal((await find('hedgehog'))[0].premium,false);
+});
+test('the first counted week belongs to December and the year matches the total',async()=>{
+  const db=previewDatabase(), sql=await readFile(new URL('../drizzle/0031_listening_years.sql',import.meta.url),'utf8');
+  assert.equal(20787,Date.UTC(2026,10,30)/86400000);
+  db.prepare('INSERT INTO volna_listener_profiles (account_id,listening_ms) VALUES (?,?)').bind('a',1000).run();
+  db.prepare('INSERT INTO volna_listening_days VALUES (?,?,?)').bind('a',20787,300).run();
+  for(const part of sql.split('--> statement-breakpoint'))db.prepare(part).bind().run();
+  assert.deepEqual(db.prepare('SELECT day,listening_ms FROM volna_listening_days ORDER BY day').bind().all().results.map(row=>({...row})),[{day:-2026,listening_ms:700},{day:20788,listening_ms:300}]);
+});
 test('old weekly totals move to the Monday of their week',async()=>{
   const sql=await readFile(new URL('../drizzle/0029_listening_days.sql',import.meta.url),'utf8');
   assert.match(sql,/week\*7-3/);

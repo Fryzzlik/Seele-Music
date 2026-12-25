@@ -242,3 +242,58 @@ html{scrollbar-color:rgba(var(--accent-rgb),.35) transparent}
   #page-view .person-tools .outline-button{flex:1 1 100%;min-width:0;padding:0 10px;white-space:normal}
 }
 @media(max-width:580px){#page-view .person-tools{margin-inline:8px}}
+/* ---------- Кнопки на всём сайте: круглые «таблетки» без обводки ---------- */
+.outline-button,.primary-button{min-height:40px;padding:8px 17px;border-color:transparent;border-radius:999px;box-shadow:none}
+.outline-button{background:rgb(255 255 255 / .1);backdrop-filter:none;-webkit-backdrop-filter:none}
+.outline-button:hover{border-color:transparent;background:rgb(255 255 255 / .17)}
+.outline-button:disabled{opacity:.55}
+/* Карточки профиля и панели владельца */
+.listener-card{border-color:transparent;border-radius:24px;background:rgb(255 255 255 / .055)}
+.listener-card .field,.premium-owner-form .field{min-height:44px;padding-inline:18px;border-color:transparent;border-radius:999px;background-color:rgb(255 255 255 / .07)}
+.premium-owner-form :is(.primary-button,.outline-button){min-height:44px;padding-inline:20px}
+.person-chip,.person-chip:hover,.owner-stat,.person-rank,.person.premium-look .person-rank{border-color:transparent}
+.person-chip{background:rgb(255 255 255 / .08)}
+.person-chip:hover{background:rgb(255 255 255 / .15)}
+.person-rank{background:rgb(255 255 255 / .08)}
+.premium-owner-list li{border-radius:18px;padding:9px 16px}
+.premium-admin h3{margin:20px 0 10px;font-size:1rem}
+.listener-card a.outline-button{text-decoration:none}
+.premium-owner .listener-status,.premium-admin .listener-status{margin:8px 4px 0;color:var(--muted);font-size:.875rem}
+.premium-owner .owner-stats-note{margin:0 0 10px}
+.premium-owner .premium-owner-head{margin:18px 0 8px}
+.premium-strip,.premium-strip:hover{border-color:transparent;border-radius:24px}
+.premium-feature-grid article{border-color:transparent;border-radius:24px;background:rgb(255 255 255 / .055)}
+/* Настройки: мягкие карточки, круглые значки и круглый выбор языка */
+#page-view .settings-rows{border-color:transparent;border-radius:24px}
+:root:not([data-paint="on"]) #page-view .settings-rows{background:rgb(255 255 255 / .055)}
+#page-view .settings-row{padding-inline:16px}
+#page-view .settings-row+.settings-row{border-top-color:rgb(255 255 255 / .06)}
+#page-view .settings-glyph{border-radius:50%}
+/* Варианты выбора: те же «таблетки» */
+#page-view .studio-panel{padding:20px}
+#page-view .studio-panel .chip{min-height:36px;padding:6px 14px;border-color:transparent;border-radius:999px;box-shadow:none}
+:root:not([data-paint="on"]) #page-view .studio-panel .chip{background:rgb(255 255 255 / .08)}
+:root:not([data-paint="on"]) #page-view .studio-panel .chip:hover{background:rgb(255 255 255 / .15)}
+:root:not([data-paint="on"]) #page-view .studio-panel .chip:is(.active,[aria-pressed="true"]){background:var(--text);color:#111}
+#page-view .studio-slider{padding:12px 16px;border-color:transparent;border-radius:18px}
+#page-view .look-card{border-color:transparent;border-radius:18px}
+#page-view .look-card.active{border-color:var(--text)}
+#page-view .premium-lock-note{min-height:42px;padding-inline:16px;border-color:transparent;border-radius:999px}
+#page-view .setting .outline-button+*,#page-view .setting .primary-button+p,#page-view .studio-panel .outline-button+:not(button){margin-top:12px}
+.setting,.studio-panel{border-color:transparent;border-radius:24px}
+.language-picker select{min-height:38px;padding-inline:16px;border-color:transparent;border-radius:999px;background-color:rgb(255 255 255 / .1)}
+/* Настройка волны и окна: мягкие карточки, круглые варианты и поля */
+.wave-settings{border-color:transparent;border-radius:24px}
+.wave-settings .filter-card{padding:13px 14px;border-color:transparent;border-radius:20px}
+:root:not([data-paint="on"]) .wave-settings .filter-card{background:rgb(255 255 255 / .05)}
+.wave-settings .filter-card .chip{min-height:32px;padding:5px 12px;border-color:transparent;border-radius:999px;box-shadow:none}
+:root:not([data-paint="on"]) .wave-settings .filter-card .chip{background:rgb(255 255 255 / .08)}
+:root:not([data-paint="on"]) .wave-settings .filter-card .chip:hover{background:rgb(255 255 255 / .15)}
+:root:not([data-paint="on"]) .wave-settings .filter-card .chip:is(.active,[aria-pressed="true"]){background:var(--text);color:#111}
+.dialog{border-color:transparent;border-radius:26px}
+.dialog .field{min-height:44px;padding-inline:16px;border-color:transparent;border-radius:22px;background-color:rgb(255 255 255 / .07)}
+.dialog textarea.field{padding-block:12px}
+.dialog .premium-editor{border-color:transparent;border-radius:22px}
+.person-rank.top{border-color:transparent}
+#page-view .page-tools .icon-button[aria-pressed="true"]{background:var(--text);color:#111}
+#page-view .page-tools .icon-button[aria-pressed="true"] svg{fill:currentColor}

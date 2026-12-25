@@ -1,5 +1,5 @@
 import {prepareAvatar,prepareBanner} from './listener.js?v=11';
-import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-196.js';
+import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-197.js';
 import {blocksChanged,bindPrivacy} from './privacy-3.js';
 
 function periodText(milliseconds) {
@@ -330,7 +330,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       bindFollow(person);
       bindFollowers(person,false);
       bindPersonTools(person,()=>userPage(handle));
-      premiumViews.bindAdmin(handle,()=>userPage(handle));
+      premiumViews.bindAdmin(person.key||handle,()=>userPage(handle),person);
       bindBadgeAdmin(person,person.key,()=>userPage(handle));
       page.querySelector('#person-edit')?.addEventListener('click',()=>go('profile'));
     } catch(error) {

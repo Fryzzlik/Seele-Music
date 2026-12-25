@@ -1,5 +1,5 @@
 const accessAssets=new Set([
-  '/access.css','/access-ui.js','/access-ui-196.js','/access-ui-197.js','/access-ui-198.js','/access-ui-199.js','/access-ui-200.js','/access-ui-201.js','/compat.js','/assets/favicon.svg','/assets/icon-180.png','/assets/icon-192.png','/assets/icon-512.png',
+  '/access.css','/access-ui.js','/access-ui-196.js','/access-ui-197.js','/access-ui-198.js','/access-ui-199.js','/access-ui-200.js','/access-ui-201.js','/access-ui-202.js','/people-admin.css','/compat.js','/assets/favicon.svg','/assets/icon-180.png','/assets/icon-192.png','/assets/icon-512.png',
   '/manifest.webmanifest','/pwa.js','/service-worker.js','/offline.html','/youtube-window.html','/language.js','/language.css','/routes.js','/winter.js','/premium-bulk.js'
 ]);
 const readMethods=new Set(['GET','HEAD']);

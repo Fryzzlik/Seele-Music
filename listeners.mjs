@@ -202,13 +202,15 @@ async function listenerAvatar(request,url,db,ownerId,viewerId='') {
 const zoneOffset=value=>{const minutes=Number(value);return Number.isInteger(minutes) && Math.abs(minutes)<=840?minutes:0;};
 const localDay=(time,offset)=>Math.floor((time+offset*60000)/86400000);
 // Сколько человек слушал сегодня, на этой неделе (с понедельника), в этом месяце и в этом году. Видит только он сам.
+// Часы без точного дня (подаренные и накопленные до подсчёта по дням) лежат в строке «минус год»: они идут только в год.
 async function listeningPeriods(url,db,account) {
   const today=localDay(Date.now(),zoneOffset(url.searchParams.get('offset')));
-  const date=new Date(today*86400000), first=(year,month)=>Date.UTC(year,month,1)/86400000;
-  const week=today-(today+3)%7, month=first(date.getUTCFullYear(),date.getUTCMonth()), year=first(date.getUTCFullYear(),0);
+  const date=new Date(today*86400000), first=(year,month)=>Date.UTC(year,month,1)/86400000, thisYear=date.getUTCFullYear();
+  const week=today-(today+3)%7, month=first(thisYear,date.getUTCMonth()), year=first(thisYear,0);
   const since='coalesce(sum(CASE WHEN day>=? THEN listening_ms END),0)';
-  const row=await db.prepare('SELECT '+since+' AS day,'+since+' AS week,'+since+' AS month,'+since+' AS year '+
-    'FROM volna_listening_days WHERE account_id=? AND day>=?').bind(today,week,month,year,account.id,Math.min(week,year)).first();
+  const row=await db.prepare('SELECT '+since+' AS day,'+since+' AS week,'+since+' AS month,'+
+    'max(0,coalesce(sum(CASE WHEN day>=? OR day=? THEN listening_ms END),0)) AS year '+
+    'FROM volna_listening_days WHERE account_id=? AND (day>=? OR day=?)').bind(today,week,month,year,-thisYear,account.id,Math.min(week,year),-thisYear).first();
   return accessReply({day:row.day,week:row.week,month:row.month,year:row.year});
 }
 async function recordListening(request,url,db,account) {
@@ -310,7 +312,7 @@ async function premiumLook(db,accountId,admin=false) {
   const state=await premiumState(db,accountId);
   if(!state.active)return {premium:false,style:null};
   const row=await Promise.resolve().then(()=>db.prepare('SELECT style_json FROM volna_listener_profiles WHERE account_id=?').bind(accountId).first()).catch(()=>null);
-  return {premium:true,style:parseStyle(row?.style_json),...(admin?{premiumUntil:state.until}:{})};
+  return {premium:true,style:parseStyle(row?.style_json),...(admin?{premiumUntil:state.until,paying:state.manageable && state.renews}:{})};
 }
 const personCard=async row=>({key:await personKey(row),handle:row.handle||'',nickname:row.nickname||row.handle||'Без имени',
   avatar:avatarLink(row.avatar_key),bio:row.bio||''});

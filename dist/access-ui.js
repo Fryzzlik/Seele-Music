@@ -357,12 +357,11 @@ if(list) {
   const invite=$('invite-details');
   const rename=$('rename-member');
   const refreshButton=$('refresh-members');
-  const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short'});
-  let selectedMember, refreshSequence=0;
+  let selectedMember;
   function memberAction(label,handler,extra='') {
     const button=document.createElement('button');
     button.type='button';
-    button.className='access-button '+extra;
+    button.className='people-button '+extra;
     button.textContent=label;
     button.addEventListener('click',()=>handler(button));
     return button;
@@ -388,58 +387,25 @@ if(list) {
       message(status,errorText(error),true);
     } finally {button.disabled=false;}
   }
-  function memberCard(member) {
-    const card=document.createElement('article');
-    card.className='member-card';
-    const details=document.createElement('div');
-    const heading=document.createElement('h3');
-    heading.textContent=member.name;
-    const summary=document.createElement('p');
-    const state=member.disabledAt?'Доступ отключён':member.sessions?'Активных сеансов: '+member.sessions:'Нет активных сеансов';
-    const login=member.lastLoginAt?'Последний вход '+date.format(member.lastLoginAt):'Ожидает первого входа';
-    summary.textContent=[member.email||'без почты',state,login].join(' · ');
-    details.append(heading,summary);
-    const actions=document.createElement('div');
-    actions.className='member-buttons';
-    actions.append(memberAction('Переименовать',()=>{
+  // Кнопки аккаунта под карточкой человека: имя, сеансы и доступ.
+  function accountActions(member) {
+    const actions=[memberAction('Переименовать',()=>{
       selectedMember=member;
       $('rename-name').value=member.name;
       message($('rename-status'));
       rename.showModal();
-    }));
-    if(!member.disabledAt && member.sessions) {
-      actions.append(memberAction('Завершить сеансы',button=>change(member,'revoke',button)));
-    }
-    actions.append(member.disabledAt
+    })];
+    if(!member.disabledAt && member.sessions)actions.push(memberAction('Завершить сеансы',button=>change(member,'revoke',button)));
+    actions.push(member.disabledAt
       ? memberAction('Восстановить доступ',button=>change(member,'enable',button))
       : memberAction('Отключить',button=>change(member,'disable',button),'danger'));
-    card.append(details,actions);
-    return card;
+    return actions;
   }
-  async function refresh() {
-    const sequence=++refreshSequence;
-    refreshButton.disabled=true;
-    list.setAttribute('aria-busy','true');
-    try {
-      const data=await api(endpoint);
-      if(sequence!==refreshSequence)return;
-      list.replaceChildren(...data.members.map(memberCard));
-      if(!data.members.length) {
-        const empty=document.createElement('p');
-        empty.textContent='Пользователей пока нет.';
-        list.append(empty);
-      }
-    } catch(error) {
-      if(sequence!==refreshSequence)return;
-      if(list.firstElementChild?.tagName==='P')list.replaceChildren();
-      message(status,errorText(error),true);
-    } finally {
-      if(sequence===refreshSequence) {
-        list.setAttribute('aria-busy','false');
-        refreshButton.disabled=false;
-      }
-    }
-  }
+  let people;
+  const refresh=()=>people?.refresh();
+  import('./people-admin.js').then(({bindPeopleSearch})=>{
+    people=bindPeopleSearch(list,{showLatest:true,extra:accountActions,open:person=>{location.href='/@'+person.handle;}});
+  }).catch(()=>message(status,'Не удалось загрузить список.',true));
   $('create-member')?.addEventListener('submit',async event=>{
     event.preventDefault();
     const form=event.currentTarget, button=form.querySelector('button');

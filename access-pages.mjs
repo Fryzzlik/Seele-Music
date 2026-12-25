@@ -13,9 +13,9 @@ function accessPage(title,content,language,csp="default-src 'self'; base-uri 'no
     '<meta name="theme-color" content="#080808"><title>'+pageTitle+'</title>' +
     '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/assets/icon-180.png?v=3">' +
     '<meta name="apple-mobile-web-app-capable" content="yes"><script type="module" src="/pwa.js"></script>' +
-    '<link rel="icon" type="image/png" href="/assets/icon-192.png?v=3"><link rel="stylesheet" href="/access.css?v=10">' +
+    '<link rel="icon" type="image/png" href="/assets/icon-192.png?v=3"><link rel="stylesheet" href="/access.css?v=11"><link rel="stylesheet" href="/people-admin.css">' +
     '<link rel="stylesheet" href="/language.css"><script type="module" src="/language.js"></script>'+
-    '<script src="/compat.js?v=4"></script><script type="module" src="/access-ui-201.js"></script></head><body>'+content+'</body></html>';
+    '<script src="/compat.js?v=4"></script><script type="module" src="/access-ui-202.js"></script></head><body>'+content+'</body></html>';
   return new Response(language==='ru'?html:localizeMarkup(html,translations[language],language),{
       headers:{...accountHeaders,'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'same-origin',
         'Content-Language':language,'Vary':'Cookie',
@@ -93,7 +93,8 @@ function adminPage(language,verifiedOwner) {
       </section>
       <section aria-labelledby="members-heading"><div class="dialog-heading"><h2 id="members-heading">Пользователи</h2>
         <button type="button" id="refresh-members" class="access-button">Обновить</button></div>
-        <div id="members-list" aria-busy="true"><p>Загружаем аккаунты…</p></div></section>
+        <p>Найди человека, чтобы забрать или выдать часы, забрать Premium или отключить аккаунт.</p>
+        <div id="members-list"><p>Загружаем аккаунты…</p></div></section>
       <dialog id="rename-member">
         <form id="rename-form"><h2>Переименовать аккаунт</h2><label for="rename-name">Имя пользователя</label>
           <input id="rename-name" name="name" maxlength="80" required autocomplete="off">

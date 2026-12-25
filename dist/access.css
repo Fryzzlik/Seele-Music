@@ -123,3 +123,22 @@ p b{color:var(--text)}
   .auth-tab,.access-primary,.access-button{transition:background-color .18s ease,color .18s ease,scale .17s ease}
   :is(.auth-tab,.access-primary,.access-button):active:enabled{scale:.97}
 }
+
+/* Админ-панель и вход: без обводок, поля и кнопки круглые */
+.access-button,.access-button.danger{border-color:transparent;background:rgb(255 255 255 / .1)}
+.access-button:hover:enabled,a.access-button:hover{background:rgb(255 255 255 / .17)}
+.admin-top{border-bottom:0;padding-bottom:0}
+.admin-page>section{padding:20px;border-radius:24px;background:rgb(255 255 255 / .04)}
+.admin-page [data-winter-control]>.access-button{margin-top:14px}
+.admin-page [data-premium-bulk]{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-top:12px}
+.admin-page [data-premium-bulk] label{margin:0}
+.admin-page [data-premium-bulk] input{width:150px;margin-top:6px}
+.admin-page [data-premium-bulk] p{flex-basis:100%;margin:0}
+.admin-page [data-premium-bulk] p:empty{display:none}
+.admin-page input{border-color:transparent;border-radius:999px;padding-inline:18px;background:rgb(255 255 255 / .07)}
+.language-picker.language-picker select{min-height:42px;padding-inline:16px;border-color:transparent;border-radius:999px;background-color:rgb(255 255 255 / .1)}
+/* Вход: те же круглые поля и вкладки */
+.access-card,.member-card,dialog{border-color:transparent;border-radius:26px}
+.auth-tabs{border-color:transparent;border-radius:999px;background:rgb(255 255 255 / .06)}
+.auth-tab{border-radius:999px}
+.access-card input:not([type="checkbox"]),dialog input{border-color:transparent;border-radius:999px;padding-inline:18px;background:rgb(255 255 255 / .07)}
