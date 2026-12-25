@@ -1478,8 +1478,6 @@ Seele закроется на несколько секунд и откроет�
 Обновляем…|Updating…|Wird aktualisiert…
 Позже|Later|Später
 Обновить сейчас|Update now|Jetzt aktualisieren
-По словам|By words|Wort für Wort
-По строчкам|By lines|Zeilenweise
 Сколько ты слушал|How long you listened|Wie lange du gehört hast
 Ты слушал|You listened|Du hast gehört
 Сегодня|Today|Heute
@@ -1569,3 +1567,6 @@ Premium навсегда|Premium forever|Premium für immer
 Больше всего лайков|Most likes|Die meisten Likes
 Трек конца года|Track of the year’s end|Track zum Jahresende
 Время по трекам Seele считает с 25 декабря|Seele has counted time per track since December 25|Seele zählt die Zeit pro Track seit dem 25. Dezember
+Текст от другой версии песни — подвинь его кнопками|Lyrics are from another version of the song — shift them with the buttons|Der Text gehört zu einer anderen Version des Songs — verschiebe ihn mit den Tasten
+Текст песни по словам|Word-by-word lyrics|Songtext Wort für Wort
+Вместо целой строчки (очень баговано)|Instead of whole lines (very buggy)|Statt ganzer Zeilen (sehr fehlerhaft)

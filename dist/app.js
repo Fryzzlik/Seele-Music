@@ -17,7 +17,7 @@ import {playWinterChime} from './winter-sound.js?v=1';
 import {bindCredentialSettings} from './credentials.js';
 import {bindAccountSwitcher} from './accounts.js';
 import {bindPrivacy} from './privacy-5.js';
-import {settingsIndex,settingsSection} from './settings-menu-3.js';
+import {settingsIndex,settingsSection} from './settings-menu-4.js';
 import {createLastSession} from './last-session.js?v=2';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
@@ -26,7 +26,7 @@ import {bindSheetSwipe} from './sheet-swipe.js';
 import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute} from './routes-4.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
-import {createLyricsView} from './lyrics.js?v=5';
+import {createLyricsView,lyricsByWords} from './lyrics.js?v=6';
 import {createYearReview} from './year-review.js?v=4';
 import {createListenerSession} from './listener.js?v=17';
 import {createListenerViews} from './listener-ui-209.js';
@@ -1318,6 +1318,9 @@ function bindResumeSetting() {
     lastSession.setEnabled(toggle.checked);
     if(toggle.checked)rememberSession(audio.state,true);
   });
+  const words=$('#lyrics-words');
+  words.checked=lyricsByWords.enabled();
+  words.addEventListener('change',()=>lyricsByWords.setEnabled(words.checked));
 }
 async function bindDiscordSettings() {
   const toggle=$('#discord-activity');

@@ -16,7 +16,7 @@ function signatures(track) {
   return entries.filter(entry=>normalize(entry.title) && normalize(entry.artist));
 }
 
-function chooseRecord(items,queries,track) {
+export function chooseRecord(items,queries,track) {
   const ranked=[];
   for(const item of items) {
     if(!(item?.plainLyrics || item?.syncedLyrics || item?.instrumental))continue;
@@ -29,10 +29,35 @@ function chooseRecord(items,queries,track) {
     const difference=track.duration>0 && item.duration>0 ? Math.abs(track.duration-item.duration) : null;
     const sameAlbum=track.album && normalize(track.album)===normalize(item.albumName);
     if(item.instrumental && difference!==null && difference>12)continue;
-    const score=(sameAlbum?35:0)+(difference===null?15:Math.max(0,35-difference))+(item.syncedLyrics?6:0);
-    ranked.push({item,score});
+    // Главное — длина: у другой версии песни (клип, концерт, ремикс) строки сдвинуты.
+    const score=(sameAlbum?1:0)-(difference===null?15:Math.min(60,difference))+(item.syncedLyrics?20:0);
+    ranked.push({item,score,difference});
   }
-  return ranked.sort((a,b)=>b.score-a.score)[0]?.item || null;
+  ranked.sort((a,b)=>b.score-a.score);
+  const best=ranked[0];
+  if(!best?.item.syncedLyrics)return best?.item || null;
+  // У одной версии бывает несколько разметок, и часть сделана с ошибкой: берём ту, с которой согласно большинство.
+  const similar=ranked.filter(({item,score})=>item.syncedLyrics && best.score-score<=2).slice(0,9)
+    .map(({item})=>({item,starts:lineStarts(item.syncedLyrics)}));
+  if(similar.length<3)return best.item;
+  const distance=(a,b)=>{
+    const gaps=[...a].filter(([text])=>b.has(text)).map(([text,time])=>Math.abs(time-b.get(text))).sort((x,y)=>x-y);
+    return gaps.length>2?Math.min(10,gaps[gaps.length>>1]):10;
+  };
+  for(const one of similar) {
+    const gaps=similar.filter(other=>other!==one).map(other=>distance(one.starts,other.starts)).sort((x,y)=>x-y);
+    one.away=gaps[(gaps.length-1)>>1];
+  }
+  const nearest=Math.min(...similar.map(one=>one.away));
+  return similar.find(one=>one.away<=nearest+.3).item;
+}
+function lineStarts(value) {
+  const starts=new Map();
+  for(const {text,time} of timedLyrics(value)) {
+    const key=normalize(text);
+    if(key && !starts.has(key))starts.set(key,time);
+  }
+  return starts;
 }
 
 // Тексты берём через сервер Seele: у части людей провайдер блокирует lrclib.net, и тексты не грузились.
@@ -50,19 +75,14 @@ export async function findLyrics(track,signal) {
   const entries=signatures(track);
   if(!entries.length)return null;
   const fields=({title,artist})=>({track_name:title,artist_name:artist});
-  let result=null;
-  if(track.album && track.duration>0) {
-    const exact=await fromLibrary('get-cached',{...fields(entries[0]),album_name:track.album,duration:Math.round(track.duration)},signal)
-      .catch(()=>null);
-    result=chooseRecord(exact?[exact]:[],entries,track);
-  }
-  if(!result && !signal.aborted) {
-    const searches=await Promise.allSettled(entries.map(entry=>fromLibrary('search',fields(entry),signal)));
-    const answers=searches.filter(answer=>answer.status==='fulfilled');
-    if(!answers.length)throw searches[0].reason;
-    result=chooseRecord(answers.flatMap(answer=>Array.isArray(answer.value)?answer.value:[]),entries,track);
-    if(!result && answers.length!==searches.length)throw new Error('База текстов недоступна');
-  }
+  const requests=entries.map(entry=>fromLibrary('search',fields(entry),signal));
+  if(track.album && track.duration>0)
+    requests.push(fromLibrary('get-cached',{...fields(entries[0]),album_name:track.album,duration:Math.round(track.duration)},signal).then(item=>item?[item]:[]));
+  const answers=await Promise.allSettled(requests);
+  if(signal.aborted)throw signal.reason;
+  const found=answers.flatMap(answer=>answer.status==='fulfilled' && Array.isArray(answer.value)?answer.value:[]);
+  const result=chooseRecord([...new Map(found.map(item=>[item?.id ?? item,item])).values()],entries,track);
+  if(!result && answers.some(answer=>answer.status==='rejected'))throw new Error('База текстов недоступна');
   if(signal.aborted)throw signal.reason;
   catalog.set(key,result);
   if(catalog.size>80)catalog.delete(catalog.keys().next().value);
@@ -91,12 +111,13 @@ export function timedLyrics(value) {
   return lines.map(line=>({...line,time:shifted(line.time),...(line.words?{words:line.words.map(shifted)}:{})})).sort((a,b)=>a.time-b.time);
 }
 
-// Когда загорается каждое слово строки. Если точного времени нет, делим строку по длине слов.
+// Когда загорается каждое слово строки. Если точного времени нет, делим строку по длине слов
+// с обычной скоростью пения (измерена по распознанным песням): в паузу после строки слова не растягиваем.
 export function wordTimes(line,next) {
   const words=line.text.split(/\s+/).filter(Boolean);
   if(line.words?.length===words.length)return line.words;
   const weights=words.map(word=>word.length+1.5), total=weights.reduce((sum,weight)=>sum+weight,0);
-  const span=Math.min(next?Math.max(.2,(next.time-line.time)*.92):Infinity,total*.14);
+  const span=Math.min(next?Math.max(.2,(next.time-line.time)*.92):Infinity,total*.08);
   let passed=0;
   return weights.map(weight=>{
     const time=line.time+span*passed/total;
@@ -104,8 +125,16 @@ export function wordTimes(line,next) {
     return time;
   });
 }
-const modeKey='seele.lyrics-mode';
-const wordMode=()=>{try{return localStorage.getItem(modeKey)!=='lines';}catch{return true;}};
+// Обычно загорается вся строка. По словам — только если человек включил это в настройках: время слов примерное.
+const wordsKey='seele.lyrics-words';
+export const lyricsByWords={
+  enabled() {try{return localStorage.getItem(wordsKey)==='1';}catch{return false;}},
+  setEnabled(on) {
+    try{if(on)localStorage.setItem(wordsKey,'1');else localStorage.removeItem(wordsKey);}catch{}
+    document.documentElement.toggleAttribute('data-lyric-words',on);
+  }
+};
+globalThis.document?.documentElement?.toggleAttribute('data-lyric-words',lyricsByWords.enabled());
 
 const offsets=(()=>{try{return JSON.parse(localStorage.getItem('ongaku-lyrics-offsets')||'{}');}catch{return {};}})();
 function saveOffset(key,value) {
@@ -141,16 +170,9 @@ export function createLyricsView(dialog,sameTrack,{seek}={}) {
     if(!bar) {
       bar=document.createElement('div');
       bar.className='lyrics-sync';
-      bar.innerHTML='<span class="lyrics-mode"><button type="button" data-mode="words">По словам</button><button type="button" data-mode="lines">По строчкам</button></span>'+
-        '<span class="lyrics-source"></span><span class="lyrics-offset"><button type="button" data-shift="-0.5" aria-label="Текст раньше">−0,5 с</button>'+
+      bar.innerHTML='<span class="lyrics-source"></span><span class="lyrics-offset"><button type="button" data-shift="-0.5" aria-label="Текст раньше">−0,5 с</button>'+
         '<output></output><button type="button" data-shift="0.5" aria-label="Текст позже">+0,5 с</button></span>';
       bar.addEventListener('click',event=>{
-        const mode=event.target.closest('[data-mode]')?.dataset.mode;
-        if(mode) {
-          try{localStorage.setItem(modeKey,mode);}catch{}
-          if(current)showMode(current,mode==='words');
-          return;
-        }
         const shift=Number(event.target.closest('[data-shift]')?.dataset.shift);
         if(!shift || !current)return;
         current.offset=(current.offset||0)+shift;
@@ -163,11 +185,6 @@ export function createLyricsView(dialog,sameTrack,{seek}={}) {
     }
     view.bar=bar;
     bar.hidden=true;
-    showMode(view,wordMode());
-  }
-  function showMode(view,words) {
-    view.list.classList.toggle('by-words',words);
-    for(const button of view.bar.querySelectorAll('[data-mode]'))button.setAttribute('aria-pressed',String((button.dataset.mode==='words')===words));
   }
   function showOffset(view) {
     const value=view.offset||0;
@@ -176,7 +193,11 @@ export function createLyricsView(dialog,sameTrack,{seek}={}) {
   function render(view,lines,plain,source) {
     view.status.textContent='';
     view.bar.hidden=!lines.length;
-    view.bar.querySelector('.lyrics-source').textContent=source==='ai'?'Текст распознан ИИ — может быть неточным':'';
+    view.source=source;
+    // Звук заметно длиннее или короче версии, для которой размечен текст: точно совпасть он не может.
+    const other=source==='library' && lines.length && view.duration>0 && view.recordDuration>0 && Math.abs(view.duration-view.recordDuration)>4;
+    view.bar.querySelector('.lyrics-source').textContent=source==='ai'?'Текст распознан ИИ — может быть неточным':
+      other?'Текст от другой версии песни — подвинь его кнопками':'';
     if(lines.some(line=>line.text)) {
       view.lines=lines.map((line,index)=>{
         const el=document.createElement('p');
@@ -204,12 +225,18 @@ export function createLyricsView(dialog,sameTrack,{seek}={}) {
     showOffset(view);
     update(view.playbackTrack,view.state);
   }
+  // Сколько на самом деле длится звук, который сейчас играет: в каталоге бывает длина другой версии.
+  function playingLength(track,state) {
+    return state?.mode && state.mode!=='preview' && state.total>40 && sameTrack(track,current?.playbackTrack)?state.total:0;
+  }
   async function load(track) {
     const view=current;
     view.controller?.abort();
     const controller=view.controller=new AbortController();
     view.key=lyricsKey(track);
     view.track=track;
+    view.duration=playingLength(track,view.state)||track.duration||0;
+    view.source='';
     view.lines=[];
     view.highlight=-1;
     view.offset=offsets[view.key]||0;
@@ -222,7 +249,7 @@ export function createLyricsView(dialog,sameTrack,{seek}={}) {
     syncBar(view);
     view.status.textContent='Ищем текст…';
     try {
-      const record=await findLyrics(track,controller.signal).catch(error=>{if(controller.signal.aborted)throw error;return null;});
+      const record=await findLyrics({...track,duration:view.duration},controller.signal).catch(error=>{if(controller.signal.aborted)throw error;return null;});
       if(!active() || controller.signal.aborted)return;
       if(record?.instrumental) {view.status.textContent='Инструментальный трек';return;}
       const lines=timedLyrics(record?.syncedLyrics);
@@ -294,6 +321,9 @@ export function createLyricsView(dialog,sameTrack,{seek}={}) {
     if(state && (view.state?.time!==state.time || view.state?.isPlaying!==state.isPlaying))view.stamp=performance.now();
     view.state=state?{...state}:state;
     if(view.follow && track && lyricsKey(track)!==view.key){load(track);return;}
+    // Звук загрузился, и его длина не та, что в каталоге: подбираем текст заново.
+    const length=view.source==='library' && track?playingLength(view.track,state):0;
+    if(length && Math.abs(length-view.duration)>2){load(view.track);return;}
     view.canSync=view.lines.length>0 && sameTrack(view.track,track) && !!state?.mode && state.mode!=='preview';
     if(view.followControl)view.followControl.hidden=!view.canSync;
     if(view.bar)view.bar.hidden=!view.canSync;

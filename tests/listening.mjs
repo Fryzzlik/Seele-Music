@@ -3,7 +3,7 @@ import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {previewDatabase} from '../preview.mjs';
 import handler from '../dist/server/index.js';
-import {timedLyrics,wordTimes} from '../dist/lyrics.js';
+import {chooseRecord,timedLyrics,wordTimes} from '../dist/lyrics.js';
 
 const env={DB:previewDatabase(),VOLNA_TRUST_OAI_HEADERS:'1',VOLNA_OWNER_ID:'owner',VOLNA_INVITE_SECRET:'s'};
 const call=(path,body)=>handler.fetch(new Request('https://x.test'+path,{method:body?'POST':'GET',
@@ -183,4 +183,13 @@ test('words light up in order inside their line',()=>{
   assert.ok(times[1]>times[0] && times[2]>times[1] && times[2]<12);
   assert.equal(lines[2].text,'exact words');
   assert.deepEqual(wordTimes(lines[2]),[20,21.5]);
+});
+test('lyrics match the length of the playing sound and the majority timing',()=>{
+  const lrc=shift=>[10,20,30,40].map((time,index)=>'[00:'+(time+shift)+'.00] строка '+'абвг'[index]).join('\n');
+  const record=(id,duration,shift,extra={})=>({id,trackName:'Песня',artistName:'Кто-то',duration,syncedLyrics:lrc(shift),...extra});
+  const queries=[{title:'Песня',artist:'Кто-то'}], pick=(items,track)=>chooseRecord(items,queries,track)?.id;
+  assert.equal(pick([record(1,240,0,{albumName:'Альбом'}),record(2,210,5)],{duration:211,album:'Альбом'}),2);
+  assert.equal(pick([record(1,200,7),record(2,200,0),record(3,201,0)],{duration:200}),2);
+  assert.equal(pick([{id:4,trackName:'Песня',artistName:'Кто-то',duration:200,plainLyrics:'слова'}],{duration:200}),4);
+  assert.equal(pick([],{duration:200}),undefined);
 });
