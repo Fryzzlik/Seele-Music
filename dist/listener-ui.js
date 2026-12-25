@@ -1,4 +1,4 @@
-import {prepareAvatar,prepareBanner} from './listener.js?v=14';
+import {prepareAvatar,prepareBanner} from './listener.js?v=15';
 import {cropImage} from './crop.js?v=2';
 import {createPremiumViews,activeLook,badge,founderLabel,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-198.js';
 import {blocksChanged,bindPrivacy} from './privacy-3.js';
@@ -279,11 +279,6 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     bindPeopleSearch();
     const yearHolder=page.querySelector('.year-holder');
     if(yearReview.isOpenSeason())yearReview.banner(yearHolder);
-    else if(profile.admin) {
-      yearHolder.innerHTML='<button type="button" class="outline-button">Посмотреть, какими будут итоги года</button>';
-      yearHolder.firstChild.addEventListener('click',()=>yearReview.preview());
-      yearHolder.hidden=false;
-    }
     showPeriods().then(()=>showTop(profile.accountId));
     miniLeaders(profile);
     premiumViews.bindOwnerPanel(()=>profilePage());

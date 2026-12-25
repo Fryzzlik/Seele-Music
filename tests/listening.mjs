@@ -105,15 +105,15 @@ test('the year in review opens on 15 December 2027 and counts only its year',asy
   for(const [d,ms] of [[day(2026,12,31),9e6],[day(2027,1,1),600000],[day(2027,7,18),900000],[day(2028,1,1),9e6],[-2027,9e9]])db.prepare('INSERT INTO volna_listening_days VALUES (?,?,?)').bind(accountId,d,ms).run();
   for(const [month,key,ms,plays] of [[202612,'old',9e6,50],[202701,'a',600000,4],[202707,'a',300000,2],[202707,'b',600000,3],[202801,'new',9e6,50]])
     db.prepare('INSERT INTO seele_listening_tracks(account_id,month,track_key,title,artist,listening_ms,plays) VALUES (?,?,?,?,?,?,?)').bind(accountId,month,key,key,'X '+key,ms,plays).run();
-  for(const closed of [Date.UTC(2026,11,25),Date.UTC(2027,0,10),Date.UTC(2027,11,14,9),Date.UTC(2028,1,1)])assert.deepEqual(await at(closed),{year:0,ready:false});
+  for(const closed of [Date.UTC(2026,11,25),Date.UTC(2027,0,10),Date.UTC(2027,11,14,9),Date.UTC(2028,0,1,9),Date.UTC(2028,0,31,9)])assert.deepEqual(await at(closed),{year:0,ready:false});
   const review=await at(open);
   assert.equal(review.year,2027);assert.equal(review.ready,true);assert.equal(review.ms,1500000);assert.equal(review.days,2);
   assert.deepEqual(review.bestDay,{day:day(2027,7,18),ms:900000});
   assert.equal(review.trackCount,2);assert.equal(review.plays,9);
   assert.deepEqual(review.tracks.map(item=>[item.title,item.ms,item.plays]),[['a',900000,6],['b',600000,3]]);
   assert.deepEqual(review.months.map(item=>[item.month,item.title,item.ms]),[[202701,'a',600000],[202707,'b',900000]]);
-  assert.equal((await at(Date.UTC(2028,0,31,9))).year,2027);
-  assert.equal((await at(Date.UTC(2027,5,1),'/api/listening?year=1&preview=1')).year,2027); // владелец
+  assert.equal((await at(Date.UTC(2027,11,31,9))).year,2027);
+  assert.equal((await at(Date.UTC(2027,5,1),'/api/listening?year=1&preview=1')).year,0); // раньше срока не видно никому
 });
 test('the same nickname is one artist, a similar one is not',async()=>{
   const db=previewDatabase(), own={...env,DB:db}, get=async path=>(await handler.fetch(new Request('https://x.test'+path,{headers:{'oai-authenticated-user-id':'owner'}}),own)).json();

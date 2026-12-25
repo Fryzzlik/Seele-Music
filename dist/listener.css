@@ -220,6 +220,8 @@
 .year-steps i.done{background:var(--accent)}
 .year-close{position:absolute;z-index:2;top:max(8px,env(safe-area-inset-top));right:12px;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;color:var(--text)}
 .year-close svg{width:20px;height:20px}
+/* Без этого Android закрашивает весь экран итогов голубым при каждом нажатии */
+.year-review,.year-review *,.year-cover{-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
 .year-slide{overflow:hidden auto;cursor:pointer;touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .year-inner{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;width:min(560px,100%);min-height:100%;margin:auto;padding:12px 24px;text-align:center}
 .year-back{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}

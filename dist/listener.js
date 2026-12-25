@@ -199,9 +199,9 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
       return request('/api/listening?offset='+-new Date().getTimezoneOffset());
     },
     listeningTop:()=>request('/api/listening?top=1'),
-    async yearReview(preview=false) {
+    async yearReview() {
       await flush();
-      return request('/api/listening?year=1&offset='+-new Date().getTimezoneOffset()+(preview?'&preview=1':''));
+      return request('/api/listening?year=1&offset='+-new Date().getTimezoneOffset());
     },
     async trackTime(track) {
       const key=trackKey(track).slice(0,200);

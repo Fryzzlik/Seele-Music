@@ -1,21 +1,9 @@
-// «Итоги года»: обложка на главной и в профиле появляется сама с 15 декабря по 31 января, начиная с 2027 года.
+// «Итоги года»: обложка на главной и в профиле появляется сама с 15 по 31 декабря, начиная с 2027 года.
 // Открыт ли показ, решает сервер; здесь дата проверяется заранее, чтобы весь год не отправлять лишних запросов.
 export function reviewYear(date=new Date()) {
-  const month=date.getMonth();
-  const year=month===11 && date.getDate()>=15?date.getFullYear():month===0?date.getFullYear()-1:0;
+  const year=date.getMonth()===11 && date.getDate()>=15?date.getFullYear():0;
   return year>=2027?year:0;
 }
-// Пример для владельца: пока данных за год нет, видно, как всё будет выглядеть.
-function example(year) {
-  const cover=index=>'./assets/cover-'+index+'.jpg', hour=3600000;
-  const months=[21,18,26,31,29,40,52,47,38,33,30,24];
-  return {year,example:true,ms:389*hour,days:287,bestDay:{day:Date.UTC(year,6,18)/86400000,ms:9.4*hour},plays:7164,trackCount:1312,
-    artists:[96,51,37,28,19].map((hours,index)=>({name:'Исполнитель'+' '+(index+1),ms:hours*hour,cover:cover(index)})),
-    tracks:[14,11,9,8,6].map((hours,index)=>({title:'Трек'+' '+(index+1),artist:'Исполнитель'+' '+(index+1),ms:hours*hour,plays:hours*19,cover:cover((index+3)%5)})),
-    genres:[['Hip-hop',142],['Phonk',88],['Rock',54],['Electronic',31],['Pop',12]].map(([name,hours])=>({name,ms:hours*hour})),
-    months:months.map((hours,index)=>({month:year*100+index+1,ms:hours*hour,title:'Трек'+' '+(index%5+1),artist:'Исполнитель'+' '+(index%5+1),cover:cover(index%5)}))};
-}
-
 export function createYearReview({session,icon,escape,art}) {
   const lang=document.documentElement.lang||undefined;
   const number=value=>new Intl.NumberFormat(lang).format(value);
@@ -61,8 +49,7 @@ export function createYearReview({session,icon,escape,art}) {
     const best=data.months.reduce((top,item)=>item.ms>(top?.ms||0)?item:top,null);
     const byMonth=new Map(data.months.map(item=>[item.month%100,item]));
     const list=[
-      back(artist)+'<p class="year-kicker">Итоги года</p><h2 class="year-number">'+data.year+'</h2><p class="year-lead">Каким он был в твоей музыке</p>'+
-        (data.example?'<p class="year-note">Это пример с придуманными цифрами</p>':''),
+      back(artist)+'<p class="year-kicker">Итоги года</p><h2 class="year-number">'+data.year+'</h2><p class="year-lead">Каким он был в твоей музыке</p>',
       '<p class="year-kicker">Ты слушал музыку</p><h2 class="year-huge">'+number(Math.round(data.ms/60000))+'</h2><p class="year-lead">минут за год</p>'+
         '<dl class="year-facts"><div><dt>Дней с музыкой</dt><dd>'+number(data.days)+'</dd></div><div><dt>Разных треков</dt><dd>'+number(data.trackCount)+'</dd></div>'+
         '<div><dt>Прослушиваний</dt><dd>'+number(data.plays)+'</dd></div>'+(data.bestDay?'<div><dt>Самый музыкальный день</dt><dd>'+escape(dayName(data.bestDay.day))+'</dd></div>':'')+'</dl>'
@@ -130,10 +117,5 @@ export function createYearReview({session,icon,escape,art}) {
     view.showModal();
     next.focus({preventScroll:true});
   }
-  // Владелец может посмотреть итоги в любой день: свои данные, а если их мало — пример.
-  async function preview() {
-    const data=await session.yearReview(true).catch(()=>null);
-    open(data?.ready?data:example(Math.max(2027,new Date().getFullYear())));
-  }
-  return {banner,open,preview,isOpenSeason:()=>!!reviewYear()};
+  return {banner,open,isOpenSeason:()=>!!reviewYear()};
 }

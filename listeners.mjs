@@ -306,16 +306,15 @@ async function listeningTop(db,account,from=0,to=999999,limit=50) {
   const top=map=>[...map.values()].filter(item=>item.ms>=1000).sort((a,b)=>b.ms-a.ms).slice(0,limit).map(({name,ms,cover})=>({name,ms,cover}));
   return {artists:top(artists),genres:top(genres).map(({name,ms})=>({name,ms})),tracks:tracks.results};
 }
-// Итоги года открыты с 15 декабря по 31 января, первый раз — за 2027 год.
+// Итоги года открыты с 15 по 31 декабря, первый раз — за 2027 год.
 function reviewYear(today) {
-  const date=new Date(today*86400000), month=date.getUTCMonth();
-  const year=month===11 && date.getUTCDate()>=15?date.getUTCFullYear():month===0?date.getUTCFullYear()-1:0;
+  const date=new Date(today*86400000);
+  const year=date.getUTCMonth()===11 && date.getUTCDate()>=15?date.getUTCFullYear():0;
   return year>=2027?year:0;
 }
 async function yearReview(url,db,account) {
   const today=localDay(Date.now(),zoneOffset(url.searchParams.get('offset')));
-  // Владелец может заглянуть раньше: тогда считается текущий год.
-  const year=reviewYear(today) || (account.admin && url.searchParams.has('preview')?new Date(today*86400000).getUTCFullYear():0);
+  const year=reviewYear(today);
   if(!year)return accessReply({year:0,ready:false});
   const first=Date.UTC(year,0,1)/86400000, next=Date.UTC(year+1,0,1)/86400000, from=year*100+1, to=year*100+12;
   const [top,[days,best,counts,months]]=await Promise.all([listeningTop(db,account,from,to,5),db.batch([
