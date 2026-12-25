@@ -1,5 +1,5 @@
-import {prepareAvatar,prepareBanner} from './listener.js?v=12';
-import {cropImage} from './crop.js';
+import {prepareAvatar,prepareBanner} from './listener.js?v=13';
+import {cropImage} from './crop.js?v=2';
 import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-197.js';
 import {blocksChanged,bindPrivacy} from './privacy-3.js';
 
@@ -387,7 +387,9 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     });
     $('#edit-avatar').addEventListener('click',()=>$('#pick-avatar').click());
     $('#edit-banner').addEventListener('click',()=>$('#pick-banner').click());
-    pick($('#pick-avatar'),prepareAvatar,preview=>avatar($('#edit-avatar'),preview),'avatar');
+    const chooseAvatar=image=>cropImage(dialog,image,{ratio:1,round:true,title:'Выбери часть фото',
+      note:'Двигай фото и приближай. В аватарке останется то, что в круге.'});
+    pick($('#pick-avatar'),file=>prepareAvatar(file,chooseAvatar),preview=>avatar($('#edit-avatar'),preview),'avatar');
     // На широком экране баннер ниже, чем на телефоне: там видна только средняя полоса.
     const chooseBanner=image=>cropImage(dialog,image,{ratio:3,band:.55,title:'Выбери часть фото',
       note:'Двигай фото и приближай. На компьютере видно то, что между линиями.'});

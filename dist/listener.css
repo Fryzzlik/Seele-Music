@@ -163,3 +163,5 @@
 .crop-band{position:absolute;left:0;right:0;top:50%;translate:0 -50%;border-block:1px dashed rgb(255 255 255 / .75);box-shadow:0 0 0 200px rgb(0 0 0 / .32);pointer-events:none}
 .crop-zoom{display:flex;align-items:center;gap:14px;color:var(--muted);font-size:.875rem}
 .crop-zoom .range{flex:1;min-width:0}
+.crop-stage.square{width:min(100%,46dvh);justify-self:center}
+.crop-circle{position:absolute;inset:0;border-radius:50%;border:1px dashed rgb(255 255 255 / .75);box-shadow:0 0 0 400px rgb(0 0 0 / .5);pointer-events:none}

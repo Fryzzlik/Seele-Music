@@ -1,6 +1,6 @@
 // Выбор части фото: картинку двигают мышью или пальцем, приближают колёсиком, двумя пальцами или ползунком.
 // Возвращает область исходной картинки {x,y,width,height} или null, если человек передумал.
-export function cropImage(dialog,image,{ratio=3,title='',note='',band=0}={}) {
+export function cropImage(dialog,image,{ratio=3,title='',note='',band=0,round=false}={}) {
   const {naturalWidth:w,naturalHeight:h}=image, most=5;
   const hidden=[...dialog.children].filter(node=>!node.hidden);
   const box=document.createElement('div');
@@ -21,6 +21,13 @@ export function cropImage(dialog,image,{ratio=3,title='',note='',band=0}={}) {
     line.className='crop-band';
     line.style.height=band*100+'%';
     stage.append(line);
+  }
+  // Круг, который останется от аватарки.
+  if(round) {
+    stage.classList.add('square');
+    const circle=document.createElement('i');
+    circle.className='crop-circle';
+    stage.append(circle);
   }
   for(const node of hidden)node.hidden=true;
   dialog.append(box);

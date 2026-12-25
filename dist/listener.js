@@ -188,7 +188,7 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
   };
 }
 
-export async function prepareAvatar(file) {
+export async function prepareAvatar(file,choose) {
   if(file.size>12*1024*1024 || !/^image\/(?:jpe?g|png|webp|gif|avif|heic|heif|bmp)$/i.test(file.type)) {
     throw new Error('invalid_avatar_file');
   }
@@ -199,12 +199,15 @@ export async function prepareAvatar(file) {
     await image.decode();
     const side=Math.min(image.naturalWidth,image.naturalHeight);
     if(!side)throw new Error('invalid_avatar_file');
+    const area=choose?await choose(image):{x:(image.naturalWidth-side)/2,y:(image.naturalHeight-side)/2,width:side,height:side};
+    if(!area)return null;
     const canvas=document.createElement('canvas');
     canvas.width=canvas.height=160;
     const ctx=canvas.getContext('2d');
     ctx.fillStyle='#151515';
     ctx.fillRect(0,0,160,160);
-    ctx.drawImage(image,(image.naturalWidth-side)/2,(image.naturalHeight-side)/2,side,side,0,0,160,160);
+    ctx.imageSmoothingQuality='high';
+    ctx.drawImage(image,area.x,area.y,area.width,area.height,0,0,160,160);
     const preview=canvas.toDataURL('image/jpeg',.82);
     return {preview,encoded:preview.split(',')[1]};
   } finally {URL.revokeObjectURL(url);}
