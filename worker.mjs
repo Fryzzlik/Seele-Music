@@ -42,6 +42,21 @@ function serveVolnaAsset(request,name,account) {
   return new Response(body,{headers:{...accountHeaders,'Content-Type':type,'Content-Language':language,
     'Vary':'Cookie','Referrer-Policy':'strict-origin-when-cross-origin'}});
 }
+// Чьи-то итоги года по ссылке: отдельная страница, вход не нужен.
+async function recapPage(request,token,env,language) {
+  const data=await sharedReview(env.DB,token.replace(/\/$/,''),env.VOLNA_OWNER_ID);
+  const translate=phrase=>translations[language]?.[phrase]??phrase;
+  const text=value=>String(value).replace(/[&<>"]/g,char=>'&#'+char.charCodeAt(0)+';');
+  const title=text(translate('Итоги года')+(data?' '+data.year+' · '+data.owner:'')+' · Seele');
+  // Стили те же, что у плеера: берём их из его страницы.
+  const styles=(atob(bundled['/index.html'][1]).match(/<link rel="stylesheet"[^>]+>/g)||[]).join('').replaceAll('./','./_/'+language+'/');
+  const html='<!doctype html><html lang="'+language+'"><head><meta charset="utf-8"><base href="/"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'+
+    '<meta name="theme-color" content="'+(data?.year===2026?'#0e8f4a':'#3454f5')+'"><meta name="robots" content="noindex"><title>'+title+'</title><meta property="og:title" content="'+title+'"><meta property="og:site_name" content="Seele">'+
+    '<meta property="og:image" content="https://seele-music.cc/assets/icon-192.png?v=3"><link rel="icon" type="image/png" href="/assets/icon-192-round.png?v=4">'+styles+
+    '</head><body class="recap-page"'+(data?' data-review="'+data.year+'"':'')+'><main id="recap"></main><script type="application/json" id="recap-data">'+JSON.stringify(data).replaceAll("<","\\u003c")+'</script>'+
+    '<script type="module" src="./_/'+language+'/recap.js"></script></body></html>';
+  return new Response(request.method==='HEAD'?null:html,{status:data?200:404,headers:{...accountHeaders,'Content-Type':'text/html; charset=utf-8','Content-Language':language,'Vary':'Cookie','Referrer-Policy':'strict-origin-when-cross-origin'}});
+}
 const seeleApp = {
   async fetch(request,env) {
     const url=new URL(request.url), path=url.pathname;
@@ -85,6 +100,7 @@ const seeleApp = {
       // Обложку опубликованной песни скачивает и Discord (активность в приложении): он приходит без входа.
       const publicCover=readMethods.has(request.method) && /^\/api\/community\/tracks\/([a-f0-9-]{36})\/cover$/.exec(path);
       if(publicCover && communityId.test(publicCover[1]))return await communityUpload(request,env.DB,null,publicCover[1],'cover');
+      if(path.startsWith('/recap/') && readMethods.has(request.method))return await recapPage(request,path.slice(7),env,language);
       const account=await accessAccount(request,env);
       if(path==='/api/site/winter')return await winterTheme(request,url,env.DB,account);
       if(path==='/api/auth/pair/claim')return await claimAppPair(request,url,env,account);
@@ -115,6 +131,7 @@ const seeleApp = {
         if(path==='/api/people')return await searchPeople(request,url,env.DB,env.VOLNA_OWNER_ID,account.id);
         if(path==='/api/privacy')return await privacySettings(request,url,env.DB,account,env.VOLNA_OWNER_ID);
         if(/^\/api\/people\/[^/]+\/followers$/.test(path))return await personFollowers(request,url,env.DB,account,env.VOLNA_OWNER_ID);
+        if(/^\/api\/people\/[^/]+\/review$/.test(path))return await personReview(request,url,env.DB,account,env.VOLNA_OWNER_ID);
         if(path.startsWith('/api/people/'))return await personProfile(request,url,env.DB,account,env.VOLNA_OWNER_ID);
         if(!readMethods.has(request.method))return accessReply({error:'method_not_allowed'},405);
         if(path==='/api/search' && url.searchParams.has('sources')) {

@@ -148,6 +148,13 @@
       "when": 1798675200000,
       "tag": "0036_hidden_badges",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1798761600000,
+      "tag": "0037_review_sharing",
+      "breakpoints": true
     }
   ]
 }

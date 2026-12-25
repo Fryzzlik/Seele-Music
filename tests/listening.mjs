@@ -97,6 +97,25 @@ test('tracks are kept by month for the year in review',async()=>{
   assert.equal((await send('/api/listening?track='+encodeURIComponent('a|b'))).milliseconds,150000);
   assert.equal((await send('/api/listening?top=1')).tracks[0].ms,150000);
 });
+test('the 2026 review uses likes and the yearly counter',async()=>{
+  const db=previewDatabase(), own={...env,DB:db}, real=Date.now, open=Date.UTC(2026,11,26,9);
+  const call=async(path,body)=>{Date.now=()=>open;try {return await (await handler.fetch(new Request('https://x.test'+path,{method:body?'POST':'GET',
+    headers:{'oai-authenticated-user-id':'owner',Origin:'https://x.test','Content-Type':'application/json'},body:body&&JSON.stringify(body)}),own)).json();} finally {Date.now=real;}};
+  const {accountId}=await call('/api/profile');
+  await call('/api/account/likes');
+  db.prepare('INSERT OR IGNORE INTO volna_profiles(account_id,created_at) VALUES (?,1)').bind(accountId).run();
+  for(const [day,ms] of [[20790,600000],[-2026,1200000],[-2027,9e9],[Date.UTC(2027,0,1)/86400000,9e9]])db.prepare('INSERT INTO volna_listening_days VALUES (?,?,?)').bind(accountId,day,ms).run();
+  db.prepare('INSERT INTO volna_listening_weeks(account_id,week,listening_ms) VALUES (?,2973,600000)').bind(accountId).run();
+  for(const [key,artist,genre,at] of [['a','MIGAS','phonk',1],['b','migas','phonk',2],['c','Other','rock',3],['d','','',4],['e','Later','pop',Date.UTC(2027,0,2)]])
+    db.prepare('INSERT INTO volna_account_likes(account_id,track_key,track_json,liked_at) VALUES (?,?,?,?)').bind(accountId,key,JSON.stringify({title:key,artist,genre}),at).run();
+  const review=await call('/api/listening?year=1&offset=180');
+  assert.deepEqual([review.year,review.ready,review.byLikes,review.ms,review.likes,review.bestWeek],[2026,true,true,1800000,4,2973*7-3]);
+  assert.deepEqual(review.artists.map(item=>[item.name.toLowerCase(),item.ms]),[['migas',2]]);
+  assert.equal((await call('/api/listening',{accountId,offset:180,review:'open'})).reviewBadge,2026);
+  db.prepare('INSERT INTO seele_review_badges(account_id,year,finished) VALUES (?,2027,1)').bind(accountId).run();
+  const mine=await call('/api/profile');
+  assert.deepEqual([mine.reviewBadge,mine.reviews],[2027,[{year:2026,open:false},{year:2027,open:true}]]);
+});
 test('the year in review opens on 15 December 2027 and counts only its year',async()=>{
   const db=previewDatabase(), own={...env,DB:db}, real=Date.now;
   const at=async(time,path='/api/listening?year=1&offset=180')=>{Date.now=()=>time;try {return await (await handler.fetch(new Request('https://x.test'+path,{headers:{'oai-authenticated-user-id':'owner'}}),own)).json();} finally {Date.now=real;}};
@@ -105,20 +124,39 @@ test('the year in review opens on 15 December 2027 and counts only its year',asy
   for(const [d,ms] of [[day(2026,12,31),9e6],[day(2027,1,1),600000],[day(2027,7,18),900000],[day(2028,1,1),9e6],[-2027,9e9]])db.prepare('INSERT INTO volna_listening_days VALUES (?,?,?)').bind(accountId,d,ms).run();
   for(const [month,key,ms,plays] of [[202612,'old',9e6,50],[202701,'a',600000,4],[202707,'a',300000,2],[202707,'b',600000,3],[202801,'new',9e6,50]])
     db.prepare('INSERT INTO seele_listening_tracks(account_id,month,track_key,title,artist,listening_ms,plays) VALUES (?,?,?,?,?,?,?)').bind(accountId,month,key,key,'X '+key,ms,plays).run();
-  for(const closed of [Date.UTC(2026,11,25),Date.UTC(2027,0,10),Date.UTC(2027,11,14,9),Date.UTC(2028,0,1,9),Date.UTC(2028,0,31,9)])assert.deepEqual(await at(closed),{year:0,ready:false});
+  for(const closed of [Date.UTC(2026,11,14,9),Date.UTC(2027,0,10),Date.UTC(2027,11,14,9),Date.UTC(2028,0,1,9),Date.UTC(2028,0,31,9)])assert.deepEqual(await at(closed),{year:0,ready:false});
   const review=await at(open);
   assert.equal(review.year,2027);assert.equal(review.ready,true);assert.equal(review.ms,1500000);assert.equal(review.days,2);
   assert.deepEqual(review.bestDay,{day:day(2027,7,18),ms:900000});
   assert.equal(review.trackCount,2);assert.equal(review.plays,9);
   assert.deepEqual(review.tracks.map(item=>[item.title,item.ms,item.plays]),[['a',900000,6],['b',600000,3]]);
   assert.deepEqual(review.months.map(item=>[item.month,item.title,item.ms]),[[202701,'a',600000],[202707,'b',900000]]);
-  // Значок в профиле: только в дни показа и только тем, у кого есть итоги
-  const seen=async(time,body={accountId,reviewSeen:true,offset:180})=>{Date.now=()=>time;try {return await handler.fetch(new Request('https://x.test/api/listening',{method:'POST',headers:{'oai-authenticated-user-id':'owner',Origin:'https://x.test','Content-Type':'application/json'},body:JSON.stringify(body)}),own);} finally {Date.now=real;}};
-  assert.equal((await seen(Date.UTC(2027,11,14,9))).status,403);
+  // Значок — сразу после открытия; итоги другим — когда досмотрел и пока не выключил показ
+  const call=async(time,user,path,body)=>{Date.now=()=>time;try {return await handler.fetch(new Request('https://x.test'+path,{method:body?'POST':'GET',
+    headers:{...(user?{'oai-authenticated-user-id':user}:{}),Origin:'https://x.test','Content-Type':'application/json'},body:body&&JSON.stringify(body)}),own);} finally {Date.now=real;}};
+  const act=(time,changes)=>call(time,'owner','/api/listening',{accountId,offset:180,...changes}), later=Date.UTC(2028,5,1);
+  assert.equal((await act(Date.UTC(2027,11,14,9),{review:'open'})).status,403);
+  assert.equal((await act(open,{review:'finish',year:2027})).status,403);
   assert.equal((await at(open,'/api/profile')).reviewBadge,0);
-  assert.deepEqual(await (await seen(open)).json(),{reviewBadge:2027});
-  assert.equal((await seen(open)).status,200);
-  assert.equal((await at(Date.UTC(2028,5,1),'/api/profile')).reviewBadge,2027); // остаётся навсегда
+  assert.equal((await at(later,'/api/listening?year=1&of=2027')).year,0); // не открывал — после показа уже не посмотреть
+  assert.deepEqual(await (await act(open,{review:'open'})).json(),{reviewBadge:2027,seen:true,shown:true,link:''});
+  let mine=await at(later,'/api/profile');
+  assert.deepEqual([mine.reviewBadge,mine.reviewOpen],[2027,false]);
+  assert.equal((await at(later,'/api/listening?year=1&of=2027')).ms,1500000); // свои — в любое время
+  assert.equal((await act(later,{review:'share',year:2027})).status,403); // ещё не досмотрел
+  assert.equal((await act(later,{review:'finish',year:2027})).status,200);
+  assert.equal((await at(later,'/api/profile')).reviewOpen,true);
+  const {link}=await (await act(later,{review:'share',year:2027})).json();
+  assert.match(link,/^\/recap\/[a-f0-9]{32}$/);
+  assert.equal((await (await act(later,{review:'share',year:2027})).json()).link,link);
+  const page=await call(later,'',link), html=await page.text();
+  assert.equal(page.status,200);assert.ok(html.includes('"ms":1500000'));assert.ok(!html.includes('account'));
+  assert.equal((await call(later,'','/recap/'+'0'.repeat(32))).status,404);
+  assert.equal((await (await act(later,{review:'shown',year:2027,shown:false})).json()).link,'');
+  assert.equal((await call(later,'',link)).status,404);
+  assert.equal((await at(later,'/api/profile')).reviewOpen,false);
+  assert.equal((await act(later,{review:'shown',year:2026,shown:true})).status,403);
+  assert.equal((await act(later,{review:'steal',year:2027})).status,400);
   assert.equal((await at(Date.UTC(2027,11,31,9))).year,2027);
   assert.equal((await at(Date.UTC(2027,5,1),'/api/listening?year=1&preview=1')).year,0); // раньше срока не видно никому
 });

@@ -3,7 +3,7 @@
 import {icon, iconPaths, escape as esc} from './ui.js?v=43';
 import {createNotices} from './notify.js';
 import {createDeviceKeys, sealMessage, openMessage, safetyCode} from './chat-crypto-2.js';
-import {badge} from './premium-ui-199.js';
+import {badge} from './premium-ui-200.js';
 
 Object.assign(iconPaths, {
   'bell':'<path d="M6 16V10a6 6 0 0 1 12 0v6l2 2H4Z"/><path d="M10 21h4"/>',

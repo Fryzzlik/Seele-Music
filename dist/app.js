@@ -16,21 +16,21 @@ import {watchWinterTheme,winterPreference,setWinterPreference} from './winter.js
 import {playWinterChime} from './winter-sound.js?v=1';
 import {bindCredentialSettings} from './credentials.js';
 import {bindAccountSwitcher} from './accounts.js';
-import {bindPrivacy} from './privacy-4.js';
+import {bindPrivacy} from './privacy-5.js';
 import {settingsIndex,settingsSection} from './settings-menu-3.js';
 import {createLastSession} from './last-session.js?v=2';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
-import {createRooms} from './rooms-14.js';
+import {createRooms} from './rooms-15.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute} from './routes-4.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
 import {createLyricsView} from './lyrics.js?v=5';
-import {createYearReview} from './year-review.js?v=3';
-import {createListenerSession} from './listener.js?v=16';
-import {createListenerViews} from './listener-ui-208.js';
-import {badge as personBadges} from './premium-ui-199.js';
+import {createYearReview} from './year-review.js?v=4';
+import {createListenerSession} from './listener.js?v=17';
+import {createListenerViews} from './listener-ui-209.js';
+import {badge as personBadges} from './premium-ui-200.js';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-209.js';
 import {afterSorting,bindTrackOrder,cancelSorting,moveTrack,orderFiles,saveFilesOrder,sortingTracks} from './track-order.js?v=2';
@@ -270,6 +270,7 @@ const listener=createListenerSession({
     shownProfile=shown;
     listenerViews.updateAvatar(profile);
     listenerViews.requireHandle(profile);
+    yearReview.offer(profile);
     if(view.name==='wave')yearReview.banner($('#year-holder'));
     premiumActive=!!profile.premium;
     try {localStorage.setItem('ongaku.premium.'+(browserProfile||'default'),premiumActive?'1':'0');} catch {}
@@ -5133,7 +5134,7 @@ document.addEventListener('pointercancel',event=>{
 // Если сверху ничего не открыто, из любого раздела возвращает на «Мою волну».
 const textFields='textarea,[contenteditable],input:not([type=range],[type=checkbox],[type=radio],[type=color],[type=file],[type=button],[type=submit])';
 function escapeKey(target) {
-  if (dialog.open || document.querySelector('dialog.year-review')) return false;
+  if (dialog.open || document.querySelector('dialog.year-review,dialog.year-ask')) return false;
   if (!$('#vibe-view').hidden) hideVibe();
   else if (rooms.opened()) rooms.close();
   else if (!nowView.hidden) closeNow();

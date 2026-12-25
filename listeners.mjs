@@ -70,7 +70,7 @@ function withoutHidden(state,hidden=[]) {
   if(hidden.includes('wave'))Object.assign(shown,{popularCreator:false,manualCreatorBadge:false});
   if(hidden.includes('founder'))shown.seeleFounder=false;
   if(hidden.includes('friend'))shown.seeleFriend=false;
-  if(hidden.includes('review'))shown.reviewBadge=0;
+  if(hidden.includes('review'))Object.assign(shown,{reviewBadge:0,reviewOpen:false,reviews:[]});
   return shown;
 }
 // Все значки людей сразу: возвращает функцию «id → значки».
@@ -81,14 +81,14 @@ async function badgesOf(db,ids,ownerId) {
 // Значки одного человека для профиля. granted — что выдано на самом деле, это нужно кнопкам владельца.
 async function profileBadges(db,id,ownerId,admin) {
   const [popular,founders,friends,review,hidden]=await Promise.all([popularCreators(db,[id]),founderSet(db,[id],ownerId),friendSet(db,[id]),reviewBadge(db,id),hiddenBadges(db,[id])]);
-  const state={...creatorBadgeState(popular,id),seeleFounder:founders.has(id),seeleFriend:friends.has(id),reviewBadge:review};
+  const state={...creatorBadgeState(popular,id),seeleFounder:founders.has(id),seeleFriend:friends.has(id),reviewBadge:review.year,reviewOpen:review.open,reviews:review.all};
   return {...withoutHidden(state,hidden.get(id)),...(admin?{granted:{wave:state.manualCreatorBadge,friend:state.seeleFriend}}:{})};
 }
 // Для настроек: какие значки у человека есть и какие из них скрыты.
 async function ownBadges(db,id,ownerId) {
   const [premium,popular,founders,friends,review,hidden]=await Promise.all([premiumSet(db,[id]),popularCreators(db,[id]),founderSet(db,[id],ownerId),friendSet(db,[id]),reviewBadge(db,id),hiddenBadges(db,[id])]);
-  const has={premium:premium.has(id),wave:popular.has(id),founder:founders.has(id),friend:friends.has(id),review:review>0};
-  return badgeKinds.filter(kind=>has[kind]).map(kind=>({kind,shown:!hidden.get(id)?.includes(kind),...(kind==='review'?{year:review}:{})}));
+  const has={premium:premium.has(id),wave:popular.has(id),founder:founders.has(id),friend:friends.has(id),review:review.year>0};
+  return badgeKinds.filter(kind=>has[kind]).map(kind=>({kind,shown:!hidden.get(id)?.includes(kind),...(kind==='review'?{year:review.year}:{})}));
 }
 // То же коротким списком для чата и комнат.
 async function marksOf(db,ids,ownerId) {
@@ -98,18 +98,59 @@ async function marksOf(db,ids,ownerId) {
     return [state.premium&&!state.premiumHidden&&'premium',state.popularCreator&&'wave',state.seeleFounder&&'founder',state.seeleFriend&&'friend'].filter(Boolean);
   };
 }
-// Значок «Итоги 2027» в профиле: у тех, кто досмотрел итоги года до конца. Показываем последний год.
+// Значок «Итоги 2027» получает тот, кто открыл свои итоги года. По нему открываются итоги: свои — всегда,
+// чужие — когда человек их досмотрел и не выключил показ. За каждый год — свой значок.
 async function reviewBadge(db,id) {
-  const row=await db.prepare('SELECT max(year) AS year FROM seele_review_badges WHERE account_id=?').bind(id).first();
-  return row?.year||0;
+  const {results}=await db.prepare('SELECT year,finished,shown FROM seele_review_badges WHERE account_id=? ORDER BY year').bind(id).all();
+  const all=results.map(row=>({year:row.year,open:row.finished===1 && row.shown===1})), last=all.at(-1);
+  return {year:last?.year||0,open:!!last?.open,all};
 }
-async function reviewSeen(input,db,account) {
-  const year=reviewYear(localDay(Date.now(),zoneOffset(input.offset)));
-  const heard=year && await db.prepare('SELECT coalesce(sum(listening_ms),0) AS ms FROM volna_listening_days WHERE account_id=? AND day>=? AND day<?')
-    .bind(account.id,Date.UTC(year,0,1)/86400000,Date.UTC(year+1,0,1)/86400000).first();
-  if(!year || heard.ms<600000)return accessReply({error:'review_closed'},403);
-  await db.prepare('INSERT INTO seele_review_badges (account_id,year) VALUES (?,?) ON CONFLICT DO NOTHING').bind(account.id,year).run();
-  return accessReply({reviewBadge:year});
+const reviewRow=(db,id,year)=>db.prepare('SELECT year,finished,shown,token FROM seele_review_badges WHERE account_id=? AND year=?').bind(id,year).first();
+const reviewState=row=>({seen:!!row,shown:row?row.shown===1:true,link:row?.token?'/recap/'+row.token:''});
+// Действия со своими итогами: open — открыл (появляется значок), finish — досмотрел, shown — видят ли их другие, share — ссылка.
+async function changeReview(input,db,account) {
+  const action=input.review;
+  if(action==='open') {
+    const year=reviewYear(localDay(Date.now(),zoneOffset(input.offset)));
+    if(!year || !(await reviewData(db,account.id,year)).ready)return accessReply({error:'review_closed'},403);
+    await db.prepare('INSERT INTO seele_review_badges (account_id,year) VALUES (?,?) ON CONFLICT DO NOTHING').bind(account.id,year).run();
+    return accessReply({reviewBadge:year,...reviewState(await reviewRow(db,account.id,year))});
+  }
+  const year=Number.isSafeInteger(input.year)?input.year:0, row=await reviewRow(db,account.id,year);
+  if(!['finish','shown','share'].includes(action) || (action==='shown' && typeof input.shown!=='boolean'))return accessReply({error:'invalid_request'},400);
+  if(!row || (action==='share' && !row.finished))return accessReply({error:'review_closed'},403);
+  if(action==='finish')await db.prepare('UPDATE seele_review_badges SET finished=1 WHERE account_id=? AND year=?').bind(account.id,year).run();
+  // Выключил показ — старая ссылка тоже перестаёт работать.
+  else if(action==='shown')await db.prepare('UPDATE seele_review_badges SET shown=?1,token=CASE WHEN ?1=1 THEN token END WHERE account_id=?2 AND year=?3').bind(input.shown?1:0,account.id,year).run();
+  else {
+    const token=hexAccess(crypto.getRandomValues(new Uint8Array(16)));
+    await db.prepare('UPDATE seele_review_badges SET shown=1,token=coalesce(token,?) WHERE account_id=? AND year=?').bind(token,account.id,year).run();
+  }
+  return accessReply({reviewBadge:year,...reviewState(await reviewRow(db,account.id,year))});
+}
+// Имя человека, если его аккаунт не отключён.
+async function reviewOwner(db,id,ownerId) {
+  const row=await listenerView(db).prepare('SELECT coalesce(p.nickname,m.name) AS name,m.disabled_at,m.id AS member FROM (SELECT ? AS id) a '+
+    'LEFT JOIN volna_members m ON m.id=a.id LEFT JOIN volna_listener_profiles p ON p.account_id=a.id').bind(id).first();
+  return row.disabled_at || (!row.member && id!==ownerId)?null:{name:row.name||'Seele'};
+}
+// Итоги человека по значку в его профиле.
+async function personReview(request,url,db,account,ownerId) {
+  if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
+  const id=await personAccount(db,decodeURIComponent(url.pathname.split('/').at(-2)||'').toLowerCase().replace(/^@/,''),ownerId);
+  const year=Number(url.searchParams.get('year'))||0, closed=()=>accessReply({error:'not_found'},404);
+  if(!id)return closed();
+  const [row,owner,relation,hidden]=await Promise.all([reviewRow(db,id,year),reviewOwner(db,id,ownerId),relationOf(db,account.id,id),hiddenBadges(db,[id])]);
+  if(!row || !owner)return closed();
+  if(id!==account.id && (!row.finished || !row.shown || relation.blockedMe || hidden.get(id)?.includes('review')))return closed();
+  return accessReply({...await reviewData(db,id,year),...(id===account.id?reviewState(row):{owner:owner.name})});
+}
+// Итоги по ссылке: открываются без входа, пока человек не выключил показ.
+async function sharedReview(db,token,ownerId) {
+  if(!/^[a-f0-9]{32}$/.test(token))return null;
+  const row=await db.prepare('SELECT account_id,year FROM seele_review_badges WHERE token=? AND shown=1 AND finished=1').bind(token).first();
+  const owner=row && await reviewOwner(db,row.account_id,ownerId);
+  return owner?{...await reviewData(db,row.account_id,row.year),owner:owner.name}:null;
 }
 async function listenerSnapshot(db,account,ownerId,includeRank=true) {
   const row=await listenerView(db).prepare(
@@ -317,6 +358,10 @@ async function listeningTop(db,account,from=0,to=999999,limit=50) {
     db.prepare('SELECT max(title) AS title,max(artist) AS artist,max(cover) AS cover,sum(listening_ms) AS ms,sum(plays) AS plays FROM seele_listening_tracks '+
       'WHERE account_id=? AND month BETWEEN ? AND ? GROUP BY track_key HAVING ms>=1000 ORDER BY ms DESC,track_key LIMIT ?').bind(account.id,from,to,limit)
   ]);
+  return {...topNames(groups,1000,limit),tracks:tracks.results};
+}
+// Складывает строки «артист + жанр + сколько» в списки главных исполнителей и жанров.
+function topNames(groups,least,limit) {
   const names=new Set(groups.results.map(row=>sameName(row.artist)));
   // Совместный трек идёт каждому: «MIGAS, 5mewmet» — и MIGAS, и 5mewmet. Имя с запятой (Tyler, The Creator)
   // делим, только если кто-то из частей встречается и отдельно.
@@ -341,30 +386,53 @@ async function listeningTop(db,account,from=0,to=999999,limit=50) {
     const genre=row.genre || row.people.map(name=>known.get(sameName(name))).find(Boolean);
     if(genre)add(genres,genre,row.ms);
   }
-  const top=map=>[...map.values()].filter(item=>item.ms>=1000).sort((a,b)=>b.ms-a.ms).slice(0,limit).map(({name,ms,cover})=>({name,ms,cover}));
-  return {artists:top(artists),genres:top(genres).map(({name,ms})=>({name,ms})),tracks:tracks.results};
+  const top=map=>[...map.values()].filter(item=>item.ms>=least).sort((a,b)=>b.ms-a.ms).slice(0,limit).map(({name,ms,cover})=>({name,ms,cover}));
+  return {artists:top(artists),genres:top(genres).map(({name,ms})=>({name,ms}))};
 }
-// Итоги года открыты с 15 по 31 декабря, первый раз — за 2027 год.
+// Итоги года открыты с 15 по 31 декабря, первый раз — за 2026 год.
 function reviewYear(today) {
   const date=new Date(today*86400000);
   const year=date.getUTCMonth()===11 && date.getUTCDate()>=15?date.getUTCFullYear():0;
-  return year>=2027?year:0;
+  return year>=2026?year:0;
 }
+// Свои итоги: в дни показа — за этот год, а с of=2027 — уже открытые раньше, в любое время.
 async function yearReview(url,db,account) {
-  const today=localDay(Date.now(),zoneOffset(url.searchParams.get('offset')));
-  const year=reviewYear(today);
-  if(!year)return accessReply({year:0,ready:false});
+  const asked=Number(url.searchParams.get('of'))||0;
+  const year=asked || reviewYear(localDay(Date.now(),zoneOffset(url.searchParams.get('offset'))));
+  const row=year?await reviewRow(db,account.id,year):null;
+  if(!year || (asked && !row))return accessReply({year:0,ready:false});
+  return accessReply({...await reviewData(db,account.id,year),...reviewState(row)});
+}
+// За 2026 год время по дням и трекам есть только с конца декабря, поэтому исполнители и жанры взяты из лайков,
+// а минуты и недели — из общего счётчика, который работал с самого начала.
+async function firstReview(db,id) {
+  const year=2026, first=Date.UTC(year,0,1)/86400000, next=Date.UTC(year+1,0,1)/86400000;
+  const [likes,time,week,count,track]=await db.batch([
+    db.prepare("SELECT artist,genre,count(*) AS ms,max(CASE WHEN cover<>'' THEN liked_at ELSE 0 END) AS best,cover FROM ("+
+      "SELECT coalesce(json_extract(track_json,'$.artist'),'') AS artist,coalesce(json_extract(track_json,'$.genre'),'') AS genre,coalesce(json_extract(track_json,'$.cover'),'') AS cover,liked_at "+
+      'FROM volna_account_likes WHERE account_id=? AND track_json IS NOT NULL AND liked_at<?) GROUP BY artist,genre ORDER BY ms DESC LIMIT 5000').bind(id,next*86400000),
+    db.prepare('SELECT max(0,coalesce(sum(listening_ms),0)) AS ms FROM volna_listening_days WHERE account_id=? AND ((day>=? AND day<?) OR day=?)').bind(id,first,next,-year),
+    db.prepare('SELECT week*7-3 AS day,listening_ms AS ms FROM volna_listening_weeks WHERE account_id=? AND week*7-3<? AND listening_ms>=60000 ORDER BY listening_ms DESC,week LIMIT 1').bind(id,next),
+    db.prepare('SELECT count(*) AS likes FROM volna_account_likes WHERE account_id=? AND track_json IS NOT NULL AND liked_at<?').bind(id,next*86400000),
+    db.prepare('SELECT title,artist,cover,listening_ms AS ms,plays FROM seele_listening_tracks WHERE account_id=? AND month=202612 AND listening_ms>=60000 ORDER BY listening_ms DESC,track_key LIMIT 5').bind(id)
+  ]);
+  const named={results:likes.results.filter(row=>typeof row.artist==='string' && row.artist.trim()).map(row=>({...row,genre:String(row.genre),cover:String(row.cover)}))};
+  const {artists,genres}=topNames(named,2,5), {ms}=time.results[0];
+  return {year,byLikes:true,ready:ms>=600000,ms,bestWeek:week.results[0]?.day||null,likes:count.results[0].likes,artists,genres,tracks:track.results,months:[]};
+}
+async function reviewData(db,id,year) {
+  if(year===2026)return firstReview(db,id);
   const first=Date.UTC(year,0,1)/86400000, next=Date.UTC(year+1,0,1)/86400000, from=year*100+1, to=year*100+12;
-  const [top,[days,best,counts,months]]=await Promise.all([listeningTop(db,account,from,to,5),db.batch([
-    db.prepare('SELECT coalesce(sum(listening_ms),0) AS ms,count(*) AS days FROM volna_listening_days WHERE account_id=? AND day>=? AND day<? AND listening_ms>=60000').bind(account.id,first,next),
-    db.prepare('SELECT day,listening_ms AS ms FROM volna_listening_days WHERE account_id=? AND day>=? AND day<? AND listening_ms>=60000 ORDER BY listening_ms DESC,day LIMIT 1').bind(account.id,first,next),
-    db.prepare('SELECT count(DISTINCT track_key) AS tracks,coalesce(sum(plays),0) AS plays FROM seele_listening_tracks WHERE account_id=? AND month BETWEEN ? AND ?').bind(account.id,from,to),
+  const [top,[days,best,counts,months]]=await Promise.all([listeningTop(db,{id},from,to,5),db.batch([
+    db.prepare('SELECT coalesce(sum(listening_ms),0) AS ms,count(*) AS days FROM volna_listening_days WHERE account_id=? AND day>=? AND day<? AND listening_ms>=60000').bind(id,first,next),
+    db.prepare('SELECT day,listening_ms AS ms FROM volna_listening_days WHERE account_id=? AND day>=? AND day<? AND listening_ms>=60000 ORDER BY listening_ms DESC,day LIMIT 1').bind(id,first,next),
+    db.prepare('SELECT count(DISTINCT track_key) AS tracks,coalesce(sum(plays),0) AS plays FROM seele_listening_tracks WHERE account_id=? AND month BETWEEN ? AND ?').bind(id,from,to),
     db.prepare('SELECT month,title,artist,cover,total AS ms FROM (SELECT month,title,artist,cover,sum(listening_ms) OVER (PARTITION BY month) AS total,'+
       'row_number() OVER (PARTITION BY month ORDER BY listening_ms DESC,track_key) AS place FROM seele_listening_tracks WHERE account_id=? AND month BETWEEN ? AND ?) '+
-      'WHERE place=1 ORDER BY month').bind(account.id,from,to)
+      'WHERE place=1 ORDER BY month').bind(id,from,to)
   ])]);
   const {ms,days:active}=days.results[0], {tracks:trackCount,plays}=counts.results[0];
-  return accessReply({year,ready:ms>=600000 && top.tracks.length>0,ms,days:active,bestDay:best.results[0]||null,trackCount,plays,...top,months:months.results});
+  return {year,ready:ms>=600000 && top.tracks.length>0,ms,days:active,bestDay:best.results[0]||null,trackCount,plays,...top,months:months.results};
 }
 async function recordListening(request,url,db,account) {
   if(request.method==='GET') {
@@ -381,7 +449,7 @@ async function recordListening(request,url,db,account) {
   const input=await accessInput(request,url,32768);
   if(!input)return accessReply({error:'invalid_request'},400);
   if(input.accountId!==account.id)return accessReply({error:'account_changed'},409);
-  if(input.reviewSeen===true)return reviewSeen(input,db,account);
+  if(input.review!==undefined)return changeReview(input,db,account);
   const {endedAt,milliseconds}=input, now=Date.now();
   if(!Number.isSafeInteger(endedAt) || !Number.isSafeInteger(milliseconds) || milliseconds<100 ||
     milliseconds>185000 || endedAt>now+2500 || endedAt<now-45000) {

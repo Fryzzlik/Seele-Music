@@ -199,11 +199,12 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
       return request('/api/listening?offset='+-new Date().getTimezoneOffset());
     },
     listeningTop:()=>request('/api/listening?top=1'),
-    async yearReview() {
+    async yearReview(year=0) {
       await flush();
-      return request('/api/listening?year=1&offset='+-new Date().getTimezoneOffset());
+      return request('/api/listening?year=1&offset='+-new Date().getTimezoneOffset()+(year?'&of='+year:''));
     },
-    reviewSeen:()=>request('/api/listening',{accountId:profile.accountId,reviewSeen:true,offset:-new Date().getTimezoneOffset()}),
+    personReview:(key,year)=>request('/api/people/'+encodeURIComponent(key)+'/review?year='+year),
+    changeReview:changes=>request('/api/listening',{...changes,accountId:profile.accountId,offset:-new Date().getTimezoneOffset()}),
     async trackTime(track) {
       const key=trackKey(track).slice(0,200);
       await sending; // время, которое прямо сейчас уходит на сервер, тоже должно попасть в ответ

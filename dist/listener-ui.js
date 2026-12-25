@@ -1,7 +1,7 @@
-import {prepareAvatar,prepareBanner} from './listener.js?v=16';
+import {prepareAvatar,prepareBanner} from './listener.js?v=17';
 import {cropImage} from './crop.js?v=2';
-import {createPremiumViews,activeLook,badge,founderLabel,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-199.js';
-import {blocksChanged,bindPrivacy} from './privacy-4.js';
+import {createPremiumViews,activeLook,badge,founderLabel,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-200.js';
+import {blocksChanged,bindPrivacy} from './privacy-5.js';
 
 function periodText(milliseconds) {
   const minutes=Math.floor(milliseconds/60000), hours=Math.floor(minutes/60);
@@ -75,6 +75,18 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
   function fillShell(person,self) {
     avatar(page.querySelector('.person-avatar'),person.avatar);
     banner(page.querySelector('.person-banner'),person.banner);
+    // По значку итогов открываются сами итоги: свои — всегда, чужие — если человек их не закрыл.
+    for(const review of page.querySelectorAll('h1 .mark-review')) {
+      const year=Number(review.dataset.year);
+      if(!self && !person.reviews?.find(item=>item.year===year)?.open)continue;
+      const show=()=>yearReview.openBadge({key:person.key,self,year}).catch(()=>toast('Не удалось открыть итоги. Попробуй ещё раз.'));
+      review.title='Посмотреть итоги года';
+      review.setAttribute('role','button');
+      review.setAttribute('aria-label','Посмотреть итоги года');
+      review.tabIndex=0;
+      review.addEventListener('click',show);
+      review.addEventListener('keydown',event=>{if(event.key==='Enter')show();});
+    }
     const releases=page.querySelector('.person-releases');
     if(releases)releases.innerHTML=rows(person.releases,'released');
     const music=page.querySelector('.person-pinned');
