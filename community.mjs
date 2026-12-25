@@ -69,11 +69,16 @@ async function setCreatorBadge(request,url,env,account) {
   if(!account?.admin)return communityError('forbidden',403);
   if(request.method!=='POST')return communityError('method_not_allowed',405);
   const body=await accessInput(request,url);
-  if(typeof body?.granted!=='boolean' || (body.person!==null &&
+  if(typeof body?.granted!=='boolean' || (body.badge!==undefined && body.badge!=='friend') || (body.person!==null &&
     (typeof body.person!=='string' || !/^@?(?:[a-z0-9_][a-z0-9_.]{2,23}|~[0-9a-f]{16})$/i.test(body.person))))
     return communityError('invalid_request',400);
   const target=body.person===null?account.id:(await findPerson(env,body.person))?.account_id;
   if(!target)return communityError('not_found',404);
+  if(body.badge==='friend') {
+    await env.DB.prepare(body.granted?'INSERT INTO seele_friends (account_id) VALUES (?) ON CONFLICT DO NOTHING':
+      'DELETE FROM seele_friends WHERE account_id=?').bind(target).run();
+    return communityReply({seeleFriend:body.granted});
+  }
   if(body.granted)await env.DB.prepare('INSERT INTO seele_creator_badge_grants (author,granted_at) VALUES (?,?) ON CONFLICT DO NOTHING')
     .bind(target,Date.now()).run();
   else await env.DB.prepare('DELETE FROM seele_creator_badge_grants WHERE author=?').bind(target).run();

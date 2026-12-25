@@ -127,6 +127,13 @@
       "when": 1798416000000,
       "tag": "0033_founders",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1798502400000,
+      "tag": "0034_friends",
+      "breakpoints": true
     }
   ]
 }

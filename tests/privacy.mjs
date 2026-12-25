@@ -173,6 +173,18 @@ console.log('privacy ok');
   await room.say(ra,{type:'profile'});
   assert.equal(rv.last('room').room.people.find(person=>person.id===idOf('anna_test')).avatar,next);
   assert.equal(rv.last('chat').messages.find(message=>message.text==='привет').avatar,next);
+  // Значок друга виден в чате, в списке переписок и в комнате
+  env.DB.prepare('INSERT INTO seele_friends (account_id) VALUES (?)').bind(idOf('anna_test')).run();
+  await chat.say(a,{type:'profile'});
+  assert.deepEqual(v.last('person').person.marks,['friend']);
+  await chat.say(a,{type:'say',text:'со значком'});
+  assert.deepEqual(v.last('message').message.marks,['friend']);
+  await chat.say(v,{type:'threads'});
+  assert.deepEqual(v.last('threads').threads[idOf('anna_test')].marks,['friend']);
+  await new Promise(done=>setTimeout(done,3100));
+  await room.say(ra,{type:'profile'});
+  assert.deepEqual(rv.last('room').room.people.find(person=>person.id===idOf('anna_test')).marks,['friend']);
+  assert.deepEqual(rv.last('chat').messages.find(message=>message.text==='привет').marks,['friend']);
   // Старая ссылка не обходит скрытие, а после удаления аватарки ничего не показывает
   await anna('/api/people/vera_test',{avatarHidden:true});
   assert.deepEqual([await bytes(vera,avatar),await bytes(vera,next)],[404,404]);

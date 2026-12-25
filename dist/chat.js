@@ -3,6 +3,7 @@
 import {icon, iconPaths, escape as esc} from './ui.js?v=43';
 import {createNotices} from './notify.js';
 import {createDeviceKeys, sealMessage, openMessage, safetyCode} from './chat-crypto-2.js';
+import {badge} from './premium-ui-198.js';
 
 Object.assign(iconPaths, {
   'bell':'<path d="M6 16V10a6 6 0 0 1 12 0v6l2 2H4Z"/><path d="M10 21h4"/>',
@@ -250,8 +251,8 @@ export function createChat({toast, changed, visible}) {
       }
       case 'person': {
         // Кто-то сменил имя или аватарку.
-        const {id, name, avatar: face, key} = message.person;
-        const fresh = {name, avatar: face};
+        const {id, name, avatar: face, key, marks} = message.person;
+        const fresh = {name, avatar: face, marks};
         global = global.map(entry => entry.from === id ? {...entry, ...fresh, key: key || entry.key} : entry);
         if (threads[id]) Object.assign(threads[id], fresh);
         if (open?.id === id) Object.assign(open, fresh);
@@ -378,7 +379,7 @@ export function createChat({toast, changed, visible}) {
   }
   function openDirect(person) {
     if (!person?.id || person.id === me) return;
-    open = {id: person.id, name: person.name || threads[person.id]?.name || '', avatar: person.avatar || threads[person.id]?.avatar || null};
+    open = {id: person.id, name: person.name || threads[person.id]?.name || '', avatar: person.avatar || threads[person.id]?.avatar || null, marks: person.marks};
     history = []; loadingHistory = true; code = ''; waiting = []; rowMenu = '';
     if (threads[person.id]) threads[person.id].unread = 0;
     notices.clear(person.id);
@@ -592,7 +593,7 @@ export function createChat({toast, changed, visible}) {
       const joined = !divider && continues(before, entry);
       before = entry;
       return divider + '<div class="room-message' + (mine ? ' mine' : '') + (joined ? ' joined' : '') + '">' + (mine ? '' : face) + '<div><div class="room-say">' +
-        (mine || joined ? '' : '<p class="room-message-meta">' + who + (entry.admin ? ' <span class="room-tag">Seele</span>' : '') + '</p>') +
+        (mine || joined ? '' : '<p class="room-message-meta">' + who + badge(entry) + (entry.admin ? ' <span class="room-tag">Seele</span>' : '') + '</p>') +
         '<p class="room-text">' + esc(entry.text) + '<span class="room-foot"><time>' + timeOf(entry.at) + '</time>' + more + tools + '</span></p></div>' +
         actions + '</div></div>';
     }).join('');
@@ -632,12 +633,12 @@ export function createChat({toast, changed, visible}) {
     const folders = folder || query.trim() ? '' : (archive.length && (!prefs.archiveHidden || pulled) ? folderRow('archive', 'archive', 'Архив', names(archive), unread, true) :
       archive.length ? '<div class="room-pull" aria-hidden="true"><i>' + icon('chevron') + '</i><span><b>Потяни, чтобы открыть архив</b><b>Отпусти, чтобы открыть архив</b></span></div>' : '');
     const rows = list.map(([id, thread]) => '<div class="room-row"' + (thread.request ? '>' : ' data-swipe="' + esc(id) + '">' + under('archive', thread.archived ? 'Вернуть из архива' : 'В архив')) + '<button type="button" class="room-thread' + (thread.unread && !quiet(thread) ? ' fresh' : '') + '" data-hold="' + esc(id) + '" data-chat="open" data-id="' + esc(id) + '" data-name="' + esc(thread.name) + '" data-avatar="' + esc(thread.avatar || '') + '">' +
-      avatar(thread) + '<span><b>' + esc(thread.name || 'Слушатель') + (thread.muted ? icon('bell-off') : '') + '</b><small>' + (blocked.includes(id) ? '<span>Заблокирован</span>' : timeOf(thread.at) + ' · ' + dayOf(thread.at)) + '</small></span>' +
+      avatar(thread) + '<span><b><span>' + esc(thread.name || 'Слушатель') + '</span>' + badge(thread) + (thread.muted ? icon('bell-off') : '') + '</b><small>' + (blocked.includes(id) ? '<span>Заблокирован</span>' : timeOf(thread.at) + ' · ' + dayOf(thread.at)) + '</small></span>' +
       (thread.unread ? '<i class="room-count' + (quiet(thread) ? ' muted' : '') + '">' + thread.unread + '</i>' : '') + '</button>' +
       (rowMenu === id && !thread.request ? popup(flagButtons(id, thread)) : '') + '</div>').join('');
     const people = found.map(person => '<div class="room-thread room-found">' +
       '<button type="button" class="room-face" data-view="user" data-id="' + esc(person.key) + '" aria-label="Открыть профиль">' + avatar({name: person.nickname, avatar: person.avatar}) + '</button>' +
-      '<span><b>' + esc(person.nickname) + '</b><small>' + (person.handle ? '@' + esc(person.handle) : '') + '</small></span>' +
+      '<span><b><span>' + esc(person.nickname) + '</span>' + badge(person) + '</b><small>' + (person.handle ? '@' + esc(person.handle) : '') + '</small></span>' +
       '<button type="button" class="room-secondary small" data-view="user" data-id="' + esc(person.key) + '">Профиль</button>' +
       '<button type="button" class="room-secondary small" data-chat="find-write" data-key="' + esc(person.key) + '" data-name="' + esc(person.nickname) + '" data-avatar="' + esc(person.avatar || '') + '">Написать</button></div>').join('');
     const results = query.trim() ? '<div class="room-threads">' + (people || '<p class="room-empty">' + (searching ? 'Ищем…' : 'Никого не нашли') + '</p>') + '</div>' : '';
@@ -671,7 +672,7 @@ export function createChat({toast, changed, visible}) {
         (entry.text === null ? '<em>Пришло до входа на этом устройстве</em>' : esc(entry.text)) + '</p><time>' + timeOf(entry.at) + '</time></div>';
     }).join('');
     return '<header class="room-head"><button class="icon-button soft" data-chat="back" aria-label="Назад">' + icon('chevron') + '</button>' + avatar(open) +
-      '<div><h2 class="room-dm-title">' + esc(open.name || 'Слушатель') + '</h2><p>' + icon('shield') + '<span>Сквозное шифрование</span></p></div>' +
+      '<div><h2 class="room-dm-title">' + esc(open.name || 'Слушатель') + badge(thread || open) + '</h2><p>' + icon('shield') + '<span>Сквозное шифрование</span></p></div>' +
       '<button class="icon-button soft" data-room="close" aria-label="Закрыть">' + icon('x') + '</button></header>' +
       '<div class="room-dm-tools">' + (thread && !thread.request ? flagButtons(open.id, thread).replaceAll('<button type="button"', '<button type="button" class="room-secondary small"') : '') + '<button type="button" class="room-secondary small" data-chat="code">' + icon('shield') + '<span>Код безопасности</span></button>' +
       '<button type="button" class="room-danger small" data-chat="block">' + (isBlocked ? '<span>Разблокировать</span>' : '<span>Заблокировать</span>') + '</button></div>' +

@@ -85,6 +85,14 @@ test('one account publishes audio and a playlist that another account can find a
   const publicProfile=await request('/api/people/listener',{headers:owner});
   assert.equal((await publicProfile.json()).manualCreatorBadge,true);
   assert.deepEqual(await (await grant(owner,'listener',false)).json(),{popularCreator:false,manualCreatorBadge:false});
+  const befriend=(headers,granted)=>request('/api/admin/creator-badge',json('POST',headers,{person:'@listener',granted,badge:'friend'}));
+  const isFriend=async()=>(await (await request('/api/people/listener',{headers:owner})).json()).seeleFriend;
+  assert.equal((await befriend(listener,true)).status,403);
+  assert.deepEqual(await (await befriend(owner,true)).json(),{seeleFriend:true});
+  assert.equal(await isFriend(),true);
+  assert.equal((await (await request('/api/people?q=@listener',{headers:owner})).json()).people[0].seeleFriend,true);
+  assert.deepEqual(await (await befriend(owner,false)).json(),{seeleFriend:false});
+  assert.equal(await isFriend(),false);
   assert.equal(hits[0].cover,path+'/cover?v=1');
   const cover=await request(hits[0].cover,{headers:listener});
   assert.equal(cover.headers.get('Content-Type'),'image/jpeg');

@@ -34,15 +34,23 @@ export function cleanLook(style) {
 export function activeLook(person) {
   return person?.premium?cleanLook(person.style):null;
 }
-export function creatorBadge(person) {
-  if(!person?.popularCreator)return '';
-  const reason=person.manualCreatorBadge?'На волне · Выдан владельцем Seele':'На волне · 50 слушателей за месяц';
-  return '<span class="creator-badge" role="img" aria-label="На волне" title="'+reason+'"><span aria-hidden="true">✦</span></span>';
-}
-export function badge(person) {
-  const badges=(person?.premium?'<span class="premium-badge" role="img" aria-label="Premium" title="Seele Premium"></span>':'')+creatorBadge(person);
+// Значки возле ника: все одного размера и на одной линии. label — «Создатель Seele» словами вместо короны.
+const crown='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 16.6 4 8.2l4.4 3.1L12 5.6l3.6 5.7L20 8.2l-1.2 8.4Z"/></svg>';
+const waveStar='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6c1 5.4 3 7.4 8.4 8.4-5.4 1-7.4 3-8.4 8.4-1-5.4-3-7.4-8.4-8.4 5.4-1 7.4-3 8.4-8.4Z"/></svg>';
+const heart='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.2S4.8 15 4.8 9.9A3.9 3.9 0 0 1 12 7.8a3.9 3.9 0 0 1 7.2 2.1c0 5.1-7.2 9.3-7.2 9.3Z"/></svg>';
+const mark=(kind,label,title,glyph)=>'<span class="mark mark-'+kind+'" role="img" aria-label="'+label+'" title="'+title+'">'+glyph+'</span>';
+export const founderLabel=person=>person?.seeleFounder?'<span class="person-founder">'+crown+'<span>Создатель Seele</span></span>':'';
+export function badge(person,{founder='icon'}={}) {
+  const marks=person?.marks||[];
+  const has=(field,name)=>person?.[field]||marks.includes(name);
+  const badges=(has('premium','premium')?'<span class="premium-badge" role="img" aria-label="Premium" title="Seele Premium"></span>':'')+
+    (has('popularCreator','wave')?mark('wave','На волне',person.manualCreatorBadge?'На волне · Выдан владельцем Seele':marks.length?'На волне':'На волне · 50 слушателей за месяц',waveStar):'')+
+    (has('seeleFriend','friend')?mark('friend','Друг создателя Seele','Друг создателя Seele',heart):'')+
+    (has('seeleFounder','founder')?founder==='label'?founderLabel(person):founder==='icon'?mark('founder','Создатель Seele','Создатель Seele',crown):'':'');
   return badges?'<span class="profile-badges">'+badges+'</span>':'';
 }
+// Старая открытая версия плеера импортирует это имя.
+export const creatorBadge=person=>badge(person);
 export function colorVars(look) {
   return look?' style="--p1:'+look.colors[0]+';--p2:'+look.colors[1]+'"':'';
 }

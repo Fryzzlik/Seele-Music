@@ -10,13 +10,40 @@
   linear-gradient(115deg,transparent 40%,#ffffffcc 50%,transparent 60%);background-size:100% 100%,260% 100%;animation:badge-shine 3.6s ease-in-out infinite}
 .premium-badge.big{width:30px;height:30px;margin:0}
 h1 .premium-badge{width:.7em;height:.7em}
-.creator-badge{display:inline-grid;place-items:center;vertical-align:.08em;margin-inline-start:.35em;width:1.55em;height:1.55em;
-  border:1px solid #fff9;border-radius:50%;font-size:.65em;line-height:1;color:#12283c;
-  background:linear-gradient(145deg,#e6fff6 4%,#7ef2c9 46%,#89aaff 100%);box-shadow:0 0 .65em #8bedcf55}
-.creator-badge span{font-size:1.1em}
-.profile-badges{display:inline-flex;align-items:center;gap:.35em;vertical-align:middle;flex:none;margin-inline-start:.35em}
-.profile-badges > :is(.premium-badge,.creator-badge){margin:0}
+/* Значки возле ника: одинаковая высота --mark, середина на уровне середины заглавных букв */
+.profile-badges{--mark:1.1em;display:inline-flex;align-items:center;gap:.28em;flex:none;margin-inline-start:.4em;font-weight:400;
+  height:var(--mark);line-height:1;vertical-align:calc((.7em - var(--mark))/2);-webkit-text-fill-color:currentColor}
+h1 .profile-badges{--mark:.82em;gap:.2em;margin-inline-start:.3em}
+.profile-badges>:is(.mark,.premium-badge){display:block;flex:none;width:var(--mark);height:var(--mark);margin:0}
+.mark{border-radius:50%;background:var(--mark-fill)}
+.profile-badges .mark.mark svg{display:block;width:100%;height:100%;margin:0;padding:12%;opacity:1;box-sizing:border-box;fill:var(--mark-ink);color:inherit;stroke:none;vertical-align:0}
+.mark-wave{--mark-ink:#12283c;--mark-fill:linear-gradient(145deg,#e6fff6 4%,#7ef2c9 46%,#89aaff 100%)}
+.mark-friend{--mark-ink:#fff;--mark-fill:linear-gradient(145deg,#ff9f8f,#ff4f79)}
+.mark-founder{--mark-ink:#4a2d05;--mark-fill:linear-gradient(145deg,#ffeab8,#e9ab45)}
+.person-founder{display:inline-flex;align-items:center;gap:.35em;flex:none;height:22px;margin:0;padding:0 .75em 0 .55em;border:0;border-radius:999px;
+  background:#e8ba6e2e;color:#ffdf9e;font-size:.75rem;font-weight:700;line-height:1;white-space:nowrap}
+.person-founder svg{display:block;flex:none;width:1.25em;height:1.25em;fill:currentColor;stroke:none}
+.profile-badges .person-founder{margin-inline-start:.15em}
+.person-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:4px}
+.badge-grants{display:flex;flex-wrap:wrap;gap:10px}
+.person-chip b:has(>.profile-badges),.room-thread b:has(>.profile-badges){display:flex;align-items:center}
+:is(.person-chip,.room-thread) b>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .leaders-name .profile-badges{margin-inline-start:0}
+.ranking-user>span{display:flex;align-items:center;gap:.35em;min-width:0}
+.ranking-name:has(>.profile-badges){display:inline-flex;align-items:center;min-width:0}
+.ranking-user .ranking-you{flex:none}
+.room-message-meta .room-name{text-align:start}
+@media(max-width:760px){
+  /* На телефоне «Создатель Seele» — корона, а если всё не помещается в строку, значки встают под ником */
+  .leaders-name .person-founder,.ranking-name .person-founder{width:var(--mark);height:var(--mark);margin:0;padding:0;font-size:inherit;background:linear-gradient(145deg,#ffeab8,#e9ab45);color:#4a2d05}
+  .leaders-name .person-founder svg,.ranking-name .person-founder svg{width:100%;height:100%;padding:12%;box-sizing:border-box}
+  .leaders-name .person-founder span,.ranking-name .person-founder span{display:none}
+  .leaders-mini-rows .leaders-name,.ranking-name:has(>.profile-badges){flex-wrap:wrap;gap:3px .4em}
+  .ranking-name .profile-badges{margin-inline-start:0}
+  .ranking-name strong,.leaders-nickname{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ranking-table td:nth-child(2){width:100%;max-width:0}
+  .ranking-table td:last-child{white-space:nowrap}
+}
 @keyframes badge-shine{0%,55%{background-position:0 0,130% 0}100%{background-position:0 0,-130% 0}}
 
 /* Premium profile card: Nitro-style two-colour theme */

@@ -21,7 +21,7 @@ import {settingsIndex,settingsSection} from './settings-menu-3.js';
 import {createLastSession} from './last-session.js?v=2';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
-import {createRooms} from './rooms-12.js';
+import {createRooms} from './rooms-13.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute} from './routes-4.js';
@@ -29,8 +29,8 @@ import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './tr
 import {createLyricsView} from './lyrics.js?v=5';
 import {createYearReview} from './year-review.js';
 import {createListenerSession} from './listener.js?v=14';
-import {createListenerViews} from './listener-ui-205.js';
-import {creatorBadge} from './premium-ui-197.js';
+import {createListenerViews} from './listener-ui-206.js';
+import {badge as personBadges} from './premium-ui-198.js';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-209.js';
 import {afterSorting,bindTrackOrder,cancelSorting,moveTrack,orderFiles,saveFilesOrder,sortingTracks} from './track-order.js?v=2';
@@ -1143,7 +1143,7 @@ async function peopleInSearch(query) {
   const block=document.createElement('section');
   block.className='people-in-search';
   block.innerHTML='<h2>Люди</h2><div class="people-list">'+people.slice(0,8).map(person=>'<button type="button" class="person-chip" data-view="user" data-id="'+esc(person.key)+'">'+
-    '<span class="listener-avatar">'+(person.avatar?'<img alt="" src="'+esc(person.avatar)+'">':icon('person'))+'</span><span><b>'+esc(person.nickname)+creatorBadge(person)+'</b>'+(person.handle?'<small>@'+esc(person.handle)+'</small>':'')+'</span></button>').join('')+'</div>';
+    '<span class="listener-avatar">'+(person.avatar?'<img alt="" src="'+esc(person.avatar)+'">':icon('person'))+'</span><span><b><span>'+esc(person.nickname)+'</span>'+personBadges(person)+'</b>'+(person.handle?'<small>@'+esc(person.handle)+'</small>':'')+'</span></button>').join('')+'</div>';
   const anchor=page.querySelector('.catalog-tabs')||page.firstElementChild;
   if(anchor)anchor.after(block); else page.prepend(block);
 }

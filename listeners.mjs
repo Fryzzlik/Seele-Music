@@ -52,22 +52,41 @@ async function founderSet(db,ids,ownerId) {
   const {results}=await db.prepare('SELECT account_id FROM seele_founders WHERE account_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all();
   return new Set([ownerId,...results.map(row=>row.account_id)].filter(Boolean));
 }
+// Значок друга: владелец выдаёт его кнопкой в профиле человека. Тоже только значок.
+async function friendSet(db,ids) {
+  const {results}=await db.prepare('SELECT account_id FROM seele_friends WHERE account_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all();
+  return new Set(results.map(row=>row.account_id));
+}
+// Все значки людей сразу: возвращает функцию «id → значки».
+async function badgesOf(db,ids,ownerId) {
+  const [premium,popular,founders,friends]=await Promise.all([premiumSet(db,ids),popularCreators(db,ids),founderSet(db,ids,ownerId),friendSet(db,ids)]);
+  return id=>({premium:premium.has(id),...creatorBadgeState(popular,id),seeleFounder:founders.has(id),seeleFriend:friends.has(id)});
+}
+// То же коротким списком для чата и комнат.
+async function marksOf(db,ids,ownerId) {
+  const badges=await badgesOf(db,ids,ownerId).catch(()=>()=>({}));
+  return id=>{
+    const state=badges(id);
+    return [state.premium&&'premium',state.popularCreator&&'wave',state.seeleFounder&&'founder',state.seeleFriend&&'friend'].filter(Boolean);
+  };
+}
 async function listenerSnapshot(db,account,ownerId,includeRank=true) {
   const row=await listenerView(db).prepare(
     'SELECT nickname,avatar_key,listening_ms,handle,bio,banner_key,pinned_json,style_json FROM volna_listener_profiles WHERE account_id=?'
   ).bind(account.id).first();
-  const [premium,ranking,popular,followers,releases,founders]=await Promise.all([
+  const [premium,ranking,popular,followers,releases,founders,friends]=await Promise.all([
     premiumState(db,account.id),
     includeRank?listenerRank(db,account.id,ownerId,row?.listening_ms||0).catch(()=>({rank:null,ranked:0})):null,
     popularCreators(db,[account.id]),
     includeRank?listenerFollowState(db,account.id,account.id,ownerId):null,
     includeRank?releasedTracks(db,account.id,account):null,
-    founderSet(db,[account.id],ownerId)
+    founderSet(db,[account.id],ownerId),friendSet(db,[account.id])
   ]);
   return accessReply({
     accountId:account.id,
     admin:account.admin,
     seeleFounder:founders.has(account.id),
+    seeleFriend:friends.has(account.id),
     nickname:row?.nickname || account.name?.slice(0,40) || 'Владелец',
     avatar:avatarLink(row?.avatar_key),
     listeningMs:row?.listening_ms || 0,
@@ -379,11 +398,10 @@ async function listenerRanking(request,url,db,account,ownerId) {
     'SELECT * FROM ranked WHERE position<=50 OR account_id=? ORDER BY position'
   ).bind('Владелец',ownerId||'',account.id).all();
   const ids=rows.results.map(row=>row.account_id);
-  const [premium,popular,founders]=await Promise.all([premiumSet(db,ids),popularCreators(db,ids),founderSet(db,ids,ownerId)]);
-  const map=async row=>({position:row.position,nickname:row.nickname,avatar:avatarLink(row.avatar_key),
-    seeleFounder:founders.has(row.account_id),
-    listeningMs:row.listening_ms,self:row.account_id===account.id,key:await personKey(row),premium:premium.has(row.account_id),
-    ...creatorBadgeState(popular,row.account_id),style:premium.has(row.account_id)?parseStyle(row.style_json):null});
+  const badges=await badgesOf(db,ids,ownerId);
+  const map=async row=>{const marks=badges(row.account_id);return {position:row.position,nickname:row.nickname,avatar:avatarLink(row.avatar_key),
+    listeningMs:row.listening_ms,self:row.account_id===account.id,key:await personKey(row),
+    ...marks,style:marks.premium?parseStyle(row.style_json):null};};
   return accessReply({
     leaders:await Promise.all(rows.results.filter(row=>row.position<=50).map(map)),
     own:rows.results.find(row=>row.account_id===account.id)?.position||null,
@@ -407,7 +425,7 @@ async function personRef(accountId) {
   return '~'+[...digest.slice(0,8)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
 }
 // Свежие имя, аватарка и адрес профиля для чата и комнат (там хранятся копии, и они устаревают).
-async function currentFaces(db,ids) {
+async function currentFaces(db,ids,ownerId) {
   const faces=new Map();
   for(let start=0;start<ids.length;start+=90) {
     const part=ids.slice(start,start+90);
@@ -415,12 +433,13 @@ async function currentFaces(db,ids) {
       'SELECT p.account_id AS id,coalesce(p.nickname,m.name) AS name,p.avatar_key,p.handle FROM volna_listener_profiles p '+
       'LEFT JOIN volna_members m ON m.id=p.account_id WHERE p.account_id IN ('+part.map(()=>'?').join(',')+')'
     ).bind(...part).all();
-    for(const row of rows.results||[])faces.set(row.id,{name:cleanRoomText(row.name,40),avatar:avatarLink(row.avatar_key),key:row.handle||null});
+    const marks=await marksOf(db,part,ownerId);
+    for(const row of rows.results||[])faces.set(row.id,{name:cleanRoomText(row.name,40),avatar:avatarLink(row.avatar_key),key:row.handle||null,marks:marks(row.id)});
   }
   return faces;
 }
 // Накладывает свежие данные на сохранённую копию; чего нет в профиле, остаётся как было.
-const withFace=(person,face)=>face?{...person,name:face.name||person.name,avatar:face.avatar,key:face.key||person.key}:person;
+const withFace=(person,face)=>face?{...person,name:face.name||person.name,avatar:face.avatar,key:face.key||person.key,marks:face.marks}:person;
 const personKey=async row=>row.handle||await personRef(row.account_id);
 // Premium badge and look; the look is only shown while Premium is active.
 async function premiumLook(db,accountId,admin=false) {
@@ -437,12 +456,14 @@ const everyoneSql='SELECT a.id AS account_id,p.handle,coalesce(p.nickname,a.name
   'LEFT JOIN volna_listener_profiles p ON p.account_id=a.id';
 const folded=value=>String(value||'').toLowerCase().normalize('NFKC').replace(/ё/g,'е').replace(/\s+/g,' ').trim();
 // People search by @nickname (prefix) or display name.
-async function peopleCards(db,rows) {
+async function peopleCards(db,rows,ownerId) {
   const ids=rows.map(row=>row.account_id);
   if(!ids.length)return [];
-  const [premium,popular]=await Promise.all([premiumSet(db,ids),popularCreators(db,ids)]);
-  return Promise.all(rows.map(async row=>({...await personCard(row),premium:premium.has(row.account_id),
-    ...creatorBadgeState(popular,row.account_id),style:premium.has(row.account_id)?parseStyle(row.style_json):null})));
+  const badges=await badgesOf(db,ids,ownerId);
+  return Promise.all(rows.map(async row=>{
+    const marks=badges(row.account_id);
+    return {...await personCard(row),...marks,style:marks.premium?parseStyle(row.style_json):null};
+  }));
 }
 async function searchPeople(request,url,db,ownerId,viewerId='') {
   if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
@@ -462,7 +483,7 @@ async function searchPeople(request,url,db,ownerId,viewerId='') {
     return 9;
   };
   const found=(rows.results||[]).map(row=>[rank(row),row]).filter(([score])=>score<9).sort((x,y)=>x[0]-y[0]).slice(0,20);
-  return accessReply({people:await peopleCards(db,found.map(([,row])=>row))});
+  return accessReply({people:await peopleCards(db,found.map(([,row])=>row),ownerId)});
 }
 async function listenerFollowState(db,accountId,viewerId,ownerId) {
   const state=await listenerView(db).prepare(
@@ -526,13 +547,13 @@ async function personProfile(request,url,db,account,ownerId) {
   const [privacy,relation]=await Promise.all([privacyOf(db,row.account_id),relationOf(db,account.id,row.account_id)]);
   // Кто тебя заблокировал, того профиль не открывается. Владельцу сайта он нужен для управления.
   if(relation.blockedMe && !account.admin)return accessReply({error:'not_found'},404);
-  const [popular,followers,rank,look,releases,founders]=await Promise.all([
+  const [popular,followers,rank,look,releases,founders,friends]=await Promise.all([
     popularCreators(db,[row.account_id]),listenerFollowState(db,row.account_id,account.id,ownerId),
     listenerRank(db,row.account_id,ownerId,row.listening_ms||0),premiumLook(db,row.account_id,!!account.admin),
-    releasedTracks(db,row.account_id,account),founderSet(db,[row.account_id],ownerId)
+    releasedTracks(db,row.account_id,account),founderSet(db,[row.account_id],ownerId),friendSet(db,[row.account_id])
   ]);
   return accessReply({...await personCard(row),banner:bannerLink(row.banner_key),pinned:pinnedTracks(row.pinned_json),releases,
-    seeleFounder:founders.has(row.account_id),
+    seeleFounder:founders.has(row.account_id),seeleFriend:friends.has(row.account_id),
     listeningMs:row.listening_ms||0,self:row.account_id===account.id,...rank,...followers,
     blocked:relation.blocked,avatarHidden:relation.avatarHidden,
     followersVisible:row.account_id===account.id || (privacy.followers==='all' && !relation.blockedMe),

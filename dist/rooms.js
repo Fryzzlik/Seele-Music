@@ -2,7 +2,8 @@
 // Сервер хранит общую очередь и решает, что играет и с какой секунды. Этот модуль показывает панель комнаты
 // и подстраивает плеер под комнату через hooks из app.js (сам звук он не трогает).
 import {icon, iconPaths, escape as esc} from './ui.js?v=43';
-import {createChat, hueOf, continues} from './chat-9.js';
+import {createChat, hueOf, continues} from './chat-10.js';
+import {badge} from './premium-ui-198.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 
 Object.assign(iconPaths, {
@@ -480,7 +481,7 @@ export function createRooms(hooks) {
       if (message.system) return '<div class="room-system"><b>' + esc(message.name) + '</b> ' + (systemText[message.text] || '') + (message.extra ? ' <span>' + esc(message.extra) + '</span>' : '') + '</div>';
       const mine = message.from === me;
       return '<div class="room-message' + (mine ? ' mine' : '') + (joined ? ' joined' : '') + '">' + (mine ? '' : '<span class="room-face">' + avatar(message) + '</span>') + '<div><div class="room-say">' +
-        (mine || joined ? '' : '<p class="room-message-meta"><b class="room-name" style="--hue:' + hueOf(message.name) + '">' + esc(message.name) + '</b></p>') +
+        (mine || joined ? '' : '<p class="room-message-meta"><b class="room-name" style="--hue:' + hueOf(message.name) + '">' + esc(message.name) + '</b>' + badge(message) + '</p>') +
         '<p class="room-text">' + esc(message.text) + '<span class="room-foot"><time>' + timeOf(message.at) + '</time></span></p></div></div></div>';
     }).join('');
     return '<div class="room-chat" data-room-scroll>' + (lines || '<p class="room-empty">' + icon('room') + 'Сообщений пока нет. Напиши первым!</p>') + '</div>' +
@@ -489,7 +490,7 @@ export function createRooms(hooks) {
   }
   function peopleView() {
     return '<div class="room-people-list">' + room.people.map(person =>
-      '<div class="room-person">' + avatar(person, ' large') + '<span><b>' + esc(person.name) + (person.id === me ? ' <span>(вы)</span>' : '') + '</b><small>' +
+      '<div class="room-person">' + avatar(person, ' large') + '<span><b>' + esc(person.name) + badge(person) + (person.id === me ? ' <span>(вы)</span>' : '') + '</b><small>' +
         (person.host ? 'Ведущий' : 'Гость') + (person.online ? '' : ' · <span>не в сети</span>') + '</small></span>' +
         (person.key ? '<button type="button" class="room-secondary small" data-view="user" data-id="' + esc(person.key) + '">Профиль</button>' : '') +
         (person.id !== me ? '<button type="button" class="room-secondary small" data-room="dm" data-id="' + esc(person.id) + '" data-name="' + esc(person.name) + '" data-avatar="' + esc(person.avatar || '') + '">Написать</button>' : '') +

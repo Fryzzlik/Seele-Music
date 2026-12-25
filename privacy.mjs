@@ -69,7 +69,7 @@ async function personFollowers(request,url,db,account,ownerId) {
     'AND (?=1 OR f.follower_id=? OR coalesce(s.searchable,1)=1) '+
     'ORDER BY coalesce(p.listening_ms,0) DESC,f.follower_id LIMIT ? OFFSET ?'
   ).bind('Владелец',target,ownerId||'',account.id,self?1:0,account.id,followersPage+1,offset).all()).results||[];
-  return accessReply({people:await peopleCards(db,rows.slice(0,followersPage)),next:rows.length>followersPage?offset+followersPage:null});
+  return accessReply({people:await peopleCards(db,rows.slice(0,followersPage),ownerId),next:rows.length>followersPage?offset+followersPage:null});
 }
 async function relatedPeople(db,sql,me) {
   const rows=(await listenerView(db).prepare(

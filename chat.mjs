@@ -101,7 +101,7 @@ export class ChatHub {
     if(!this.env?.DB)return this.faces;
     const now=Date.now(), missing=[...new Set(ids)].filter(id=>force || !(now-this.faces.get(id)?.at<300000));
     if(missing.length)try {
-      const found=await currentFaces(this.env.DB,missing);
+      const found=await currentFaces(this.env.DB,missing,this.env.VOLNA_OWNER_ID);
       for(const id of missing)this.faces.set(id,{...found.get(id),known:found.has(id),at:now});
     } catch {}
     if(this.faces.size>5000)this.faces=new Map([...this.faces].slice(-2500));
@@ -233,11 +233,12 @@ export class ChatHub {
         if(await this.storage.get('ban:'+member.id))return deny('banned');
         const text=chatText(message.text);
         if(!text)return deny('bad_message');
+        await this.freshFaces([member.id]);
         const list=await this.globalMessages();
         const sent=cid && list.find(entry=>entry.cid===cid && entry.from===member.id);
         if(sent){this.send(socket,{type:'message',message:sent});return;}
         if(this.limited(member.id,'say',5,15000))return deny('slow_down');
-        const entry={id:chatKey(),cid,from:member.id,name:member.name,avatar:member.avatar,key:member.key||undefined,admin:member.admin||undefined,text,at:now};
+        const entry={id:chatKey(),cid,from:member.id,name:member.name,avatar:member.avatar,key:member.key||undefined,admin:member.admin||undefined,marks:this.faces.get(member.id)?.marks,text,at:now};
         list.push(entry);
         if(list.length>chatGlobalLimit)list.splice(0,list.length-chatGlobalLimit);
         await this.storage.put('global',list);
@@ -439,7 +440,7 @@ export class ChatHub {
         await this.freshFaces([member.id],true);
         const fresh=this.face(member,member.id);
         for(const own of this.socketsOf(member.id))own.serializeAttachment({...this.info(own),member:{...this.info(own).member,name:fresh.name,avatar:fresh.avatar,key:fresh.key}});
-        const person={id:member.id,name:fresh.name,avatar:fresh.avatar,key:fresh.key};
+        const person={id:member.id,name:fresh.name,avatar:fresh.avatar,key:fresh.key,marks:fresh.marks};
         if(fresh.key)await this.storage.put('who:'+fresh.key.toLowerCase(),{id:member.id,name:fresh.name,avatar:fresh.avatar});
         for(const other of this.sockets())this.send(other,{type:'person',person});
         return;

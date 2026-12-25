@@ -1,6 +1,6 @@
 import {prepareAvatar,prepareBanner} from './listener.js?v=14';
 import {cropImage} from './crop.js?v=2';
-import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-197.js';
+import {createPremiumViews,activeLook,badge,founderLabel,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-198.js';
 import {blocksChanged,bindPrivacy} from './privacy-3.js';
 
 function periodText(milliseconds) {
@@ -15,7 +15,6 @@ function durationText(milliseconds) {
 const avatarPath=/^\/api\/profile\/avatar\/[0-9a-f-]{36}$/;
 const followerNumber=count=>new Intl.NumberFormat(document.documentElement.lang||undefined).format(count??0);
 
-const founderLabel=person=>person.seeleFounder?'<span class="person-founder">Создатель Seele</span>':'';
 export function createListenerViews({page,session,head,icon,escape,signOut,syncLikes,rows,go,toast,onOwnProfile,yearReview,art=url=>url}) {
   function avatar(holder,path) {
     if(!holder)return;
@@ -51,9 +50,8 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     const look=activeLook(person);
     return '<section class="person'+lookClasses(look)+'"'+colorVars(look)+'>'+effectLayer(look?.effect)+'<div class="person-banner" aria-hidden="true"></div>'+
       '<div class="person-head">'+avatarFrame(look,'person-avatar listener-avatar')+
-      '<div class="person-names"><h1><span class="'+(look&&look.name!=='plain'?'premium-name name-'+look.name:'')+'">'+escape(person.nickname||'Без имени')+'</span>'+badge(person)+'</h1>'+
-      (person.handle?'<span class="person-handle">@'+escape(person.handle)+'</span>':'')+
-      founderLabel(person)+
+      '<div class="person-names"><h1><span class="'+(look&&look.name!=='plain'?'premium-name name-'+look.name:'')+'">'+escape(person.nickname||'Без имени')+'</span>'+badge(person,{founder:'none'})+'</h1>'+
+      (person.handle||person.seeleFounder?'<div class="person-line">'+(person.handle?'<span class="person-handle">@'+escape(person.handle)+'</span>':'')+founderLabel(person)+'</div>':'')+
       (person.bio?'<p class="person-bio">'+escape(person.bio)+'</p>':'')+
       (self || person.followersVisible?'<button type="button" class="person-followers" title="Посмотреть подписчиков"><span>Подписчики</span> <b>'+followerNumber(person.followerCount)+'</b></button>':
         '<p class="person-followers"><span>Подписчики</span> <b>'+followerNumber(person.followerCount)+'</b></p>')+
@@ -180,23 +178,22 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     invalid_avatar:'Не удалось обработать аватарку.',premium_required:'Оформление профиля доступно с Premium.',invalid_style:'Не удалось сохранить оформление.',invalid_banner:'Не удалось обработать баннер. Попробуй картинку поменьше.'};
 
   function badgeAdmin(person) {
-    return '<section class="listener-card creator-badge-admin"><h2>Значок «На волне»</h2><button type="button" class="outline-button" id="creator-badge-grant">'+
-      (person.manualCreatorBadge?'Отозвать выданный значок':'Выдать значок «На волне»')+'</button>'+
+    return '<section class="listener-card creator-badge-admin"><h2>Значки</h2><div class="badge-grants"><button type="button" class="outline-button" data-badge="wave">'+
+      (person.manualCreatorBadge?'Забрать значок «На волне»':'Выдать значок «На волне»')+'</button>'+
+      (person.self===false?'<button type="button" class="outline-button" data-badge="friend">'+(person.seeleFriend?'Забрать значок друга':'Выдать значок друга')+'</button>':'')+'</div>'+
       '<p class="page-status" role="status" id="creator-badge-status" hidden></p></section>';
   }
   function bindBadgeAdmin(person,key,reload) {
-    const button=page.querySelector('#creator-badge-grant');
-    if(!button)return;
     const message=page.querySelector('#creator-badge-status');
-    button.addEventListener('click',async()=>{
-      const granted=!person.manualCreatorBadge;
+    for(const button of page.querySelectorAll('[data-badge]'))button.addEventListener('click',async()=>{
+      const friend=button.dataset.badge==='friend', granted=!(friend?person.seeleFriend:person.manualCreatorBadge);
       button.disabled=true;
       try {
         const response=await fetch('/api/admin/creator-badge',{method:'POST',
-          headers:{'Content-Type':'application/json'},body:JSON.stringify({person:key,granted})});
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({person:key,granted,...(friend?{badge:'friend'}:{})})});
         if(!response.ok)throw new Error('Badge update failed');
         if(button.isConnected)await reload();
-        toast(granted?'Значок выдан':'Ручная выдача отменена');
+        toast(granted?'Значок выдан':'Значок убран');
       } catch {
         message.textContent='Не удалось изменить значок.';
         message.hidden=false;
@@ -318,7 +315,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       const own=leaders.find(person=>person.self);
       const list=own && !top.includes(own)?[...top,null,own]:top;
       box.innerHTML='<ol class="leaders-mini-rows">'+list.map(person=>person?(row=>'<li data-person="'+escape(person.key||'')+'" class="'+(person.self?'self':'')+row.cls+'"'+row.vars+'>'+row.fx+'<span class="leaders-pos">'+person.position+'</span>'+
-        avatarFrame(activeLook(person))+'<b class="leaders-name"'+colorVars(activeLook(person))+'><span class="leaders-nickname '+nameClass(person)+'">'+escape(person.nickname)+'</span>'+badge(person)+founderLabel(person)+(person.self?'<span class="ranking-you">· Ты</span>':'')+'</b><small>'+durationText(person.listeningMs)+'</small></li>')(rowLook(person))
+        avatarFrame(activeLook(person))+'<b class="leaders-name"'+colorVars(activeLook(person))+'><span class="leaders-nickname '+nameClass(person)+'">'+escape(person.nickname)+'</span>'+badge(person,{founder:'label'})+(person.self?'<span class="ranking-you">· Ты</span>':'')+'</b><small>'+durationText(person.listeningMs)+'</small></li>')(rowLook(person))
         :'<li class="gap" aria-hidden="true">…</li>').join('')+'</ol>'+
         (!own&&profile.rank?'<p class="leaders-mini-own">Твоё место: #'+profile.rank+' из '+profile.ranked+'.</p>':'');
       const holders=[...box.querySelectorAll('li:not(.gap) .listener-avatar')];
@@ -520,7 +517,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
         '<th scope="col">#</th><th scope="col">Слушатель</th><th scope="col">Время</th></tr></thead><tbody>'+
         leaders.map(person=>{const row=rowLook(person);return '<tr'+(person.self?' data-self':'')+(row.cls?' class="'+row.cls.trim()+'"'+row.vars:'')+'><td>'+row.fx+person.position+'</td><td>'+row.fx+'<div class="ranking-user">'+
           avatarFrame(activeLook(person))+'<span><button type="button" class="ranking-name" data-person="'+escape(person.key||'')+'" '+
-          'title="Открыть профиль"'+colorVars(activeLook(person))+'><strong class="'+nameClass(person)+'">'+escape(person.nickname)+'</strong>'+badge(person)+founderLabel(person)+'</button>'+
+          'title="Открыть профиль"'+colorVars(activeLook(person))+'><strong class="'+nameClass(person)+'">'+escape(person.nickname)+'</strong>'+badge(person,{founder:'label'})+'</button>'+
           (person.self?' <span class="ranking-you">· Ты</span>':'')+'</span></div></td><td>'+row.fx+durationText(person.listeningMs)+'</td></tr>';}).join('')+
         '</tbody></table>';
       card.querySelectorAll('.listener-avatar').forEach((holder,index)=>avatar(holder,leaders[index].avatar));

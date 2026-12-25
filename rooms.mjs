@@ -65,7 +65,7 @@ export class RoomHub {
     const room=this.room, online=this.online(except);
     const people=Object.entries(room.people)
       .filter(([id])=>online.has(id) || id===room.host)
-      .map(([id,person])=>({id,name:person.name,avatar:person.avatar||null,key:person.key||null,online:online.has(id),host:id===room.host}));
+      .map(([id,person])=>({id,name:person.name,avatar:person.avatar||null,key:person.key||null,marks:person.marks||[],online:online.has(id),host:id===room.host}));
     return {code:room.code,name:room.name,host:room.host,perms:room.perms,queue:room.queue,current:room.current,
       playing:room.playing,finished:!!room.finished,position:room.position,at:room.at,people,created:room.created};
   }
@@ -93,7 +93,7 @@ export class RoomHub {
       const track=cleanRoomTrack(body.track);
       this.room={code:body.code,name:cleanRoomText(body.name,60)||'Комната',host:member.id,perms:roomPerms(body.perms),
         created:now,queue:track?[{key:newRoomKey(),track,by:{id:member.id,name:member.name}}]:[],current:track?0:-1,
-        playing:!!track,finished:false,position:0,at:now,chat:[],people:{[member.id]:{name:member.name,avatar:member.avatar||null}},banned:[]};
+        playing:!!track,finished:false,position:0,at:now,chat:[],people:{[member.id]:{name:member.name,avatar:member.avatar||null,marks:member.marks}},banned:[]};
       await this.store();
       await this.state.storage?.setAlarm?.(now+roomIdleMs);
       return Response.json({code:body.code});
@@ -123,11 +123,12 @@ export class RoomHub {
     if(this.state.getWebSockets().length>=roomSocketLimit)return {status:429,text:'Room is full'};
     const first=!room.people[member.id];
     if(first && Object.keys(room.people).length>=roomPeopleLimit)return {status:429,text:'Room is full'};
-    room.people[member.id]={name:cleanRoomText(member.name,40)||'Слушатель',avatar:member.avatar||null,key:typeof member.key==='string'?member.key.slice(0,40):null};
+    room.people[member.id]={name:cleanRoomText(member.name,40)||'Слушатель',avatar:member.avatar||null,key:typeof member.key==='string'?member.key.slice(0,40):null,
+      marks:Array.isArray(member.marks)?member.marks:[]};
     this.state.acceptWebSocket(server);
     server.serializeAttachment({member:{id:member.id,name:room.people[member.id].name,avatar:room.people[member.id].avatar},since:Date.now()});
     this.send(server,{type:'chat',messages:room.chat.map(message=>message.from && room.people[message.from]?
-      {...message,avatar:room.people[message.from].avatar||null}:message)});
+      {...message,avatar:room.people[message.from].avatar||null,marks:room.people[message.from].marks}:message)});
     if(first)this.notice('joined',room.people[member.id]);
     await this.store();
     this.broadcast();
@@ -162,13 +163,13 @@ export class RoomHub {
       case 'profile': {
         // Сменилось имя или аватарка: берём свежие из базы и показываем всем в комнате.
         if(!this.env?.DB || !room.people[member.id] || now-(info.refreshed||0)<3000)return;
-        const face=(await currentFaces(this.env.DB,[member.id])).get(member.id);
+        const face=(await currentFaces(this.env.DB,[member.id],this.env.VOLNA_OWNER_ID)).get(member.id);
         if(!face)return;
         const fresh=withFace(room.people[member.id],face);
         room.people[member.id]=fresh;
         for(const own of this.sockets())if(this.info(own)?.member?.id===member.id)
           own.serializeAttachment({...this.info(own),refreshed:now,member:{id:member.id,name:fresh.name,avatar:fresh.avatar}});
-        for(const message of room.chat)if(message.from===member.id)message.avatar=fresh.avatar;
+        for(const message of room.chat)if(message.from===member.id)Object.assign(message,{avatar:fresh.avatar,marks:fresh.marks});
         await this.store();
         for(const other of this.sockets())this.send(other,{type:'chat',messages:room.chat});
         this.broadcast();
@@ -181,7 +182,7 @@ export class RoomHub {
         if(times.length>=8)return deny('slow_down');
         times.push(now);
         this.chatTimes.set(member.id,times);
-        this.say({id:newRoomKey(),from:member.id,name:member.name,avatar:member.avatar||null,text,at:now});
+        this.say({id:newRoomKey(),from:member.id,name:member.name,avatar:member.avatar||null,marks:room.people[member.id]?.marks,text,at:now});
         await this.store();
         return;
       }
@@ -326,7 +327,8 @@ async function roomMember(db,account,ownerId) {
   const name=cleanRoomText(row?.name,40)||(account.id===ownerId?'Seele':'Слушатель');
   // key — адрес профиля (@ник или ~код), по нему из чата и комнаты открывается профиль человека.
   const key=row?.handle||await personRef(account.id);
-  return {id:account.id,name,key,avatar:row?.avatar_key?'/api/profile/avatar/'+row.avatar_key:null};
+  const marks=(await marksOf(db,[account.id],ownerId))(account.id);
+  return {id:account.id,name,key,marks,avatar:row?.avatar_key?'/api/profile/avatar/'+row.avatar_key:null};
 }
 function roomStub(env,code) {
   return env.ROOMS.get(env.ROOMS.idFromName('room:'+code));
