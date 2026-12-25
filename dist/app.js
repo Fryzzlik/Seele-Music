@@ -27,7 +27,7 @@ import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute} from './routes-4.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
 import {createLyricsView,lyricsByWords} from './lyrics.js?v=6';
-import {createYearReview} from './year-review.js?v=5';
+import {createYearReview} from './year-review.js?v=6';
 import {audible,createListenerSession} from './listener.js?v=18';
 import {createListenerViews} from './listener-ui-211.js';
 import {badge as personBadges} from './premium-ui-201.js';
@@ -271,7 +271,7 @@ const listener=createListenerSession({
     listenerViews.updateAvatar(profile);
     listenerViews.requireHandle(profile);
     yearReview.offer(profile);
-    if(view.name==='wave')yearReview.banner($('#year-holder'));
+    if(view.name==='wave')yearReview.banner($('#year-holder'),{closable:true});
     premiumActive=!!profile.premium;
     try {localStorage.setItem('ongaku.premium.'+(browserProfile||'default'),premiumActive?'1':'0');} catch {}
     document.documentElement.dataset.premium=premiumActive?'on':'off';
@@ -285,7 +285,7 @@ const listener=createListenerSession({
 });
 // Человек скрыл или показал свой значок: чат и комната обновляют его сразу.
 document.addEventListener('seele-badges-change',()=>rooms.profileChanged());
-const yearReview=createYearReview({session:listener,icon,escape:esc,art:artUrl,onBadge:()=>{if(view.name==='profile')listenerViews.profilePage();}});
+const yearReview=createYearReview({session:listener,icon,escape:esc,art:artUrl,toast:message=>toast(message),onBadge:()=>{if(view.name==='profile')listenerViews.profilePage();}});
 const listenerViews=createListenerViews({yearReview,page,session:listener,art:artUrl,head,icon,escape:esc,signOut:signOutMember,syncLikes:openAccount,
   rows:(list,scope)=>{playScopes[scope]=list;return rows(list,scope);},go,toast:message=>toast(message),onOwnProfile:handle=>{
     ownHandle=handle||'';
@@ -556,7 +556,7 @@ function go(name,id = '',focus = false,method='pushState') {
   page.hidden = name === 'wave';
   refreshNav();
   if (name === 'wave') recents(); else renderPage();
-  if(name==='wave'){loadCommunityFeed();yearReview.banner($('#year-holder'));}
+  if(name==='wave'){loadCommunityFeed();yearReview.banner($('#year-holder'),{closable:true});}
   if (name === 'search' && focus) searchInput.focus();
 }
 function openSectionFromUrl() {
@@ -4450,10 +4450,19 @@ function updateDesign(previous) {
       el.dataset.value===value)?.focus({preventScroll:true});
   }
 }
+// Человек сам выбрал фон: он должен быть виден. На телефоне зимний парк по умолчанию выключен,
+// а «Перекрасить весь Seele» закрывает любой фон своим.
+function showChosenBackground(own=false) {
+  if(data.style.background==='forest' && matchMedia('(max-width:640px)').matches)data.style.mobileBackdrop=true;
+  if(own && data.style.paintOn)data.style.paintBackdrop=false;
+}
 function applyLook(look,source) {
-  const presets=data.style.presets;
+  const {presets,wallpaper}=data.style;
   data.style=checkedStyle(look.style,false);
   data.style.presets=presets;
+  // Готовый стиль меняет вид, но загруженную картинку не стирает: к ней можно вернуться одной кнопкой.
+  data.style.wallpaper ||= wallpaper;
+  showChosenBackground();
   if (Object.hasOwn(themes,look.theme)) data.theme=look.theme;
   if (Object.hasOwn(visualNames,look.visual)) data.visual=look.visual;
   data.radius=look.radius;
@@ -4479,6 +4488,8 @@ function showOwnWallpaper() {
   data.style.background='custom';
   if(data.style.saturation<60)data.style.saturation=100;
   if(data.style.shade>35)data.style.shade=30;
+  if(data.style.blur>4)data.style.blur=1;
+  showChosenBackground(true);
 }
 // Старое Android-приложение (до 2.6) не умеет открывать выбор файла: кнопка просто молчала. Подсказываем обновиться.
 document.addEventListener('click',event=>{
@@ -4863,7 +4874,9 @@ document.addEventListener('click',async event => {
       if(value==='custom' && group==='background' && !premiumActive){premiumOnly('Своя картинка фона');break;}
       if(value==='custom' && group==='background' && !data.style.wallpaper){$('#wallpaper-file').click();break;}
       if(value==='custom' && group==='background' && data.style.background!=='custom'){showOwnWallpaper();updateDesign(control);break;}
-      data.style[group]=value;updateDesign(control);break;
+      data.style[group]=value;
+      if(group==='background')showChosenBackground(true);
+      updateDesign(control);break;
     case 'style-toggle':data.style[value]=!data.style[value];updateDesign(control);break;
     case 'winter-preference': {
       const enabled=!winterPreference();

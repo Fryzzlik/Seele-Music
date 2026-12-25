@@ -325,3 +325,10 @@ h1 .mark-review[role=button]{cursor:pointer;-webkit-tap-highlight-color:transpar
 .year-likes svg{width:.95em;height:.95em}
 .year-cover-art:empty,.year-total-art:empty{display:none}
 .year-cover:has(.year-cover-art:empty){grid-template-columns:minmax(0,1fr) auto}
+/* Крестик на обложке итогов на главной */
+#year-holder{position:relative}
+.year-hide{position:absolute;z-index:1;top:10px;right:10px;display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-radius:50%;color:#fff;background:rgb(0 0 0 / .2);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .15s}
+.year-hide:hover{background:rgb(0 0 0 / .36)}
+.year-hide svg{width:16px;height:16px}
+#year-holder .year-cover{padding-right:62px}
+@media(max-width:760px){.year-hide{width:38px;height:38px;top:12px;right:12px}#year-holder .year-cover{padding-right:22px}}

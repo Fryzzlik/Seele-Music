@@ -1,8 +1,9 @@
 import {reviewMark} from './premium-ui-201.js';
-// «Итоги года»: обложка на главной и в профиле появляется сама с 15 по 31 декабря, начиная с 2026 года.
+// «Итоги года»: обложка на главной и в профиле появляется сама с 15 декабря по 1 января (2 января её уже нет), начиная с 2026 года.
 // Открыт ли показ, решает сервер; здесь дата проверяется заранее, чтобы весь год не отправлять лишних запросов.
 export function reviewYear(date=new Date()) {
-  const year=date.getMonth()===11 && date.getDate()>=15?date.getFullYear():0;
+  const day=date.getDate(), newYear=date.getMonth()===0 && day===1;
+  const year=newYear?date.getFullYear()-1:date.getMonth()===11 && day>=15?date.getFullYear():0;
   return year>=2026?year:0;
 }
 // В приложении для Windows буфер обмена браузера закрыт, поэтому есть запасной способ. Поле кладём внутрь окна: снаружи оно недоступно.
@@ -20,7 +21,7 @@ async function copy(text,holder) {
   return done;
 }
 
-export function createYearReview({session,icon,escape,art,onBadge,onClose}) {
+export function createYearReview({session,icon,escape,art,toast,onBadge,onClose}) {
   const lang=document.documentElement.lang||undefined;
   const number=value=>new Intl.NumberFormat(lang).format(value);
   const minutes=ms=>number(Math.round(ms/60000))+' мин';
@@ -49,8 +50,12 @@ export function createYearReview({session,icon,escape,art,onBadge,onClose}) {
     if(data.year)open(data);
   }
   // Первый запуск после начала показа: один раз спрашиваем, хочет ли человек посмотреть итоги.
-  let offered=false;
+  let offered=false, account='';
+  // Обложку на главной можно закрыть крестиком: на этом устройстве она в этом году больше не появится, в профиле останется.
+  const closedKey=()=>'seele.year-closed.'+account;
+  const isClosed=year=>{try {return localStorage.getItem(closedKey())===String(year);} catch {return false;}};
   async function offer(profile) {
+    account=profile.accountId;
     const year=reviewYear(), key='seele.year-asked.'+profile.accountId;
     if(offered || !year || !profile.handle)return;
     offered=true;
@@ -74,18 +79,27 @@ export function createYearReview({session,icon,escape,art,onBadge,onClose}) {
     document.body.append(ask);
     ask.showModal();
   }
-  async function banner(holder) {
+  async function banner(holder,{closable=false}={}) {
+    if(closable && !account)return; // профиль ещё загружается, после него обложку вызовут снова
     const data=await load();
     if(!holder?.isConnected)return;
-    holder.hidden=!data?.ready;
+    holder.hidden=!data?.ready || (closable && isClosed(data.year));
     if(holder.hidden) {holder.replaceChildren();return;}
     if(holder.dataset.year===String(data.year) && holder.firstChild)return;
     holder.dataset.year=data.year;
     holder.innerHTML='<button type="button" class="year-cover" data-review="'+data.year+'"><span class="year-cover-art" aria-hidden="true">'+
       data.artists.slice(0,3).map(item=>'<span>'+picture(item,'person')+'</span>').join('')+'</span>'+
       '<span class="year-cover-text"><small>Итоги года</small><b>Твой <i>'+data.year+'</i> в Seele</b>'+
-      '<span>Главные исполнители, треки и жанры за год</span></span><span class="year-cover-go">Смотреть'+icon('chevron-right')+'</span></button>';
+      '<span>Главные исполнители, треки и жанры за год</span></span><span class="year-cover-go">Смотреть'+icon('chevron-right')+'</span></button>'+
+      (closable?'<button type="button" class="year-hide" data-review="'+data.year+'" title="Убрать с главной" aria-label="Убрать с главной">'+icon('x')+'</button>':'');
     holder.firstChild.addEventListener('click',()=>open(data));
+    holder.querySelector('.year-hide')?.addEventListener('click',()=>{
+      try {localStorage.setItem(closedKey(),String(data.year));} catch {}
+      holder.hidden=true;
+      holder.replaceChildren();
+      delete holder.dataset.year;
+      toast?.('Итоги года остались в твоём профиле');
+    });
   }
   function picture(item,fallback='music') {
     const url=item?.cover?art(item.cover):'';

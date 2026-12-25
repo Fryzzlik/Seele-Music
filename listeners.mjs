@@ -57,6 +57,11 @@ async function friendSet(db,ids) {
   const {results}=await db.prepare('SELECT account_id FROM seele_friends WHERE account_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all();
   return new Set(results.map(row=>row.account_id));
 }
+// Значки «Итоги года» для списков людей: id → годы по порядку.
+async function reviewYears(db,ids) {
+  const {results}=await db.prepare('SELECT account_id,year FROM seele_review_badges WHERE account_id IN (SELECT value FROM json_each(?)) ORDER BY year').bind(JSON.stringify(ids)).all();
+  return results.reduce((map,row)=>map.set(row.account_id,[...(map.get(row.account_id)||[]),row.year]),new Map());
+}
 // Настройки значков из «Конфиденциальности»: какие человек скрыл (их не видит никто) и в каком порядке они стоят.
 const badgeKinds=['premium','wave','friend','founder','review'];
 async function badgePrefs(db,ids) {
@@ -77,8 +82,9 @@ function withBadgePrefs(state,{hidden=[],order=[]}={}) {
 const inOrder=(kinds,order=[])=>[...order.filter(kind=>kinds.includes(kind)),...kinds.filter(kind=>!order.includes(kind))];
 // Все значки людей сразу: возвращает функцию «id → значки».
 async function badgesOf(db,ids,ownerId) {
-  const [premium,popular,founders,friends,hidden]=await Promise.all([premiumSet(db,ids),popularCreators(db,ids),founderSet(db,ids,ownerId),friendSet(db,ids),badgePrefs(db,ids)]);
-  return id=>withBadgePrefs({premium:premium.has(id),...creatorBadgeState(popular,id),seeleFounder:founders.has(id),seeleFriend:friends.has(id)},hidden.get(id));
+  const [premium,popular,founders,friends,reviews,hidden]=await Promise.all([premiumSet(db,ids),popularCreators(db,ids),founderSet(db,ids,ownerId),friendSet(db,ids),reviewYears(db,ids),badgePrefs(db,ids)]);
+  return id=>withBadgePrefs({premium:premium.has(id),...creatorBadgeState(popular,id),seeleFounder:founders.has(id),seeleFriend:friends.has(id),
+    reviews:(reviews.get(id)||[]).map(year=>({year}))},hidden.get(id));
 }
 // Значки одного человека для профиля. granted — что выдано на самом деле, это нужно кнопкам владельца.
 async function profileBadges(db,id,ownerId,admin) {
@@ -394,7 +400,8 @@ function topNames(groups,least,limit) {
 // Итоги года открыты с 15 по 31 декабря, первый раз — за 2026 год.
 function reviewYear(today) {
   const date=new Date(today*86400000);
-  const year=date.getUTCMonth()===11 && date.getUTCDate()>=15?date.getUTCFullYear():0;
+  const day=date.getUTCDate(), newYear=date.getUTCMonth()===0 && day===1; // 1 января ещё видно, 2 января уже нет
+  const year=newYear?date.getUTCFullYear()-1:date.getUTCMonth()===11 && day>=15?date.getUTCFullYear():0;
   return year>=2026?year:0;
 }
 // Свои итоги: в дни показа — за этот год, а с of=2027 — уже открытые раньше, в любое время.
