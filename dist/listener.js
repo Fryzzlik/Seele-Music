@@ -1,3 +1,4 @@
+import {trackKey} from './music.js?v=13';
 // Few requests: listening time goes once every 3 minutes (and on pause / leaving), sign-in is rechecked every 5 minutes on screen.
 // Экономия запросов Cloudflare: раньше время уходило раз в минуту. Сервер принимает до 185 с за раз.
 const heartbeat=180000;
@@ -21,10 +22,37 @@ export function playbackProgress(before,state,now) {
   return {sample,milliseconds};
 }
 
+// Что записать о треке: исполнитель, жанр и обложка из данных площадки.
+function trackFacts(track) {
+  const key=trackKey(track).slice(0,200), title=(track?.title||'').slice(0,120);
+  if(!key || !title)return null;
+  const artist=(track.artist||'').replace(/\s+-\s+Topic$/i,'').trim().slice(0,100);
+  return {key,title,artist,genre:(track.genre||'').split(/[,;]/)[0].trim().slice(0,40),
+    cover:/^(?:https:|\/api\/community\/)/.test(track.cover||'') && track.cover.length<=400?track.cover:'',ms:0};
+}
+
 export function createListenerSession({browserProfile,onProfile,onExpired}) {
   let profile=null, checkedAt=-Infinity, clock=0, sample=null;
   let refreshing=null, fullRefresh=null, sending=null, pauseTimer, expired=false, started=false;
   let accumulated=0, endedAt=0;
+  const heard=new Map(); // время по трекам, которое ещё не ушло на сервер
+  let turn={key:'',generation:-1,position:0,ms:0,counted:false}; // сколько подряд играет текущий трек
+  // Прослушивание засчитывается после 30 секунд (у коротких треков — после половины). Повтор трека считается заново.
+  function playCounted(facts,state,milliseconds) {
+    if(turn.key!==facts.key || turn.generation!==state.generation || (state.time<10 && state.time<turn.position-10)) {
+      turn={key:facts.key,generation:state.generation,position:0,ms:0,counted:false};
+    }
+    turn.position=state.time;
+    turn.ms+=milliseconds;
+    if(turn.counted || turn.ms<Math.min(30000,state.total>0?state.total*500:30000))return 0;
+    turn.counted=true;
+    return 1;
+  }
+  function addHeard(facts,milliseconds,plays=0) {
+    const item=heard.get(facts.key);
+    if(item){item.ms+=milliseconds;item.plays+=plays;}
+    else if(heard.size<20)heard.set(facts.key,{...facts,ms:milliseconds,plays});
+  }
 
   function expire() {
     if(expired)return;
@@ -32,6 +60,7 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
     clearTimeout(pauseTimer);
     sample=null;
     accumulated=0;
+    heard.clear();
     onExpired();
   }
   async function request(url,body,keepalive=false) {
@@ -80,13 +109,15 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
     return refreshing;
   }
   const authorized=()=>!expired&&performance.now()-checkedAt<refreshEvery+5000;
-  function observe(state) {
+  function observe(state,track) {
     if(expired || !profile)return;
     const now=performance.now();
     const next=playbackProgress(sample,state,now);
     sample=next.sample;
     if(next.milliseconds) {
-      accumulated=Math.min(maximumCredit,accumulated+next.milliseconds);
+      const total=Math.min(maximumCredit,accumulated+next.milliseconds), facts=total>accumulated && track?trackFacts(track):null;
+      if(facts)addHeard(facts,total-accumulated,playCounted(facts,state,total-accumulated));
+      accumulated=total;
       endedAt=Math.round(now+clock);
     }
     // Let ordinary track transitions finish before sending accumulated time.
@@ -104,13 +135,18 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
     if(!profile || expired || accumulated<100)return Promise.resolve();
     if(performance.now()+clock-endedAt>38000) {
       accumulated=0;
+      heard.clear();
       return Promise.resolve();
     }
     const credit={accountId:profile.accountId,milliseconds:Math.floor(accumulated),endedAt,offset:-new Date().getTimezoneOffset()};
     accumulated-=credit.milliseconds;
+    const tracks=[...heard.values()];
+    heard.clear();
+    credit.tracks=tracks.map(item=>({...item,ms:Math.round(item.ms)}));
     const post=request('/api/listening',credit,last).catch(error=>{
       if(!last && !expired && error.message!=='invalid_progress') {
         accumulated=Math.min(maximumCredit,accumulated+credit.milliseconds);
+        for(const item of tracks)addHeard(item,item.ms,item.plays);
       }
     });
     if(last)return post;
@@ -161,6 +197,17 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
     async listeningPeriods() {
       await flush();
       return request('/api/listening?offset='+-new Date().getTimezoneOffset());
+    },
+    listeningTop:()=>request('/api/listening?top=1'),
+    async yearReview(preview=false) {
+      await flush();
+      return request('/api/listening?year=1&offset='+-new Date().getTimezoneOffset()+(preview?'&preview=1':''));
+    },
+    async trackTime(track) {
+      const key=trackKey(track).slice(0,200);
+      await sending; // время, которое прямо сейчас уходит на сервер, тоже должно попасть в ответ
+      const saved=await request('/api/listening?track='+encodeURIComponent(key));
+      return saved.milliseconds+(heard.get(key)?.ms||0);
     },
     async leaderboard(period) {
       await flush();

@@ -113,6 +113,20 @@
       "when": 1798243200000,
       "tag": "0031_listening_years",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1798329600000,
+      "tag": "0032_listening_tracks",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1798416000000,
+      "tag": "0033_founders",
+      "breakpoints": true
     }
   ]
 }

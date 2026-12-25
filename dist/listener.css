@@ -165,3 +165,121 @@
 .crop-zoom .range{flex:1;min-width:0}
 .crop-stage.square{width:min(100%,46dvh);justify-self:center}
 .crop-circle{position:absolute;inset:0;border-radius:50%;border:1px dashed rgb(255 255 255 / .75);box-shadow:0 0 0 400px rgb(0 0 0 / .5);pointer-events:none}
+/* Кого, какой жанр и какие треки слушаешь дольше всего. Все цвета — из темы. */
+.listening-top{margin:26px 0}
+.top-head{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.top-body{margin-top:14px}
+.top-body[hidden]{display:none}
+.top-hide{flex:none}
+.listening-top h2{margin:0;font-size:1.4375rem;letter-spacing:-.03em}
+.top-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+.top-card h3{margin:0 0 9px 4px;font-size:.95rem;font-weight:600;color:var(--muted)}
+.top-card ol{margin:0;padding:0 0 8px;list-style:none;overflow:hidden;border-radius:28px;background:color-mix(in srgb,var(--panel),var(--accent) 5%)}
+.top-card li{display:grid;grid-template-columns:26px minmax(0,1fr) auto;align-items:center;gap:12px;min-height:58px;padding:7px 20px}
+.top-card li[hidden]{display:none}
+.top-place{font-size:1.2rem;font-weight:800;text-align:center;color:var(--bright);font-variant-numeric:tabular-nums}
+.top-name{display:grid;gap:1px;min-width:0}
+.top-name b,.top-name small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top-name b{font-weight:600;color:var(--text)}
+.top-name small{color:var(--muted);font-size:.875rem}
+.top-time{color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
+.top-card .top-first{position:relative;isolation:isolate;align-items:end;height:270px;margin-bottom:8px;padding-bottom:16px;overflow:hidden}
+.top-first .top-place{font-size:1.6rem;line-height:1.3}
+.top-first .top-name b{font-size:1.4rem;font-weight:800;letter-spacing:-.02em}
+.top-first .top-name small{color:var(--text);opacity:.8}
+.top-first .top-time{font-size:1.15rem;font-weight:700;line-height:1.7}
+.top-art{position:absolute;inset:0;z-index:-1;display:grid;place-items:center;background:linear-gradient(150deg,rgba(var(--accent-rgb),.6),color-mix(in srgb,var(--accent2,var(--accent)) 26%,var(--panel)))}
+.top-art>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.top-art>svg{width:64px;height:64px;color:var(--bright);opacity:.7;translate:0 -24px}
+/* Обложка плавно уходит в цвет карточки, чтобы текст читался. */
+.top-art:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 35%,color-mix(in srgb,color-mix(in srgb,var(--panel),var(--accent) 5%) 82%,transparent) 76%,color-mix(in srgb,var(--panel),var(--accent) 5%))}
+.top-artists .top-art>img{filter:blur(26px) saturate(1.15);scale:1.25;opacity:.75}
+.top-round{position:relative;display:grid;place-items:center;width:172px;aspect-ratio:1;overflow:hidden;border-radius:50%;translate:0 -26px;background:rgba(var(--accent-rgb),.22)}
+.top-round img{width:100%;height:100%;object-fit:cover}
+.top-round svg{width:62px;height:62px;color:var(--bright)}
+.top-card>p,.top-empty{margin:0;color:var(--muted);font-size:.9rem}
+.top-card>p{padding:22px;border-radius:28px;background:color-mix(in srgb,var(--panel),var(--accent) 5%)}
+.top-more{display:flex;margin:12px auto 0}
+@media(max-width:900px){.top-cards{grid-template-columns:minmax(0,1fr);gap:24px}}
+.sheet-heard{color:#d7dbe4;font-size:.875rem}
+/* Итоги года: обложка и полноэкранный показ. Все цвета — из темы. */
+.year-holder{margin:18px 0}
+.year-holder[hidden]{display:none}
+.year-cover{position:relative;isolation:isolate;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:26px;width:100%;min-height:148px;padding:22px 28px;overflow:hidden;text-align:left;color:var(--text);border-radius:30px;
+  background:radial-gradient(90% 160% at 0 0,rgba(var(--accent-rgb),.55),transparent 62%),radial-gradient(70% 150% at 100% 100%,color-mix(in srgb,var(--accent2,var(--accent)) 42%,transparent),transparent 65%),var(--panel)}
+.year-cover-art{display:flex;padding-left:26px}
+.year-cover-art span,.year-total-art span{position:relative;display:grid;place-items:center;width:92px;aspect-ratio:1;margin-left:-26px;overflow:hidden;border-radius:50%;background:color-mix(in srgb,var(--panel),var(--accent) 30%);box-shadow:0 8px 26px rgb(0 0 0 / .35)}
+.year-cover-art img,.year-total-art img,.year-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.year-cover-text{display:grid;gap:4px;min-width:0}
+.year-cover-text small{font-size:.875rem;font-weight:600;color:var(--bright)}
+.year-cover-text b{font-size:1.75rem;font-weight:800;letter-spacing:-.03em;line-height:1.1}
+.year-cover-text span{color:var(--text);opacity:.8}
+.year-cover i,.year-kicker i{font-style:normal}
+.year-cover-go{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 20px;border-radius:999px;font-weight:700;color:#0d0d12;background:var(--accent)}
+.year-cover-go svg{width:18px;height:18px}
+.year-review{position:fixed;inset:0;width:100%;height:100dvh;max-width:none;max-height:none;margin:0;padding:max(14px,env(safe-area-inset-top)) 0 max(18px,env(safe-area-inset-bottom));border:0;overflow:hidden;color:var(--text);
+  background:radial-gradient(80% 60% at 15% 0,rgba(var(--accent-rgb),.42),transparent 70%),radial-gradient(80% 60% at 90% 100%,color-mix(in srgb,var(--accent2,var(--accent)) 34%,transparent),transparent 70%),var(--bg)}
+.year-review[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.year-steps{display:flex;gap:6px;width:min(560px,calc(100% - 96px));margin:9px auto 14px}
+.year-steps i{flex:1;height:4px;border-radius:9px;background:color-mix(in srgb,var(--text) 22%,transparent)}
+.year-steps i.done{background:var(--accent)}
+.year-close{position:absolute;z-index:2;top:max(8px,env(safe-area-inset-top));right:12px;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;color:var(--text)}
+.year-close svg{width:20px;height:20px}
+.year-slide{overflow:hidden auto;cursor:pointer;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.year-inner{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;width:min(560px,100%);min-height:100%;margin:auto;padding:12px 24px;text-align:center}
+.year-back{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+.year-back img{width:100%;height:100%;object-fit:cover;filter:blur(60px) saturate(1.2);scale:1.3;opacity:.38}
+.year-inner h2{max-width:100%;margin:0;font-size:clamp(1.9rem,7vw,2.9rem);font-weight:850;letter-spacing:-.045em;line-height:1.08;overflow-wrap:anywhere}
+.year-inner h2.year-number{font-size:clamp(3.6rem,17vw,8.4rem);line-height:1;color:var(--bright)}
+.year-inner h2.year-huge{font-size:clamp(4rem,20vw,8rem);line-height:1;color:var(--bright);font-variant-numeric:tabular-nums}
+.year-inner h2.year-month{color:var(--bright)}
+.year-inner h2.year-month:first-letter{text-transform:uppercase}
+.year-kicker{margin:0;font-size:1.1rem;font-weight:650}
+.year-lead{margin:0;font-size:1.15rem}
+.year-note{margin:0;color:var(--muted)}
+.year-sub{margin:10px 0 0;color:var(--muted)}
+.year-art{position:relative;display:grid;place-items:center;width:min(230px,32dvh);aspect-ratio:1;margin:6px 0;overflow:hidden;border-radius:32px;background:color-mix(in srgb,var(--panel),var(--accent) 25%);box-shadow:0 20px 60px rgb(0 0 0 / .4)}
+.year-art.round{border-radius:50%}
+.year-art>svg{width:70px;height:70px}
+.year-facts{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:100%;margin:22px 0 0}
+.year-facts div,.year-total dl div{padding:15px 18px;text-align:left;border-radius:24px;background:color-mix(in srgb,var(--text) 9%,transparent)}
+.year-facts dt,.year-total dt{color:var(--muted);font-size:.9rem}
+.year-facts dd,.year-total dd{margin:2px 0 0;font-size:1.3rem;font-weight:750;overflow-wrap:anywhere}
+.year-list{display:grid;width:100%;margin:10px 0 0;padding:6px 18px;list-style:none;text-align:left;border-radius:26px;background:color-mix(in srgb,var(--text) 9%,transparent)}
+.year-list li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:12px;min-height:46px;padding:5px 0}
+.year-list b{color:var(--bright);font-weight:800}
+.year-list span,.year-list small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.year-list small{display:block;color:var(--muted);font-size:.85rem}
+.year-list time,.year-bars time{color:var(--muted);font-variant-numeric:tabular-nums}
+.year-list.months{grid-template-columns:1fr 1fr;column-gap:20px}
+.year-list.months li{grid-template-columns:44px minmax(0,1fr)}
+.year-bars{display:grid;gap:15px;width:100%;margin-top:20px}
+.year-bars div{display:grid;grid-template-columns:1fr auto;gap:6px 12px;text-align:left;font-weight:600}
+.year-bars i{grid-column:1/-1;width:max(3%,calc(var(--part)*100%));height:14px;border-radius:99px;background:linear-gradient(90deg,var(--accent),var(--accent2,var(--bright)))}
+.year-months{display:grid;grid-template-columns:repeat(12,1fr);gap:6px;width:100%;height:150px;margin-top:10px}
+.year-months div{display:flex;flex-direction:column;justify-content:flex-end;gap:6px;min-width:0}
+.year-months i{height:max(4px,calc(var(--part)*118px));border-radius:10px;background:color-mix(in srgb,var(--text) 24%,transparent)}
+.year-months .best i{background:var(--accent)}
+.year-months small{color:var(--muted)}
+.year-total{width:100%;padding:24px;border-radius:34px;background:color-mix(in srgb,var(--panel) 78%,transparent)}
+.year-total-art{display:flex;justify-content:center;padding-left:26px;margin-bottom:18px}
+.year-total dl{display:grid;gap:9px;margin:0}
+.year-nav{display:flex;justify-content:center;gap:12px;padding:14px 24px 0}
+.year-nav button{min-width:132px;justify-content:center}
+@media(prefers-reduced-motion:no-preference){
+  .year-review[open]{animation:year-in .35s ease-out}
+  .year-inner>*:not(.year-back){animation:year-up .5s cubic-bezier(.2,.8,.2,1) backwards}
+  .year-inner>*:nth-child(3){animation-delay:.07s}.year-inner>*:nth-child(4){animation-delay:.14s}.year-inner>*:nth-child(n+5){animation-delay:.21s}
+}
+@keyframes year-in{from{opacity:0}}
+@keyframes year-up{from{opacity:0;translate:0 22px}}
+@media(max-width:700px){
+  .year-cover{grid-template-columns:minmax(0,1fr) auto;gap:18px 12px;padding:22px}
+  .year-cover-art{grid-column:1/-1}
+  .year-cover-art span{width:76px}
+  .year-cover-text b{font-size:1.45rem}
+  .year-cover-text>span{font-size:.9rem}
+  .year-cover-go{padding:0 15px}
+}
+#year-holder{margin:6px 0 18px}
+:root:has(.year-review[open]){overflow:hidden}

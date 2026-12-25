@@ -33,6 +33,9 @@ assert.equal((await (await call('/api/people?q=%25')).json()).people.length,0);
 const friend=await (await call('/api/people/lexa_beats')).json();
 assert.equal(friend.nickname,'Лёха'); assert.equal(friend.self,false);
 assert.equal(friend.seeleFounder,false);
+env.DB.prepare('INSERT INTO seele_founders (account_id) VALUES (?)').bind('m1').run();
+assert.equal((await (await call('/api/people/lexa_beats')).json()).seeleFounder,true);
+env.DB.prepare('DELETE FROM seele_founders WHERE account_id=?').bind('m1').run();
 assert.equal((await call('/api/people/lexa_banned')).status,404);
 assert.equal((await (await call('/api/people/danii_25')).json()).self,true);
 const registration=await registrationMailFixture(env).register((path,body)=>handler.fetch(new Request(origin+path,{

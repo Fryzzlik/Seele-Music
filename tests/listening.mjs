@@ -64,6 +64,65 @@ test('the first counted week belongs to December and the year matches the total'
   for(const part of sql.split('--> statement-breakpoint'))db.prepare(part).bind().run();
   assert.deepEqual(db.prepare('SELECT day,listening_ms FROM volna_listening_days ORDER BY day').bind().all().results.map(row=>({...row})),[{day:-2026,listening_ms:700},{day:20788,listening_ms:300}]);
 });
+test('top artists, genres and tracks count real listening time only',async()=>{
+  const own={...env,DB:previewDatabase()}, send=(path,body)=>handler.fetch(new Request('https://x.test'+path,{method:body?'POST':'GET',
+    headers:{'oai-authenticated-user-id':'owner',Origin:'https://x.test','Content-Type':'application/json'},body:body&&JSON.stringify(body)}),own);
+  const {accountId}=await (await send('/api/profile')).json(), now=Date.now();
+  const track=(title,artist,genre,ms)=>({key:title.toLowerCase()+'|'+artist.toLowerCase(),title,artist,genre,ms,cover:'https://i.test/'+title+'.jpg'});
+  const post=(milliseconds,endedAt,tracks)=>send('/api/listening',{accountId,milliseconds,endedAt,tracks});
+  assert.equal((await post(60000,now-20000,[track('A','Макан','Rap/Hip Hop',40000),track('B','Макан, Guest','',20000)])).status,200);
+  assert.equal((await post(60000,now,[track('A','Макан','hip-hop & rap',30000),track('C','Kordhell','фонк',30000)])).status,200); // новых только 20 с из 60: по 10 с на трек
+  const top=await (await send('/api/listening?top=1')).json();
+  assert.deepEqual(top.artists,[{name:'Макан',ms:70000,cover:'https://i.test/A.jpg'},{name:'Guest',ms:20000,cover:'https://i.test/B.jpg'},{name:'Kordhell',ms:10000,cover:'https://i.test/C.jpg'}]);
+  assert.deepEqual(top.genres,[{name:'Hip-hop',ms:70000},{name:'Phonk',ms:10000}]);
+  assert.deepEqual(top.tracks.map(item=>[item.title,item.ms]),[['A',50000],['B',20000],['C',10000]]);
+  assert.equal((await (await send('/api/listening?track='+encodeURIComponent('a|макан'))).json()).milliseconds,50000);
+  assert.equal((await (await send('/api/listening?track=none')).json()).milliseconds,0);
+  assert.equal(top.tracks[0].cover,'https://i.test/A.jpg');
+  // Больше самого отрезка не засчитать, мусор не ломает запись.
+  assert.equal((await post(1000,now+1000,[track('D','X','',9e9),{key:5},null,track('E','X','',500)])).status,200);
+  const after=await (await send('/api/listening?top=1')).json();
+  assert.ok(after.tracks.reduce((sum,item)=>sum+item.ms,0)<=(await (await send('/api/profile')).json()).listeningMs);
+  assert.equal((await post(200,Date.now()+1500,'junk')).status,200);
+});
+test('tracks are kept by month for the year in review',async()=>{
+  const db=previewDatabase(), own={...env,DB:db}, send=async(path,body)=>(await handler.fetch(new Request('https://x.test'+path,{method:body?'POST':'GET',
+    headers:{'oai-authenticated-user-id':'owner',Origin:'https://x.test','Content-Type':'application/json'},body:body&&JSON.stringify(body)}),own)).json();
+  const {accountId}=await send('/api/profile'), real=Date.now;
+  const listen=async(time,ms,plays)=>{Date.now=()=>time;try {assert.deepEqual(await send('/api/listening',{accountId,milliseconds:ms,endedAt:time,offset:180,tracks:[{key:'a|b',title:'A',artist:'B',ms,plays}]}),{ok:true});} finally {Date.now=real;}};
+  const late=Date.UTC(2026,11,31,20,30); // в Москве ещё 2026 год
+  await listen(late,60000,1);await listen(late+3600000,50000,1);await listen(late+7200000,40000,99);
+  const rows=db.prepare('SELECT month,listening_ms AS ms,plays FROM seele_listening_tracks ORDER BY month').bind().all().results.map(row=>({...row}));
+  assert.deepEqual(rows,[{month:202612,ms:60000,plays:1},{month:202701,ms:90000,plays:6}]);
+  assert.equal((await send('/api/listening?track='+encodeURIComponent('a|b'))).milliseconds,150000);
+  assert.equal((await send('/api/listening?top=1')).tracks[0].ms,150000);
+});
+test('the year in review opens on 15 December 2027 and counts only its year',async()=>{
+  const db=previewDatabase(), own={...env,DB:db}, real=Date.now;
+  const at=async(time,path='/api/listening?year=1&offset=180')=>{Date.now=()=>time;try {return await (await handler.fetch(new Request('https://x.test'+path,{headers:{'oai-authenticated-user-id':'owner'}}),own)).json();} finally {Date.now=real;}};
+  const {accountId}=await at(real(),'/api/profile'), day=(y,m,d)=>Date.UTC(y,m-1,d)/86400000, open=Date.UTC(2027,11,15,9);
+  assert.equal((await at(open)).ready,false); // слушал слишком мало
+  for(const [d,ms] of [[day(2026,12,31),9e6],[day(2027,1,1),600000],[day(2027,7,18),900000],[day(2028,1,1),9e6],[-2027,9e9]])db.prepare('INSERT INTO volna_listening_days VALUES (?,?,?)').bind(accountId,d,ms).run();
+  for(const [month,key,ms,plays] of [[202612,'old',9e6,50],[202701,'a',600000,4],[202707,'a',300000,2],[202707,'b',600000,3],[202801,'new',9e6,50]])
+    db.prepare('INSERT INTO seele_listening_tracks(account_id,month,track_key,title,artist,listening_ms,plays) VALUES (?,?,?,?,?,?,?)').bind(accountId,month,key,key,'X '+key,ms,plays).run();
+  for(const closed of [Date.UTC(2026,11,25),Date.UTC(2027,0,10),Date.UTC(2027,11,14,9),Date.UTC(2028,1,1)])assert.deepEqual(await at(closed),{year:0,ready:false});
+  const review=await at(open);
+  assert.equal(review.year,2027);assert.equal(review.ready,true);assert.equal(review.ms,1500000);assert.equal(review.days,2);
+  assert.deepEqual(review.bestDay,{day:day(2027,7,18),ms:900000});
+  assert.equal(review.trackCount,2);assert.equal(review.plays,9);
+  assert.deepEqual(review.tracks.map(item=>[item.title,item.ms,item.plays]),[['a',900000,6],['b',600000,3]]);
+  assert.deepEqual(review.months.map(item=>[item.month,item.title,item.ms]),[[202701,'a',600000],[202707,'b',900000]]);
+  assert.equal((await at(Date.UTC(2028,0,31,9))).year,2027);
+  assert.equal((await at(Date.UTC(2027,5,1),'/api/listening?year=1&preview=1')).year,2027); // владелец
+});
+test('the same nickname is one artist, a similar one is not',async()=>{
+  const db=previewDatabase(), own={...env,DB:db}, get=async path=>(await handler.fetch(new Request('https://x.test'+path,{headers:{'oai-authenticated-user-id':'owner'}}),own)).json();
+  const {accountId}=await get('/api/profile');
+  [['1','MIGAS'],['2','migas'],['3','MIGAS, 5mewmet'],['4','MIGAS!'],['5','Tyler, The Creator'],['6','Artist feat. MIGAS']].forEach(([key,artist])=>
+    db.prepare('INSERT INTO seele_listening_tracks(account_id,month,track_key,title,artist,cover,listening_ms) VALUES (?,?,?,?,?,?,?)').bind(accountId,202612,key,key,artist,'',10000).run());
+  const found=Object.fromEntries((await get('/api/listening?top=1')).artists.map(item=>[item.name.toLowerCase(),item.ms]));
+  assert.deepEqual(found,{migas:40000,'5mewmet':10000,'migas!':10000,'tyler, the creator':10000,artist:10000});
+});
 test('old weekly totals move to the Monday of their week',async()=>{
   const sql=await readFile(new URL('../drizzle/0029_listening_days.sql',import.meta.url),'utf8');
   assert.match(sql,/week\*7-3/);

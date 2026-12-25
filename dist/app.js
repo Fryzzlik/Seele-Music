@@ -27,8 +27,9 @@ import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute} from './routes-4.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
 import {createLyricsView} from './lyrics.js?v=5';
-import {createListenerSession} from './listener.js?v=13';
-import {createListenerViews} from './listener-ui-204.js';
+import {createYearReview} from './year-review.js';
+import {createListenerSession} from './listener.js?v=14';
+import {createListenerViews} from './listener-ui-205.js';
 import {creatorBadge} from './premium-ui-197.js';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-209.js';
@@ -269,6 +270,7 @@ const listener=createListenerSession({
     shownProfile=shown;
     listenerViews.updateAvatar(profile);
     listenerViews.requireHandle(profile);
+    if(view.name==='wave')yearReview.banner($('#year-holder'));
     premiumActive=!!profile.premium;
     try {localStorage.setItem('ongaku.premium.'+(browserProfile||'default'),premiumActive?'1':'0');} catch {}
     document.documentElement.dataset.premium=premiumActive?'on':'off';
@@ -280,7 +282,8 @@ const listener=createListenerSession({
   onExpired:()=>lockPlayer(useSectionUrls && playerRoute(location.pathname)?
     '/login?next='+encodeURIComponent(location.pathname+location.search):'/login')
 });
-const listenerViews=createListenerViews({page,session:listener,head,icon,escape:esc,signOut:signOutMember,syncLikes:openAccount,
+const yearReview=createYearReview({session:listener,icon,escape:esc,art:artUrl});
+const listenerViews=createListenerViews({yearReview,page,session:listener,art:artUrl,head,icon,escape:esc,signOut:signOutMember,syncLikes:openAccount,
   rows:(list,scope)=>{playScopes[scope]=list;return rows(list,scope);},go,toast:message=>toast(message),onOwnProfile:handle=>{
     ownHandle=handle||'';
     if(view.name==='profile')updateSectionUrl('profile','','replaceState');
@@ -344,7 +347,7 @@ function cover(track,play = false) {
 }
 document.addEventListener('error',event => {
   const img=event.target;
-  if (!img.matches?.('.cover img')) return;
+  if (!img.matches?.('.cover img,.top-art img,.year-review img,.year-cover img')) return;
   // Картинка не загрузилась напрямую — пробуем через сервер Seele и только потом прячем.
   let link=null;
   try {link=new URL(img.src);} catch {}
@@ -550,7 +553,7 @@ function go(name,id = '',focus = false,method='pushState') {
   page.hidden = name === 'wave';
   refreshNav();
   if (name === 'wave') recents(); else renderPage();
-  if(name==='wave')loadCommunityFeed();
+  if(name==='wave'){loadCommunityFeed();yearReview.banner($('#year-holder'));}
   if (name === 'search' && focus) searchInput.focus();
 }
 function openSectionFromUrl() {
@@ -1606,7 +1609,7 @@ function refreshPlayer(state = audio.state) {
       try {window.seeleDesktop.setState({title:now?.title||'',artist:now?.artist||'',cover:now?.cover||'',source,playing});} catch {}
     }
   }
-  listener.observe(state);
+  listener.observe(state,playback.current);
   syncAndroidControls(track,state);
   if(state.mode || playback.loading || state.isPlaying) mobileActive=true;
   if (document.documentElement.dataset.hasPlayback !== (mobileActive?'yes':'no')) document.documentElement.dataset.hasPlayback=mobileActive?'yes':'no';
@@ -3841,7 +3844,7 @@ function trackMenu(track,playlist) {
   if (dialog.open) dialog.close();
   dialog.innerHTML='<div class="track-sheet"><div class="sheet-hero"'+(art?' style="--sheet-art:url(&quot;'+esc(art)+'&quot;)"':'')+'>'+
     '<button class="icon-button soft sheet-close" data-action="close-dialog" aria-label="Закрыть">'+icon('x')+'</button>'+
-    '<div class="sheet-title"><strong>'+esc(track.title||'Без названия')+'</strong><span>'+esc(track.artist||'')+'</span></div></div>'+
+    '<div class="sheet-title"><strong>'+esc(track.title||'Без названия')+'</strong><span>'+esc(track.artist||'')+'</span><small class="sheet-heard" hidden></small></div></div>'+
     '<div class="sheet-actions">'+
       '<button type="button" class="sheet-action'+(isLiked?' active':'')+'" data-action="sheet-like" data-id="'+id+'" aria-pressed="'+isLiked+'" aria-label="'+(isLiked?'Убрать из лайков':'В лайки')+'">'+icon('heart')+'</button>'+
       '<button type="button" class="sheet-action" data-action="sheet-playlists" data-id="'+id+'" aria-label="Добавить в плейлист">'+icon('plus')+'</button>'+
@@ -3873,6 +3876,8 @@ function trackMenu(track,playlist) {
     if(dialog.open)drop();else sheetTimer=setTimeout(drop,320);
   },{once:true});
   dialog.showModal();
+  const heard=dialog.querySelector('.sheet-heard');
+  listenerViews.trackTime(track).then(text=>{if(text){heard.textContent=text;heard.hidden=false;}});
   listenerViews.isPinned(track).then(pinned=>{
     const row=dialog.querySelector('[data-action="sheet-pin"]');
     if(pinned && row){row.querySelector('b').textContent='Убрать из профиля';row.querySelector('small').textContent='Сейчас закреплён в профиле';}
@@ -5126,7 +5131,7 @@ document.addEventListener('pointercancel',event=>{
 // Если сверху ничего не открыто, из любого раздела возвращает на «Мою волну».
 const textFields='textarea,[contenteditable],input:not([type=range],[type=checkbox],[type=radio],[type=color],[type=file],[type=button],[type=submit])';
 function escapeKey(target) {
-  if (dialog.open) return false;
+  if (dialog.open || document.querySelector('dialog.year-review')) return false;
   if (!$('#vibe-view').hidden) hideVibe();
   else if (rooms.opened()) rooms.close();
   else if (!nowView.hidden) closeNow();

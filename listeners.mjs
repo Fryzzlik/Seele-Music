@@ -47,21 +47,27 @@ async function listenerRank(db,accountId,ownerId,ms) {
   if(hidden.has(accountId))return {rank:null,ranked:ms>0?total-1:total,rankHidden:true};
   return ms>0?{rank:ahead+1,ranked:total}:{rank:null,ranked:total};
 }
+// Значок «Создатель Seele»: владелец сайта и те, кому он его дал. Это только значок, прав он не даёт.
+async function founderSet(db,ids,ownerId) {
+  const {results}=await db.prepare('SELECT account_id FROM seele_founders WHERE account_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all();
+  return new Set([ownerId,...results.map(row=>row.account_id)].filter(Boolean));
+}
 async function listenerSnapshot(db,account,ownerId,includeRank=true) {
   const row=await listenerView(db).prepare(
     'SELECT nickname,avatar_key,listening_ms,handle,bio,banner_key,pinned_json,style_json FROM volna_listener_profiles WHERE account_id=?'
   ).bind(account.id).first();
-  const [premium,ranking,popular,followers,releases]=await Promise.all([
+  const [premium,ranking,popular,followers,releases,founders]=await Promise.all([
     premiumState(db,account.id),
     includeRank?listenerRank(db,account.id,ownerId,row?.listening_ms||0).catch(()=>({rank:null,ranked:0})):null,
     popularCreators(db,[account.id]),
     includeRank?listenerFollowState(db,account.id,account.id,ownerId):null,
-    includeRank?releasedTracks(db,account.id,account):null
+    includeRank?releasedTracks(db,account.id,account):null,
+    founderSet(db,[account.id],ownerId)
   ]);
   return accessReply({
     accountId:account.id,
     admin:account.admin,
-    seeleFounder:account.id===ownerId,
+    seeleFounder:founders.has(account.id),
     nickname:row?.nickname || account.name?.slice(0,40) || 'Владелец',
     avatar:avatarLink(row?.avatar_key),
     listeningMs:row?.listening_ms || 0,
@@ -213,10 +219,110 @@ async function listeningPeriods(url,db,account) {
     'FROM volna_listening_days WHERE account_id=? AND (day>=? OR day=?)').bind(today,week,month,year,-thisYear,account.id,Math.min(week,year),-thisYear).first();
   return accessReply({day:row.day,week:row.week,month:row.month,year:row.year});
 }
+// Месяц числом (202701 — январь 2027): по месяцам собираются итоги года.
+const listeningMonth=day=>{const date=new Date(day*86400000);return date.getUTCFullYear()*100+date.getUTCMonth()+1;};
+// Время по трекам: что именно играло за присланный отрезок. Сумма не больше самого отрезка.
+function listenedTracks(list,milliseconds) {
+  if(!Array.isArray(list))return [];
+  const text=(value,size)=>typeof value==='string'?value.trim().slice(0,size):'';
+  let left=milliseconds;
+  const tracks=[];
+  for(const item of list.slice(0,20)) {
+    const key=text(item?.key,200), title=text(item?.title,120), ms=Math.min(left,Number.isSafeInteger(item?.ms)?item.ms:0);
+    if(!key || !title || ms<1)continue;
+    left-=ms;
+    const cover=typeof item.cover==='string' && item.cover.length<=400 && /^(?:https:\/\/|\/api\/community\/)/.test(item.cover)?item.cover:'';
+    tracks.push({key,title,artist:text(item.artist,100),genre:text(item.genre,40),cover,ms,
+      plays:Number.isSafeInteger(item.plays)?Math.min(5,Math.max(0,item.plays)):0});
+  }
+  return tracks;
+}
+const genreNames=[
+  [/^(?:hip ?hop|rap|hip ?hop rap|rap hip ?hop|рэп|хип ?хоп|русский рэп|рэп и хип ?хоп|russian rap|rap ru)$/,'Hip-hop'],
+  [/^(?:drum (?:and|n) bass|drum bass|dnb|d n b)$/,'Drum and bass'],
+  [/^(?:r b|rnb|r b soul|r and b)$/,'R&B'],
+  [/^(?:electronic|electronica|электроника|электронная музыка)$/,'Electronic'],
+  [/^(?:dance edm|edm|dance)$/,'EDM'],
+  [/^(?:фонк|phonk)$/,'Phonk'],[/^(?:рок|rock)$/,'Rock'],[/^(?:поп|pop|поп музыка)$/,'Pop']
+];
+function genreName(value) {
+  const key=value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  if(!key || /^(?:music|музыка|other|другое|unknown|none|all|genre|песня|song)$/.test(key))return '';
+  return genreNames.find(([pattern])=>pattern.test(key))?.[1] || value[0].toUpperCase()+value.slice(1);
+}
+// Один и тот же ник складываем вместе; различаются только большие и маленькие буквы и лишние пробелы.
+const sameName=value=>value.trim().toLowerCase().replace(/\s+/g,' ');
+// Кого, какой жанр и какие треки человек слушал дольше всего. Видит только он сам.
+async function listeningTop(db,account,from=0,to=999999,limit=50) {
+  const [groups,tracks]=await db.batch([
+    db.prepare("SELECT artist,genre,sum(listening_ms) AS ms,max(CASE WHEN cover<>'' THEN listening_ms ELSE 0 END) AS best,cover "+
+      'FROM seele_listening_tracks WHERE account_id=? AND month BETWEEN ? AND ? GROUP BY artist,genre ORDER BY ms DESC LIMIT 5000').bind(account.id,from,to),
+    db.prepare('SELECT max(title) AS title,max(artist) AS artist,max(cover) AS cover,sum(listening_ms) AS ms,sum(plays) AS plays FROM seele_listening_tracks '+
+      'WHERE account_id=? AND month BETWEEN ? AND ? GROUP BY track_key HAVING ms>=1000 ORDER BY ms DESC,track_key LIMIT ?').bind(account.id,from,to,limit)
+  ]);
+  const names=new Set(groups.results.map(row=>sameName(row.artist)));
+  // Совместный трек идёт каждому: «MIGAS, 5mewmet» — и MIGAS, и 5mewmet. Имя с запятой (Tyler, The Creator)
+  // делим, только если кто-то из частей встречается и отдельно.
+  const credits=artist=>[...new Map(artist.split(/\s+\(?(?:feat\.?|ft\.?|featuring)\s+/i).flatMap(part=>{
+    const parts=part.split(/\s*,\s*|\s+&\s+/).filter(Boolean);
+    return parts.length>1 && parts.some(name=>names.has(sameName(name)))?parts:[part.trim()];
+  }).filter(Boolean).map(name=>[sameName(name),name])).values()];
+  const add=(map,label,ms,cover='',best=0)=>{
+    const key=sameName(label), item=map.get(key)||{name:label,ms:0,cover:'',best:0};
+    item.ms+=ms;
+    if(cover && best>item.best)Object.assign(item,{cover,best});
+    map.set(key,item);
+  };
+  const artists=new Map(), genres=new Map(), known=new Map();
+  const rows=groups.results.map(row=>({...row,genre:genreName(row.genre),people:credits(row.artist)}));
+  for(const row of rows)for(const name of row.people) {
+    add(artists,name,row.ms,row.cover,row.best);
+    // Самый частый жанр артиста подходит и его трекам без жанра (YouTube и Spotify жанр не сообщают).
+    if(row.genre && !known.has(sameName(name)))known.set(sameName(name),row.genre);
+  }
+  for(const row of rows) {
+    const genre=row.genre || row.people.map(name=>known.get(sameName(name))).find(Boolean);
+    if(genre)add(genres,genre,row.ms);
+  }
+  const top=map=>[...map.values()].filter(item=>item.ms>=1000).sort((a,b)=>b.ms-a.ms).slice(0,limit).map(({name,ms,cover})=>({name,ms,cover}));
+  return {artists:top(artists),genres:top(genres).map(({name,ms})=>({name,ms})),tracks:tracks.results};
+}
+// Итоги года открыты с 15 декабря по 31 января, первый раз — за 2027 год.
+function reviewYear(today) {
+  const date=new Date(today*86400000), month=date.getUTCMonth();
+  const year=month===11 && date.getUTCDate()>=15?date.getUTCFullYear():month===0?date.getUTCFullYear()-1:0;
+  return year>=2027?year:0;
+}
+async function yearReview(url,db,account) {
+  const today=localDay(Date.now(),zoneOffset(url.searchParams.get('offset')));
+  // Владелец может заглянуть раньше: тогда считается текущий год.
+  const year=reviewYear(today) || (account.admin && url.searchParams.has('preview')?new Date(today*86400000).getUTCFullYear():0);
+  if(!year)return accessReply({year:0,ready:false});
+  const first=Date.UTC(year,0,1)/86400000, next=Date.UTC(year+1,0,1)/86400000, from=year*100+1, to=year*100+12;
+  const [top,[days,best,counts,months]]=await Promise.all([listeningTop(db,account,from,to,5),db.batch([
+    db.prepare('SELECT coalesce(sum(listening_ms),0) AS ms,count(*) AS days FROM volna_listening_days WHERE account_id=? AND day>=? AND day<? AND listening_ms>=60000').bind(account.id,first,next),
+    db.prepare('SELECT day,listening_ms AS ms FROM volna_listening_days WHERE account_id=? AND day>=? AND day<? AND listening_ms>=60000 ORDER BY listening_ms DESC,day LIMIT 1').bind(account.id,first,next),
+    db.prepare('SELECT count(DISTINCT track_key) AS tracks,coalesce(sum(plays),0) AS plays FROM seele_listening_tracks WHERE account_id=? AND month BETWEEN ? AND ?').bind(account.id,from,to),
+    db.prepare('SELECT month,title,artist,cover,total AS ms FROM (SELECT month,title,artist,cover,sum(listening_ms) OVER (PARTITION BY month) AS total,'+
+      'row_number() OVER (PARTITION BY month ORDER BY listening_ms DESC,track_key) AS place FROM seele_listening_tracks WHERE account_id=? AND month BETWEEN ? AND ?) '+
+      'WHERE place=1 ORDER BY month').bind(account.id,from,to)
+  ])]);
+  const {ms,days:active}=days.results[0], {tracks:trackCount,plays}=counts.results[0];
+  return accessReply({year,ready:ms>=600000 && top.tracks.length>0,ms,days:active,bestDay:best.results[0]||null,trackCount,plays,...top,months:months.results});
+}
 async function recordListening(request,url,db,account) {
-  if(request.method==='GET')return listeningPeriods(url,db,account);
+  if(request.method==='GET') {
+    if(url.searchParams.has('top'))return accessReply(await listeningTop(db,account));
+    if(url.searchParams.has('year'))return yearReview(url,db,account);
+    if(url.searchParams.has('track')) {
+      const row=await db.prepare('SELECT sum(listening_ms) AS listening_ms FROM seele_listening_tracks WHERE account_id=? AND track_key=?')
+        .bind(account.id,url.searchParams.get('track').trim().slice(0,200)).first();
+      return accessReply({milliseconds:row?.listening_ms||0});
+    }
+    return listeningPeriods(url,db,account);
+  }
   if(request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
-  const input=await accessInput(request,url);
+  const input=await accessInput(request,url,32768);
   if(!input)return accessReply({error:'invalid_request'},400);
   if(input.accountId!==account.id)return accessReply({error:'account_changed'},409);
   const {endedAt,milliseconds}=input, now=Date.now();
@@ -229,7 +335,16 @@ async function recordListening(request,url,db,account) {
   // Take only the portion after the last accepted interval for this account.
   // Сначала счётчики за неделю и за день (они читают старое last_listened_at), потом общий — в одной транзакции.
   const last='coalesce((SELECT last_listened_at FROM volna_listener_profiles WHERE account_id=?),0)';
+  const tracks=listenedTracks(input.tracks,end-start);
   await db.batch([
+    // Если часть отрезка уже засчитана с другого устройства, время треков уменьшается в той же доле.
+    ...(tracks.length?[db.prepare(
+      'INSERT INTO seele_listening_tracks(account_id,month,track_key,title,artist,genre,cover,listening_ms,plays,first_at,last_at) '+
+      "SELECT ?,?,json_extract(value,'$.key'),json_extract(value,'$.title'),json_extract(value,'$.artist'),json_extract(value,'$.genre'),json_extract(value,'$.cover'),"+
+      "CAST(json_extract(value,'$.ms')*(?-max("+last+",?))*1.0/? AS INTEGER),json_extract(value,'$.plays'),?,? FROM json_each(?) WHERE ?>"+last+' '+
+      'ON CONFLICT(account_id,track_key,month) DO UPDATE SET listening_ms=listening_ms+excluded.listening_ms,plays=plays+excluded.plays,last_at=excluded.last_at,'+
+      "genre=CASE WHEN excluded.genre<>'' THEN excluded.genre ELSE genre END,cover=CASE WHEN excluded.cover<>'' THEN excluded.cover ELSE cover END"
+    ).bind(account.id,listeningMonth(localDay(end,zoneOffset(input.offset))),end,account.id,start,end-start,end,end,JSON.stringify(tracks),end,account.id)]:[]),
     db.prepare(
       'INSERT INTO volna_listening_weeks(account_id,week,listening_ms) SELECT ?,?,?-max('+last+',?) WHERE ?>'+last+' '+
       'ON CONFLICT(account_id,week) DO UPDATE SET listening_ms=listening_ms+excluded.listening_ms'
@@ -264,9 +379,9 @@ async function listenerRanking(request,url,db,account,ownerId) {
     'SELECT * FROM ranked WHERE position<=50 OR account_id=? ORDER BY position'
   ).bind('Владелец',ownerId||'',account.id).all();
   const ids=rows.results.map(row=>row.account_id);
-  const [premium,popular]=await Promise.all([premiumSet(db,ids),popularCreators(db,ids)]);
+  const [premium,popular,founders]=await Promise.all([premiumSet(db,ids),popularCreators(db,ids),founderSet(db,ids,ownerId)]);
   const map=async row=>({position:row.position,nickname:row.nickname,avatar:avatarLink(row.avatar_key),
-    seeleFounder:row.account_id===ownerId,
+    seeleFounder:founders.has(row.account_id),
     listeningMs:row.listening_ms,self:row.account_id===account.id,key:await personKey(row),premium:premium.has(row.account_id),
     ...creatorBadgeState(popular,row.account_id),style:premium.has(row.account_id)?parseStyle(row.style_json):null});
   return accessReply({
@@ -411,13 +526,13 @@ async function personProfile(request,url,db,account,ownerId) {
   const [privacy,relation]=await Promise.all([privacyOf(db,row.account_id),relationOf(db,account.id,row.account_id)]);
   // Кто тебя заблокировал, того профиль не открывается. Владельцу сайта он нужен для управления.
   if(relation.blockedMe && !account.admin)return accessReply({error:'not_found'},404);
-  const [popular,followers,rank,look,releases]=await Promise.all([
+  const [popular,followers,rank,look,releases,founders]=await Promise.all([
     popularCreators(db,[row.account_id]),listenerFollowState(db,row.account_id,account.id,ownerId),
     listenerRank(db,row.account_id,ownerId,row.listening_ms||0),premiumLook(db,row.account_id,!!account.admin),
-    releasedTracks(db,row.account_id,account)
+    releasedTracks(db,row.account_id,account),founderSet(db,[row.account_id],ownerId)
   ]);
   return accessReply({...await personCard(row),banner:bannerLink(row.banner_key),pinned:pinnedTracks(row.pinned_json),releases,
-    seeleFounder:row.account_id===ownerId,
+    seeleFounder:founders.has(row.account_id),
     listeningMs:row.listening_ms||0,self:row.account_id===account.id,...rank,...followers,
     blocked:relation.blocked,avatarHidden:relation.avatarHidden,
     followersVisible:row.account_id===account.id || (privacy.followers==='all' && !relation.blockedMe),

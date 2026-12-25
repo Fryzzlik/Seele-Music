@@ -1,4 +1,4 @@
-import {prepareAvatar,prepareBanner} from './listener.js?v=13';
+import {prepareAvatar,prepareBanner} from './listener.js?v=14';
 import {cropImage} from './crop.js?v=2';
 import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-197.js';
 import {blocksChanged,bindPrivacy} from './privacy-3.js';
@@ -16,7 +16,7 @@ const avatarPath=/^\/api\/profile\/avatar\/[0-9a-f-]{36}$/;
 const followerNumber=count=>new Intl.NumberFormat(document.documentElement.lang||undefined).format(count??0);
 
 const founderLabel=person=>person.seeleFounder?'<span class="person-founder">Создатель Seele</span>':'';
-export function createListenerViews({page,session,head,icon,escape,signOut,syncLikes,rows,go,toast,onOwnProfile}) {
+export function createListenerViews({page,session,head,icon,escape,signOut,syncLikes,rows,go,toast,onOwnProfile,yearReview,art=url=>url}) {
   function avatar(holder,path) {
     if(!holder)return;
     if(!path || !(avatarPath.test(path) || path.startsWith('data:image/jpeg;base64,'))) {
@@ -212,6 +212,40 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       .map(([label,time])=>'<div><dt>'+label+'</dt><dd>'+periodText(time)+'</dd></div>').join('')+'</dl>';
     box.hidden=false;
   }
+  // Кого, какой жанр и какие треки ты слушаешь дольше всего.
+  async function showTop(accountId) {
+    const box=page.querySelector('.listening-top');
+    const top=await session.listeningTop().catch(()=>null);
+    if(!top || !box.isConnected)return;
+    const picture=item=>item.cover && art(item.cover)?'<img alt="" loading="lazy" src="'+escape(art(item.cover))+'">':'';
+    const text=item=>'<span class="top-name"><b>'+escape(item.name||item.title)+'</b>'+(item.title && item.artist?'<small>'+escape(item.artist)+'</small>':'')+'</span>'+
+      '<span class="top-time">'+(item.ms<60000?durationText(item.ms):periodText(item.ms))+'</span>';
+    // Первое место — большая карточка с обложкой, остальные — строки под ней.
+    const card=(kind,title,items)=>'<section class="top-card top-'+kind+'"><h3>'+title+'</h3>'+(items.length?'<ol>'+items.map((item,index)=>
+      index?'<li'+(index>4?' hidden':'')+'><span class="top-place">'+(index+1)+'</span>'+text(item)+'</li>':
+      '<li class="top-first"><span class="top-art" aria-hidden="true">'+picture(item)+(kind==='artists' || kind==='genres'?'<span class="top-round">'+(picture(item)||icon(kind==='genres'?'audio':'person'))+'</span>':picture(item)?'':icon('music'))+'</span>'+
+      '<span class="top-place">1</span>'+text(item)+'</li>').join('')+'</ol>':'<p>Пока пусто</p>')+
+      (items.length>5?'<button type="button" class="outline-button top-more">Показать ещё</button>':'')+'</section>';
+    box.innerHTML='<div class="top-head"><h2>Ты слушаешь больше всего</h2><button type="button" class="outline-button top-hide"></button></div><div class="top-body">'+(top.tracks.length?'<div class="top-cards">'+
+      card('artists','Исполнители',top.artists)+card('tracks','Треки',top.tracks)+card('genres','Жанры',top.genres)+'</div>':
+      '<p class="top-empty">Включи музыку, и здесь появятся твои главные исполнители, жанры и треки.</p>')+'</div>';
+    // Скрытый блок остаётся скрытым и после перезапуска, на этом устройстве и для этого аккаунта.
+    const key='seele.top-hidden.'+accountId, hide=box.querySelector('.top-hide'), body=box.querySelector('.top-body');
+    const draw=hidden=>{body.hidden=hidden;hide.textContent=hidden?'Показать':'Скрыть';hide.setAttribute('aria-expanded',String(!hidden));};
+    let hidden=false;
+    try {hidden=localStorage.getItem(key)==='1';} catch {}
+    draw(hidden);
+    hide.addEventListener('click',()=>{
+      hidden=!hidden;
+      draw(hidden);
+      try {if(hidden)localStorage.setItem(key,'1');else localStorage.removeItem(key);} catch {}
+    });
+    for(const button of box.querySelectorAll('.top-more'))button.addEventListener('click',()=>{
+      for(const item of button.previousElementSibling.children)item.hidden=false;
+      button.remove();
+    });
+    box.hidden=false;
+  }
   async function profilePage() {
     page.innerHTML='<p class="page-status" id="profile-load" role="status">Загружаем профиль…</p>';
     const loading=page.querySelector('#profile-load');
@@ -223,6 +257,8 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     onOwnProfile?.(profile.handle);
     page.innerHTML=profileShell(profile,true)+
       '<section class="listening-periods" aria-label="Сколько ты слушал" hidden></section>'+
+      '<div class="year-holder" hidden></div>'+
+      '<section class="listening-top" hidden></section>'+
       (profile.premium?'<button type="button" class="premium-strip on" data-view="premium"><span class="premium-badge" aria-hidden="true"></span><b>Premium активен</b><span>Цвета, эффекты и рамка — в «Редактировать»</span></button>':
         '<button type="button" class="premium-strip" data-view="premium"><span class="premium-badge" aria-hidden="true"></span><b>Seele Premium</b><span>Эффекты профиля, цвета как в Nitro и значок возле ника — от $2/мес</span>'+icon('chevron-right')+'</button>')+
       (profile.admin?badgeAdmin(profile)+premiumViews.ownerPanel():'')+
@@ -244,7 +280,14 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     page.querySelector('#profile-privacy').addEventListener('click',openPrivacy);
     bindFollowers(profile,true);
     bindPeopleSearch();
-    showPeriods();
+    const yearHolder=page.querySelector('.year-holder');
+    if(yearReview.isOpenSeason())yearReview.banner(yearHolder);
+    else if(profile.admin) {
+      yearHolder.innerHTML='<button type="button" class="outline-button">Посмотреть, какими будут итоги года</button>';
+      yearHolder.firstChild.addEventListener('click',()=>yearReview.preview());
+      yearHolder.hidden=false;
+    }
+    showPeriods().then(()=>showTop(profile.accountId));
     miniLeaders(profile);
     premiumViews.bindOwnerPanel(()=>profilePage());
     bindBadgeAdmin(profile,null,profilePage);
@@ -488,8 +531,13 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       if(card.isConnected)card.querySelector('p').textContent='Не удалось загрузить рейтинг. Нажми «Обновить».';
     }
   }
+  // Сколько ты слушал этот трек — для меню трека.
+  async function trackTime(track) {
+    const milliseconds=await session.trackTime(track).catch(()=>0);
+    return milliseconds>=1000?'Ты слушал этот трек: '+durationText(milliseconds):'';
+  }
   return {
-    profilePage,leadersPage,userPage,pinTrack,isPinned,requireHandle,premiumPage:premiumViews.premiumPage,
+    trackTime,profilePage,leadersPage,userPage,pinTrack,isPinned,requireHandle,premiumPage:premiumViews.premiumPage,
     updateAvatar:profile=>avatar(document.querySelector('#top-avatar'),profile.avatar)
   };
 }

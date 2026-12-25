@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="./air.css?v=14">
   <link rel="stylesheet" href="./phone.css?v=19">
   <link rel="stylesheet" href="./catalog-search.css?v=14">
-  <link rel="stylesheet" href="./listener.css?v=28">
+  <link rel="stylesheet" href="./listener.css?v=29">
   <link rel="stylesheet" href="./premium.css?v=20">
   <link rel="stylesheet" href="./people-admin.css">
   <link rel="stylesheet" href="./transport-220.css">
@@ -29,7 +29,7 @@
 <link rel="stylesheet" href="./glass.css?v=10">
   <link rel="stylesheet" href="./winter-celebration.css?v=6">
   <link rel="stylesheet" href="./rooms-14.css">
-  <script type="module" src="./app-259.js"></script>
+  <script type="module" src="./app-260.js"></script>
 </head>
 <body>
 <div id="backdrop" class="backdrop" aria-hidden="true"><div class="winter-snow"></div></div><div class="screen-grain" aria-hidden="true"></div>
@@ -53,6 +53,7 @@
     <div class="workspace">
       <div class="content" id="content">
         <section id="wave-view" aria-labelledby="wave-title">
+          <div id="year-holder" class="year-holder" hidden></div>
           <div class="hero"><div class="winter-snow" aria-hidden="true"></div><button type="button" class="winter-trees" data-action="winter-trees" aria-label="Оживить ёлочки"><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i></button><div class="hero-content"><div class="hero-meta"><div class="live-mark"><span class="live-dot"></span> МОЯ ВОЛНА</div><span id="home-greeting"></span></div><h1 id="wave-title"><span class="wide-heading">По твоему<br><em>вкусу.</em></span><span class="phone-heading">Моя волна</span></h1><p id="wave-intro">Отмечай любимое, чтобы волна звучала ближе к тебе.</p><p id="phone-wave-intro" class="phone-wave-intro"></p><div class="hero-actions"><button class="wave-play" id="wave-play" data-action="wave-toggle"><span data-i="play"></span><span>Запустить волну</span></button><button class="icon-button tune-wave" id="tune-wave" data-action="tune-wave" aria-label="Настроить волну" aria-expanded="false" aria-controls="wave-settings"><span data-i="sliders"></span></button></div></div><div class="visual-stage" id="visual-stage"><div class="wave-object"><canvas id="visualizer" aria-hidden="true"></canvas><button class="visual-grab" id="visual-grab" type="button" aria-label="Вращать визуализатор" aria-describedby="visual-help"></button></div><span class="sr-only" id="visual-help">Тяни пальцем или мышью, чтобы вращать фигуру в 3D. Стрелки меняют угол, клавиша Home возвращает исходный вид.</span></div></div><section class="wave-settings" id="wave-settings" hidden aria-label="Настройки волны"><header><h2>Настроить волну</h2><button class="icon-button" data-action="tune-wave" aria-label="Свернуть настройки волны"><span data-i="x"></span></button></header><div class="wave-controls" id="wave-controls"></div><div id="taste-panel"></div></section><section class="mix-section" id="mix-section"><header class="section-header"><h2>Твой эфир</h2><button class="text-button" data-action="tune-wave">Настроить рекомендации <span data-i="chevron-right"></span></button></header><div class="mix-grid" id="mixes"></div></section>
           <section class="selection" id="home-history">
             <header class="section-header"><div><h2 id="selection-title">На одной волне</h2><p id="selection-subtitle">Треки, с которых можно начать</p></div><button class="text-button" id="history-link" data-view="history">Вся история <span data-i="chevron-right"></span></button></header>
