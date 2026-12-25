@@ -62,3 +62,13 @@ html{background:var(--bg);scrollbar-color:#585b62 var(--bg)}body{position:relati
 .playlist-heading>div{min-width:0}
 .playlist-heading-cover{flex:0 0 auto;width:clamp(52px,12vw,112px)}
 .playlist-heading-cover[hidden]{display:none}
+/* Обложка своего плейлиста: нажатие открывает выбор фото */
+.own-cover{position:relative;padding:0;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.own-cover-edit{position:absolute;right:6px;bottom:6px;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;color:#fff;background:rgb(0 0 0 / .55)}
+.own-cover .own-cover-edit svg{width:15px;height:15px}
+.nav-cover{flex:none;width:22px;height:22px;border-radius:6px;object-fit:cover}
+.playlist-cover-edit{display:grid;justify-items:center;gap:14px;text-align:center}
+.playlist-cover-edit>.cover{position:relative;width:min(240px,60vw);padding:0;border:0;cursor:pointer}
+.playlist-cover-edit p{margin:0}
+.playlist-cover-edit .form-actions{width:100%;justify-content:center}
+@media(max-width:640px){.playlist-heading .own-cover{width:84px}.own-cover-edit{right:4px;bottom:4px;width:24px;height:24px}.own-cover .own-cover-edit svg{width:12px;height:12px}}

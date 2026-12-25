@@ -7,9 +7,12 @@ const communityText=(value,limit)=>typeof value==='string'?value.trim().slice(0,
 const communityTrackFields='id,owner,title,artist,cover_version,duration';
 const communityDuration=value=>Number.isFinite(value) && value>0 && value<=18000?value:0;
 const communityCoverLimit=384*1024;
+// Обложки плейлистов: гифка до 10 МБ, у одного человека до 60 МБ, всего до 1 ГБ (тариф базы — 10 ГБ).
+const playlistCoverLimit=10*1024*1024;
+const playlistCoverOwnerLimit=60*1024*1024;
+const playlistCoverTotalLimit=1024*1024*1024;
 const creatorPlaySlot=30*60*1000;
 const discoveryDay=86400000;
-const discoveryDays=30;
 // Значок «На волне»: столько разных людей должны послушать автора за календарный месяц (по UTC).
 const creatorBadgeThreshold=50;
 const creatorListenTime=40000;
@@ -88,7 +91,8 @@ const communityTrack=(row,account)=>({id:'seele:'+row.id,platform:'seele',title:
   url:'/tracks/'+row.id,own:row.owner===account.id,duration:row.duration,
   ...(row.cover_version?{cover:'/api/community/tracks/'+row.id+'/cover?v='+row.cover_version}:{})});
 const communityPlaylist=(row,account)=>({id:'seele-playlist:'+row.id,platform:'seele',type:'playlist',
-  title:row.title,count:row.count,url:'/playlists/'+row.id,own:row.owner===account.id});
+  title:row.title,count:row.count,url:'/playlists/'+row.id,own:row.owner===account.id,
+  ...(row.cover_version?{cover:'/api/community/playlists/'+row.id+'/cover?v='+row.cover_version}:{})});
 
 // Выпущенные человеком треки, новые сверху: для профиля и страницы «Мои публикации».
 async function releasedTracks(db,owner,account) {
@@ -104,23 +108,21 @@ async function communitySearch(db,params,account) {
   const [tracks,playlists]=await Promise.all([
     ['tracks','all'].includes(type)?db.prepare('SELECT '+communityTrackFields+' FROM seele_uploads WHERE published=1 AND '+predicate+
       ' ORDER BY created DESC LIMIT 40').bind(...terms).all():null,
-    ['playlists','all'].includes(type)?db.prepare('SELECT id,owner,title,count FROM seele_public_playlists WHERE '+predicate+
+    ['playlists','all'].includes(type)?db.prepare('SELECT id,owner,title,count,cover_version FROM seele_public_playlists WHERE '+predicate+
       ' ORDER BY updated DESC LIMIT 30').bind(...terms).all():null
   ]);
   return communityReply({tracks:tracks?.results.map(row=>communityTrack(row,account))||[],
     playlists:playlists?.results.map(row=>communityPlaylist(row,account))||[]});
 }
 
-async function communityDiscovery(db,account) {
-  const startDay=Math.floor(Date.now()/discoveryDay)-discoveryDays+1;
+// Главная: шесть случайных треков и плейлистов сообщества. seen — что человек видел в прошлый раз:
+// это показываем, только если нового не хватает, поэтому после перезапуска набор другой.
+async function communityDiscovery(db,params,account) {
+  const seen=JSON.stringify((params.get('seen')||'').split(',').filter(id=>communityId.test(id)).slice(0,12));
+  const pick=' ORDER BY id IN (SELECT value FROM json_each(?)),random() LIMIT 6';
   const [tracks,playlists]=await Promise.all([
-    db.prepare('WITH popularity AS (SELECT track,count(DISTINCT listener) AS score FROM seele_creator_plays WHERE slot>=? GROUP BY track) '+
-      'SELECT u.id,u.owner,u.title,u.artist,u.cover_version,u.duration FROM seele_uploads u '+
-      'LEFT JOIN popularity p ON p.track=u.id WHERE u.published=1 ORDER BY coalesce(p.score,0) DESC,u.created DESC,u.id LIMIT 6')
-      .bind(startDay*discoveryDay/creatorPlaySlot).all(),
-    db.prepare('WITH popularity AS (SELECT playlist,count(*) AS score FROM seele_playlist_views WHERE day>=? GROUP BY playlist) '+
-      'SELECT l.id,l.owner,l.title,l.count FROM seele_public_playlists l LEFT JOIN popularity p ON p.playlist=l.id '+
-      'ORDER BY coalesce(p.score,0) DESC,l.updated DESC,l.id LIMIT 6').bind(startDay).all()
+    db.prepare('SELECT '+communityTrackFields+' FROM seele_uploads WHERE published=1'+pick).bind(seen).all(),
+    db.prepare('SELECT id,owner,title,count,cover_version FROM seele_public_playlists'+pick).bind(seen).all()
   ]);
   return communityReply({tracks:tracks.results.map(row=>communityTrack(row,account)),
     playlists:playlists.results.map(row=>communityPlaylist(row,account))});
@@ -181,6 +183,16 @@ async function uploadBytes(request,limit,exact=true) {
   } finally {reader.releaseLock();}
 }
 
+const coverReply=(method,{jpeg})=>new Response(method==='HEAD'?null:Uint8Array.from(jpeg),{headers:{...accountHeaders,
+  'Content-Type':'image/jpeg','Content-Length':String(jpeg.length),'Cross-Origin-Resource-Policy':'same-origin'}});
+// Картинка обложки из запроса или null, если это не JPEG подходящего размера.
+async function coverBytes(request) {
+  const bytes=await uploadBytes(request,communityCoverLimit,false);
+  return bytes && jpegBytes(bytes)?bytes:null;
+}
+function jpegBytes(bytes) {
+  return bytes.length>=6 && bytes[0]===255 && bytes[1]===216 && bytes[2]===255 && bytes.at(-2)===255 && bytes.at(-1)===217;
+}
 async function uploadStart(request,db,account) {
   const input=await readAccountBody(request,4096).catch(()=>null);
   const title=communityText(input?.title,120),artist=communityText(input?.artist,100),size=input?.size;
@@ -208,8 +220,7 @@ async function communityUpload(request,db,account,id,action,secret='') {
     if(action==='cover') {
       const cover=row.cover_version && await db.prepare('SELECT jpeg FROM seele_upload_covers WHERE track=?').bind(id).first();
       if(!cover)return communityError('not_found',404);
-      return new Response(method==='HEAD'?null:Uint8Array.from(cover.jpeg),{headers:{...accountHeaders,
-        'Content-Type':'image/jpeg','Content-Length':String(cover.jpeg.length),'Cross-Origin-Resource-Policy':'same-origin'}});
+      return coverReply(method,cover);
     }
     if(!action)return communityReply({track:communityTrack(row,account)});
   }
@@ -219,9 +230,8 @@ async function communityUpload(request,db,account,id,action,secret='') {
     return communityReply({ok:true});
   }
   if(method==='PUT' && action==='cover') {
-    const bytes=await uploadBytes(request,communityCoverLimit,false);
-    if(!bytes || bytes.length<6 || bytes[0]!==255 || bytes[1]!==216 || bytes[2]!==255 ||
-      bytes.at(-2)!==255 || bytes.at(-1)!==217)return communityError('invalid_cover',400);
+    const bytes=await coverBytes(request);
+    if(!bytes)return communityError('invalid_cover',400);
     await db.batch([
       db.prepare('INSERT INTO seele_upload_covers(track,jpeg) VALUES (?,?) ON CONFLICT(track) DO UPDATE SET jpeg=excluded.jpeg')
         .bind(id,bytes.buffer),
@@ -298,17 +308,79 @@ async function communityPlaylistRequest(request,db,account,id) {
     'SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM seele_public_playlists WHERE id=? AND owner=?) OR '+
     '(SELECT count(*) FROM seele_public_playlists WHERE owner=?)<30 '+
     'ON CONFLICT(id) DO UPDATE SET title=excluded.title,terms=excluded.terms,tracks=excluded.tracks,'+
-    'count=excluded.count,updated=excluded.updated WHERE seele_public_playlists.owner=excluded.owner RETURNING id')
+    'count=excluded.count,updated=excluded.updated WHERE seele_public_playlists.owner=excluded.owner RETURNING id,cover_version')
     .bind(id,account.id,title,accountNormalize(title),JSON.stringify(tracks),tracks.length,Date.now(),id,account.id,account.id).first();
-  return saved?communityReply({playlist:communityPlaylist({id,owner:account.id,title,count:tracks.length},account)}):
+  return saved?communityReply({playlist:communityPlaylist({...saved,owner:account.id,title,count:tracks.length},account)}):
     communityError('playlist_quota',409);
+}
+
+// Обложка публичного плейлиста: видят все, меняет только автор, убрать может ещё и владелец сайта.
+// Гифка бывает до 10 МБ, а в одну ячейку базы столько не помещается, поэтому картинка лежит частями.
+function playlistCoverImage(method,db,row) {
+  const parts=Math.ceil(row.cover_size/uploadChunkSize);
+  let part=0;
+  const read=async()=>{
+    const chunk=await db.prepare('SELECT image FROM seele_playlist_covers WHERE playlist=? AND version=? AND part=?').bind(row.id,row.cover_version,part).first();
+    return chunk && Uint8Array.from(chunk.image);
+  };
+  return read().then(first=>{
+    if(!first)return communityError('not_found',404);
+    const body=method==='HEAD'?null:new ReadableStream({
+      async pull(controller) {
+        try {
+          const bytes=part?await read():first;
+          if(!bytes)throw new Error('Missing cover');
+          controller.enqueue(bytes);
+          if(++part>=parts)controller.close();
+        } catch(error) {controller.error(error);}
+      }
+    });
+    // У новой картинки новый адрес, поэтому старую можно держать в памяти телефона и не качать гифку каждый раз.
+    return new Response(body,{headers:{...accountHeaders,'Cache-Control':'private, max-age=2592000, immutable',
+      'Content-Type':first[0]===71?'image/gif':'image/jpeg','Content-Length':String(row.cover_size),'Cross-Origin-Resource-Policy':'same-origin'}});
+  });
+}
+function playlistCoverValid(bytes) {
+  if(!bytes || bytes.length<6)return false;
+  if(/^GIF8[79]a$/.test(String.fromCharCode(...bytes.subarray(0,6))))return true;
+  return jpegBytes(bytes) && bytes.length<=communityCoverLimit;
+}
+async function playlistCoverRequest(request,db,account,id) {
+  const {method}=request;
+  const row=await db.prepare('SELECT id,owner,title,count,cover_version,cover_size FROM seele_public_playlists WHERE id=?').bind(id).first();
+  if(!row)return communityError('not_found',404);
+  if(readMethods.has(method))return row.cover_version?playlistCoverImage(method,db,row):communityError('not_found',404);
+  if(row.owner!==account.id && !(account.admin && method==='DELETE'))return communityError('forbidden',403);
+  if(method==='DELETE') {
+    await db.batch([
+      db.prepare('UPDATE seele_public_playlists SET cover_version=0,cover_size=0 WHERE id=?').bind(id),
+      db.prepare('DELETE FROM seele_playlist_covers WHERE playlist=?').bind(id)
+    ]);
+    return communityReply({playlist:communityPlaylist({...row,cover_version:0},account)});
+  }
+  if(method!=='PUT')return communityError('method_not_allowed',405);
+  const bytes=await uploadBytes(request,playlistCoverLimit,false);
+  if(!playlistCoverValid(bytes))return communityError('invalid_cover',400);
+  const used=await db.prepare('SELECT coalesce(sum(cover_size),0) AS total,coalesce(sum(CASE WHEN owner=? THEN cover_size END),0) AS own FROM seele_public_playlists WHERE id<>?')
+    .bind(account.id,id).first();
+  if(used.own+bytes.length>playlistCoverOwnerLimit || used.total+bytes.length>playlistCoverTotalLimit)return communityError('cover_quota',409);
+  // Сначала складываем новую картинку рядом со старой и только потом переключаемся на неё.
+  const version=Math.max(Date.now(),row.cover_version+1);
+  for(let part=0;part*uploadChunkSize<bytes.length;part++)
+    await db.prepare('INSERT INTO seele_playlist_covers(playlist,version,part,image) VALUES (?,?,?,?)')
+      .bind(id,version,part,bytes.slice(part*uploadChunkSize,(part+1)*uploadChunkSize).buffer).run();
+  await db.batch([
+    db.prepare('UPDATE seele_public_playlists SET cover_version=?,cover_size=? WHERE id=? AND cover_version<?').bind(version,bytes.length,id,version),
+    db.prepare('DELETE FROM seele_playlist_covers WHERE playlist=? AND version<?').bind(id,version)
+  ]);
+  return communityReply({playlist:communityPlaylist({...row,cover_version:version},account)});
 }
 
 async function communityApi(request,url,db,account,secret='') {
   const method=request.method,path=url.pathname;
   if(!readMethods.has(method) && request.headers.get('Origin')!==url.origin)return communityError('invalid_origin',403);
   if(path==='/api/community/search' && readMethods.has(method))return communitySearch(db,url.searchParams,account);
-  if(path==='/api/community/discovery' && readMethods.has(method))return communityDiscovery(db,account);
+  if(path==='/api/community/discovery' && readMethods.has(method))return communityDiscovery(db,url.searchParams,account);
   if(path==='/api/community/tracks') {
     if(method==='POST')return uploadStart(request,db,account);
     if(readMethods.has(method))return communityReply({tracks:await releasedTracks(db,account.id,account)});
@@ -322,5 +394,6 @@ async function communityApi(request,url,db,account,secret='') {
     return new Response(null,{status:204,headers:accountHeaders});
   }
   return parts[1]==='tracks'?communityUpload(request,db,account,parts[2],parts[3]||'',secret):
+    parts[3]==='cover'?playlistCoverRequest(request,db,account,parts[2]):
     parts[3]?communityError('not_found',404):communityPlaylistRequest(request,db,account,parts[2]);
 }

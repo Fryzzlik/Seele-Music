@@ -169,6 +169,13 @@
       "when": 1798934400000,
       "tag": "0039_listening_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1799020800000,
+      "tag": "0040_playlist_covers",
+      "breakpoints": true
     }
   ]
 }

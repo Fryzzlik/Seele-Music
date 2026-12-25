@@ -117,6 +117,37 @@ test('one account publishes audio and a playlist that another account can find a
   const playlists=await request('/api/community/search?type=playlists&q='+encodeURIComponent('ночной'),{headers:listener});
   assert.equal((await playlists.json()).playlists[0].url,playerPath('published-playlist',listId));
   assert.equal((await (await request(list,{headers:listener})).json()).tracks[0].id,track.id);
+  // Обложка плейлиста: ставит и убирает только автор, видят все, обновление публикации её не стирает.
+  const coverPut=(headers,body)=>request(list+'/cover',{method:'PUT',headers:{...headers,Origin:origin},body});
+  const picture=Uint8Array.of(255,216,255,7,255,217);
+  assert.equal((await coverPut(listener,picture)).status,403);
+  assert.equal((await coverPut(owner,Uint8Array.of(1,2,3,4,5,6,7))).status,400);
+  assert.equal((await request(list+'/cover',{headers:listener})).status,404);
+  const listCover=(await (await coverPut(owner,picture)).json()).playlist.cover;
+  assert.match(listCover,/^\/api\/community\/playlists\/[a-f0-9-]{36}\/cover\?v=\d+$/);
+  assert.deepEqual(new Uint8Array(await (await request(listCover,{headers:listener})).arrayBuffer()),picture);
+  assert.equal((await request(listCover)).status,401);
+  assert.equal((await (await request(list,json('PUT',owner,{title:'Ночной сеанс',tracks:[track]}))).json()).playlist.cover,listCover);
+  assert.equal((await (await request('/api/community/discovery',{headers:listener})).json()).playlists[0].cover,listCover);
+  // Гифка больше одной части доходит целиком; всё, что тяжелее 10 МБ, не принимаем.
+  const gif=new Uint8Array(1300000).map((_,index)=>index%251);
+  gif.set([71,73,70,56,57,97]);
+  const gifCover=(await (await coverPut(owner,gif)).json()).playlist.cover;
+  assert.notEqual(gifCover,listCover);
+  const animated=await request(gifCover,{headers:listener});
+  assert.equal(animated.headers.get('Content-Type'),'image/gif');
+  assert.deepEqual(new Uint8Array(await animated.arrayBuffer()),gif);
+  assert.equal(env.DB.prepare('SELECT count(*) AS total FROM seele_playlist_covers WHERE playlist=?').bind(listId).first().total,3);
+  const heavy=new Uint8Array(10*1024*1024+1);
+  heavy.set([71,73,70,56,57,97]);
+  assert.equal((await coverPut(owner,heavy)).status,400);
+  const other=crypto.randomUUID();
+  env.DB.prepare('INSERT INTO seele_public_playlists (id,owner,title,terms,tracks,count,updated,cover_size) VALUES (?,?,?,?,?,?,?,?)').bind(other,'owner','Полный','','[]',0,1,59*1024*1024+500000).run();
+  assert.equal((await coverPut(owner,gif)).status,409);
+  env.DB.prepare('DELETE FROM seele_public_playlists WHERE id=?').bind(other).run();
+  assert.equal((await request(list+'/cover',{method:'DELETE',headers:{...listener,Origin:origin}})).status,403);
+  assert.equal((await (await request(list+'/cover',{method:'DELETE',headers:{...owner,Origin:origin}})).json()).playlist.cover,undefined);
+  assert.equal((await request(list+'/cover',{headers:listener})).status,404);
   const newerId=crypto.randomUUID();
   const hiddenId=crypto.randomUUID();
   env.DB.prepare('INSERT INTO seele_uploads (id,owner,title,artist,terms,size,created,published) VALUES (?,?,?,?,?,?,?,?)')
@@ -131,8 +162,10 @@ test('one account publishes audio and a playlist that another account can find a
   assert.equal((await request(list+'/view',json('POST',listener,{}))).status,204);
   assert.equal(env.DB.prepare('SELECT count(*) AS total FROM seele_playlist_views WHERE playlist=?').bind(listId).first().total,1);
   const discovered=await (await request('/api/community/discovery',{headers:listener})).json();
-  assert.deepEqual(discovered.tracks.map(item=>item.id),[track.id,'seele:'+newerId]);
-  assert.deepEqual(discovered.playlists.map(item=>item.url),[playerPath('published-playlist',listId),playerPath('published-playlist',newerListId)]);
+  assert.deepEqual(discovered.tracks.map(item=>item.id).sort(),[track.id,'seele:'+newerId].sort());
+  assert.deepEqual(discovered.playlists.map(item=>item.url).sort(),[playerPath('published-playlist',listId),playerPath('published-playlist',newerListId)].sort());
+  // Увиденное в прошлый раз уходит в конец.
+  for(let i=0;i<12;i++)assert.equal((await (await request('/api/community/discovery?seen='+listId+',мусор',{headers:listener})).json()).playlists[0].id,'seele-playlist:'+newerListId);
   // Выпущенные треки видны в профиле: свои и чужому человеку, новые сверху, без черновиков.
   const {accountId}=await (await request('/api/profile',{headers:owner})).json();
   assert.equal((await request('/api/profile',json('POST',owner,{accountId,nickname:'Автор',handle:'maker'}))).status,200);

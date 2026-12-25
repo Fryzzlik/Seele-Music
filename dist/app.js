@@ -10,7 +10,8 @@ import {blankCatalog,entityLabels,combineSearch,searchCatalog,searchCatalogGroup
 import {platforms, normalize, trackKey, sameTrack, trackQuery, rank, bestMatch, urlValue, readLink, json, supportedTrack, providerSearch,
   youtubeSearch, directAudio, soundCloudStream, metadata, collectionDetails, alternateAudioTrack, creditedSoundtrack, sameRecording} from './music-214.js';
 import {createAudio} from './audio-225.js';
-import {communityAudioUrl,communityRequest,isCommunityCover,prepareCommunityCover,uploadCommunityTrack} from './community.js?v=2';
+import {communityAudioUrl,communityRequest,isCommunityCover,isGif,prepareCommunityCover,prepareGifCover,uploadCommunityTrack} from './community.js?v=3';
+import {cropImage} from './crop.js?v=2';
 import {createAndroidAudio} from './android-audio.js?v=4';
 import {watchWinterTheme,winterPreference,setWinterPreference} from './winter.js?v=2';
 import {playWinterChime} from './winter-sound.js?v=1';
@@ -43,7 +44,12 @@ $$('[data-i]').forEach(el => setIcon(el,el.dataset.i));
 const data = load();
 if(window.SeeleNative)document.documentElement.dataset.androidApp='yes';
 const playlistCovers=playlistCoverStorage(browserProfile);
-const playlistCoverUrls=new Map();
+const playlistCoverUrls=new Map(), playlistCoverImages=new Map();
+// Обложки публичных плейлистов, которые поставили их авторы: адрес плейлиста → картинка.
+const publicPlaylistCovers=new Map();
+const rememberPublicCover=playlist=>{if(playlist?.url)publicPlaylistCovers.set(playlist.url,playlist.cover||'');};
+// Своя обложка своего плейлиста лежит в том же хранилище под ключом own:<номер плейлиста>.
+const ownCoverKey=playlist=>'own:'+playlist.id;
 const offlineMode=!!document.querySelector('meta[name="seele-offline"]');
 const useSectionUrls=!offlineMode && /^https?:$/.test(location.protocol);
 let ownHandle='';
@@ -452,12 +458,18 @@ async function loadCommunityFeed() {
     !data.style.communityTracks && !data.style.communityPlaylists)return;
   communityFeedRetry=Date.now()+5*60000;
   try {
-    const {tracks,playlists}=await communityRequest('discovery',{signal:AbortSignal.timeout(8000)});
+    const seenKey='seele.community-seen.'+(browserProfile||'default');
+    let seen='';
+    try {seen=localStorage.getItem(seenKey)||'';} catch {}
+    const {tracks,playlists}=await communityRequest('discovery?seen='+encodeURIComponent(seen),{signal:AbortSignal.timeout(8000)});
+    // Набор меняется при каждом запуске, а пока приложение открыто, стоит на месте.
+    communityFeedRetry=Date.now()+6*3600000;
+    try {localStorage.setItem(seenKey,[...tracks,...playlists].map(item=>item.id.split(':')[1]).join());} catch {}
     playScopes.communityHome=tracks;
     const sections=[
       ['Треки сообщества','tracks',tracks.map(track=>libraryCard(track.title,track.artist,'music',track,
         'data-action="track" data-scope="communityHome" data-id="'+storeTrack(track)+'"'))],
-      ['Плейлисты сообщества','playlists',playlists.map(playlist=>libraryCard(playlist.title,playlist.count+' треков','folder',null,
+      ['Плейлисты сообщества','playlists',playlists.map(playlist=>libraryCard(playlist.title,playlist.count+' треков','folder',playlist,
         'data-view="published-playlist" data-id="'+esc(playerRoute(playlist.url).id)+'"'))]
     ];
     $('#community-home').innerHTML=sections.filter(([, ,cards])=>cards.length).map(([title,type,cards])=>{
@@ -514,7 +526,7 @@ function refreshNav() {
   count.textContent = liked;
   count.hidden = !liked;
   $('#side-playlists').innerHTML = data.playlists.map(p => '<button class="nav-button' + classActive(view.name === 'playlist' && view.playlist === p.id) +
-    '" data-view="playlist" data-id="' + esc(p.id) + '" title="' + esc(p.name) + '" aria-label="' + esc(p.name) + '">' + icon('folder') +
+    '" data-view="playlist" data-id="' + esc(p.id) + '" title="' + esc(p.name) + '" aria-label="' + esc(p.name) + '">' + (playlistCoverUrls.has(ownCoverKey(p))?'<img class="nav-cover" alt="" src="'+esc(playlistCoverUrls.get(ownCoverKey(p)))+'">':icon('folder')) +
     '<span class="ellipsis">' + esc(p.name) + '</span></button>').join('');
   $$('.nav-button[data-view]').forEach(el => {
     // On phones «Мои лайки» and playlists live inside «Медиатека», so that tab lights up for them; on wider screens
@@ -745,7 +757,7 @@ function playlistCoverButton(url) {
     btn('Изменить обложку','edit-liked-playlist-cover','',false,'data-value="'+esc(url)+'"'):'';
 }
 function playlistArtwork(url,card=false) {
-  const image=playlistCoverUrls.get(url);
+  const image=playlistCoverUrls.get(url)||artUrl(publicPlaylistCovers.get(url));
   return '<span class="cover'+(card?'':' playlist-heading-cover')+'" data-playlist-art="'+esc(url)+'"'+
     (!card && !image?' hidden':'')+'>'+(card?icon('heart'):'')+
     (image?'<img alt="" src="'+esc(image)+'">':'')+'</span>';
@@ -753,20 +765,45 @@ function playlistArtwork(url,card=false) {
 function showPlaylistCover(url,image) {
   const previous=playlistCoverUrls.get(url);
   if(previous)URL.revokeObjectURL(previous);
-  if(image)playlistCoverUrls.set(url,URL.createObjectURL(image));
-  else playlistCoverUrls.delete(url);
+  if(image) {
+    playlistCoverUrls.set(url,URL.createObjectURL(image));
+    playlistCoverImages.set(url,image);
+  } else {
+    playlistCoverUrls.delete(url);
+    playlistCoverImages.delete(url);
+  }
   for(const art of page.querySelectorAll('[data-playlist-art]')) {
     if(art.dataset.playlistArt===url)art.outerHTML=playlistArtwork(url,!art.classList.contains('playlist-heading-cover'));
   }
 }
-const loadedPlaylistCovers=data.likedPlaylists.length?playlistCovers.list().then(records=>{
+const loadedPlaylistCovers=data.likedPlaylists.length || data.playlists.length?playlistCovers.list().then(records=>{
+  let own=false;
   for(const {url,image} of records) {
-    if(data.likedPlaylists.some(item=>item.url===url))showPlaylistCover(url,image);
+    const mine=data.playlists.some(item=>ownCoverKey(item)===url);
+    own||=mine;
+    if(mine || data.likedPlaylists.some(item=>item.url===url))showPlaylistCover(url,image);
   }
+  if(!own)return;
+  refreshNav();
+  if(view.name==='library')renderLibraryCards();
+  if(view.name==='playlist')showOwnArtwork();
 }).catch(()=>{}):Promise.resolve();
 function removePlaylistCover(url) {
   showPlaylistCover(url,null);
   return playlistCovers.set(url,null);
+}
+// Обложка своего плейлиста: поставленная человеком, а если её нет — от первого трека.
+function ownPlaylistCover(playlist) {
+  return playlistCoverUrls.get(ownCoverKey(playlist))||artUrl(visibleTracks(playlist.tracks).find(track=>artUrl(track.cover))?.cover);
+}
+function ownPlaylistArtwork(playlist) {
+  const image=ownPlaylistCover(playlist);
+  return '<button type="button" class="cover playlist-heading-cover own-cover" data-action="edit-playlist-cover" data-playlist="'+esc(playlist.id)+'" title="Изменить обложку" aria-label="Изменить обложку">'+
+    icon('music')+(image?'<img alt="" src="'+esc(image)+'">':'')+'<span class="own-cover-edit">'+icon('palette')+'</span></button>';
+}
+function showOwnArtwork() {
+  const playlist=data.playlists.find(item=>item.id===view.playlist), art=page.querySelector('.own-cover');
+  if(playlist && art)art.outerHTML=ownPlaylistArtwork(playlist);
 }
 function collectionLikeRow(list) {
   const tracks=visibleTracks(list);
@@ -779,12 +816,14 @@ function collectionLikeRow(list) {
 function collectionMenuRows() {
   const found=view.name==='search', collection=found?search.collection:communityPagePlaylist;
   const list=found?search.tracks:communityPageTracks, track=view.name==='published-track'?list[0]:null;
-  const cover=collection?.url && data.likedPlaylists.some(item=>item.url===collection.url);
+  const ownList=!found && collection?.own?data.playlists.find(item=>item.publicId===view.playlist):null;
+  const cover=!ownList && collection?.url && data.likedPlaylists.some(item=>item.url===collection.url);
   return (collection?collectionLikeRow(list):'')+
     (collection && list.length?sheetRow('plus','Добавить треки в плейлист','','add-collection-to-playlist'):'')+
     (list.length && rooms.active()?sheetRow('room','Всё в комнату','','room-add-all'):'')+
     (!found && list.length?sheetRow('download','Скачать треки','','download-public-tracks'):'')+
     (cover?sheetRow('folder','Изменить обложку','','edit-liked-playlist-cover','data-value="'+esc(collection.url)+'"'):'')+
+    (ownList?sheetRow('palette','Изменить обложку','','edit-playlist-cover','data-playlist="'+esc(ownList.id)+'"'):'')+
     (track?.own?sheetRow('folder','Изменить обложку','','edit-community-cover','data-id="'+storeTrack(track)+'"'):'')+
     (!found && (collection?.own || track?.own)?sheetRow('shield','Снять с публикации','','unpublish-community'):'')+
     (!found && collection?.own?sheetRow('x','Удалить плейлист','','delete-playlist'):'');
@@ -799,7 +838,7 @@ function renderLibraryCards() {
     ...(matches('Мои файлы Своя музыка') ? [libraryCard('Мои файлы','Своя музыка с устройства','folder',null,'data-view="files"')] : []),
     ...sorted(data.playlists.filter(p=>matches(p.name))).map(p=>{
       const tracks=visibleTracks(p.tracks);
-      return libraryCard(p.name,tracks.length+' треков','folder',tracks.find(t=>artUrl(t.cover)),'data-view="playlist" data-id="'+esc(p.id)+'"');
+      return libraryCard(p.name,tracks.length+' треков','folder',{cover:ownPlaylistCover(p)},'data-view="playlist" data-id="'+esc(p.id)+'"');
     }),
     ...(filter ? [] : [libraryCard('Плейлист по ссылке','Найти и лайкнуть треки','plus',null,'data-action="bulk"')])
   ] : [];
@@ -946,6 +985,7 @@ function playlistMenuRows(playlist) {
   return (tracks.length?sheetRow('heart',allLiked?'Убрать лайки с треков':'Лайкнуть все','','toggle-collection-likes',id+' aria-pressed="'+allLiked+'"'):'')+
     (!offlineMode && playlist.tracks.some(canDownload)?sheetRow('download','Скачать треки','Сохранить в «Мои файлы»','download-collection',id):'')+
     (tracks.length?sheetRow('list-music','Скопировать список','','copy-playlist',id):'')+
+    sheetRow('palette','Изменить обложку','','edit-playlist-cover',id)+
     (offlineMode?'':playlist.published?
       sheetRow('folder','Открыть публикацию','','view-published-playlist',id)+sheetRow('link','Обновить публикацию','','publish-playlist',id)+
         sheetRow('shield','Сделать приватным','Пропадёт из поиска и по ссылке','unpublish-playlist',id):
@@ -1085,7 +1125,7 @@ function matchingPlaylists() {
   const match=normalize(search.query);
   return data.playlists.filter(p=>normalize(p.name).includes(match)).map(p=>{
     const tracks=visibleTracks(p.tracks);
-    return {id:'local:'+p.id,localId:p.id,title:p.name,count:tracks.length,cover:tracks.find(t=>artUrl(t.cover))?.cover,platform:'local',type:'playlist'};
+    return {id:'local:'+p.id,localId:p.id,title:p.name,count:tracks.length,cover:ownPlaylistCover(p),platform:'local',type:'playlist'};
   });
 }
 function catalogSection(key,list,body) {
@@ -1201,7 +1241,7 @@ function renderPage() {
   const downloadable=view.name==='likes'?data.likes:view.name==='playlist'?playlist?.tracks:[];
   const downloadAction=!offlineMode && (view.name==='likes' || downloadable?.some(canDownload))
     ? iconAction('download','Скачать треки','download-collection') : '';
-  page.innerHTML = head(title,librarySummary(),view.name==='likes' || playlist?pageTools(actions+downloadAction):actions) +
+  page.innerHTML = head(title,librarySummary(),view.name==='likes' || playlist?pageTools(actions+downloadAction):actions,view.name==='playlist' && playlist?ownPlaylistArtwork(playlist):'') +
     ((view.name === 'likes' || view.name === 'playlist' && data.playlists.length>1) && short ? '<div class="page-filters playlist-strip">' + short + '</div>' : '') +
     '<div class="page-filters library-bar"><input class="field" id="library-input" type="search" placeholder="Поиск в библиотеке" aria-label="Поиск в библиотеке" value="' +
     esc(view.localQuery) + '"><div class="source-filter">' + selector + '</div></div>'+'<div id="library-results"></div>';
@@ -3438,6 +3478,7 @@ async function renderCommunityPage() {
     if(!active())return;
     communityPageTracks=visibleTracks(tracks||(track?[track]:[]));
     communityPagePlaylist=collection;
+    rememberPublicCover(collection);
     if(collection && !collection.own && !viewedCommunityPlaylists.has(id)) {
       viewedCommunityPlaylists.add(id);
       communityRequest('playlists/'+id+'/view',{method:'POST'}).catch(()=>viewedCommunityPlaylists.delete(id));
@@ -3465,42 +3506,71 @@ async function renderCommunityPage() {
 }
 const communityCoverInput='<input class="field" name="cover" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp">';
 const invalidCommunityCover='Выбери изображение JPG, PNG или WebP до 12 МБ.';
+// Окно обложки плейлиста: превью, выбор фото с кадрированием и сброс.
+// current — что показать сейчас, note — кто её увидит, save(картинка или null) сохраняет.
+function playlistCoverDialog({current,custom,note,save:saveCover}) {
+  modal('Обложка плейлиста','<div class="playlist-cover-edit">'+
+    '<button type="button" class="cover" data-pick aria-label="Выбрать фото">'+icon('music')+(current?'<img alt="" src="'+esc(current)+'">':'')+'</button>'+
+    '<p class="page-copy">'+note+'</p><p class="page-copy">Можно поставить гифку до 10 МБ.</p><p role="status" hidden></p><input type="file" accept="image/*" hidden>'+
+    '<div class="form-actions">'+(custom?'<button type="button" class="outline-button" data-reset>Убрать обложку</button>':'')+
+    '<button type="button" class="primary-button" data-pick>Выбрать фото</button></div></div>');
+  const box=dialog.querySelector('.playlist-cover-edit'),input=box.querySelector('input'),status=box.querySelector('[role="status"]');
+  let busy=false;
+  const change=async prepare=>{
+    if(busy)return;
+    busy=true;status.hidden=true;
+    let message='Выбери JPG, PNG или WebP до 12 МБ либо гифку до 10 МБ.';
+    try {
+      const image=await prepare();
+      if(image===undefined || !box.isConnected || !dialog.open)return;
+      message='Не удалось сохранить обложку плейлиста.';
+      status.textContent='Сохраняем…';status.hidden=false;
+      await saveCover(image);
+      if(box.isConnected && dialog.open)dialog.close();
+    } catch {status.textContent=message;status.hidden=false;}
+    finally {busy=false;}
+  };
+  for(const button of box.querySelectorAll('[data-pick]'))button.addEventListener('click',()=>input.click());
+  box.querySelector('[data-reset]')?.addEventListener('click',()=>change(async()=>null));
+  input.addEventListener('change',()=>{
+    const file=input.files[0];
+    input.value='';
+    if(file)change(async()=>isGif(file)?prepareGifCover(file):await prepareCommunityCover(file,image=>cropImage(dialog,image,{ratio:1,title:'Выбери часть фото',
+      note:'Двигай фото и приближай. На обложке останется то, что в квадрате.'}))||undefined);
+  });
+}
 async function editLikedPlaylistCover(url) {
   const playlist=data.likedPlaylists.find(item=>item.url===url);
   if(!playlist)return;
   await loadedPlaylistCovers;
   if(!data.likedPlaylists.includes(playlist))return;
-  modal('Изменить обложку','<form id="playlist-cover-form" class="dialog-list">'+
-    '<label>Обложка плейлиста'+communityCoverInput+'</label>'+
-    '<p class="page-copy">Фото будет видно только на этом устройстве.</p><p role="status" hidden></p>'+
-    '<div class="form-actions">'+
-    (playlistCoverUrls.has(url)?'<button type="button" class="outline-button" name="resetCover">Сбросить обложку</button>':'')+
-    '<button class="primary-button">Сохранить</button></div></form>');
-  const form=$('#playlist-cover-form'),status=form.querySelector('[role="status"]');
-  const saveButton=form.querySelector('.primary-button'),resetButton=form.elements.resetCover;
-  async function change(reset) {
-    if(saveButton.disabled)return;
-    saveButton.disabled=true;
-    if(resetButton)resetButton.disabled=true;
-    let message=invalidCommunityCover;
-    try {
-      const image=reset?null:await prepareCommunityCover(form.elements.cover.files[0]);
-      if(!form.isConnected || !dialog.open || !data.likedPlaylists.includes(playlist))return;
-      message='Не удалось сохранить обложку плейлиста.';
+  playlistCoverDialog({current:playlistCoverUrls.get(url)||artUrl(publicPlaylistCovers.get(url)),custom:playlistCoverUrls.has(url),
+    note:'Фото будет видно только на этом устройстве.',
+    save:async image=>{
       await playlistCovers.set(url,image);
-      if(!data.likedPlaylists.includes(playlist))return;
-      showPlaylistCover(url,image);
-      if(form.isConnected && dialog.open)dialog.close();
-    } catch {
-      status.textContent=message;
-      status.hidden=false;
-    } finally {
-      saveButton.disabled=false;
-      if(resetButton)resetButton.disabled=false;
-    }
-  }
-  form.addEventListener('submit',event=>{event.preventDefault();change(false);});
-  resetButton?.addEventListener('click',()=>change(true));
+      if(data.likedPlaylists.includes(playlist))showPlaylistCover(url,image);
+    }});
+}
+// Обложка своего плейлиста. Хранится на устройстве, а у публичного плейлиста ещё и на сервере — её видят все.
+async function editOwnPlaylistCover(playlist) {
+  await loadedPlaylistCovers;
+  if(!playlist || !data.playlists.includes(playlist))return;
+  const key=ownCoverKey(playlist);
+  playlistCoverDialog({current:ownPlaylistCover(playlist),custom:playlistCoverUrls.has(key),
+    note:playlist.published?'Плейлист публичный: обложку увидят все.':'Если сделаешь плейлист публичным, обложку увидят все.',
+    save:async image=>{
+      await playlistCovers.set(key,image);
+      if(!data.playlists.includes(playlist)){await playlistCovers.set(key,null);return;}
+      showPlaylistCover(key,image);
+      let shared=true;
+      if(playlist.published)shared=await sharePlaylistCover(playlist,image).then(()=>true,error=>error.message==='cover_quota'?'full':false);
+      refreshNav();renderPage();
+      toast(shared==='full'?'Обложка изменилась только у тебя: место для обложек публичных плейлистов закончилось. Выбери файл поменьше.':shared?image?'Обложка сохранена':'Обложка убрана':'Обложка изменилась только у тебя. Нажми «Обновить публикацию», когда появится интернет.');
+    }});
+}
+async function sharePlaylistCover(playlist,image) {
+  const {playlist:shared}=await communityRequest('playlists/'+playlist.publicId+'/cover',image?{method:'PUT',body:image}:{method:'DELETE'});
+  rememberPublicCover(shared);
 }
 function openTrackUpload() {
   modal('Опубликовать трек','<form id="community-upload" class="dialog-list">'+
@@ -3597,8 +3667,11 @@ function publishLocalPlaylist(playlist) {
       playlist.publicId=id;
       playlist.published=true;
       save(data);
+      await loadedPlaylistCovers;
+      const image=playlistCoverImages.get(ownCoverKey(playlist));
+      const shared=!image || await sharePlaylistCover(playlist,image).then(()=>true,()=>false);
       if(current.isConnected && dialog.open) {dialog.close();go('published-playlist',id);}
-      toast('Плейлист опубликован');
+      toast(shared?'Плейлист опубликован':'Плейлист опубликован, но обложка не загрузилась. Обнови публикацию ещё раз.');
     } catch {status.textContent='Не удалось опубликовать плейлист.';}
     finally {current.disabled=false;changingPlaylists.delete(playlist.id);}
   });
@@ -3628,7 +3701,10 @@ function deletePlaylist(id) {
     const status=dialog.querySelector('[role="status"]');
     try {
       if(publication)await communityRequest('playlists/'+publication,{method:'DELETE'});
-      if(local)data.playlists=data.playlists.filter(item=>item.id!==local.id);
+      if(local) {
+        data.playlists=data.playlists.filter(item=>item.id!==local.id);
+        removePlaylistCover(ownCoverKey(local)).catch(()=>{});
+      }
       if(publication) {
         const url=playerPath('published-playlist',publication);
         data.likedPlaylists=data.likedPlaylists.filter(item=>item.url!==url);
@@ -4265,8 +4341,30 @@ function soundCloudCollection(link,signal) {
     }
   });
 }
-function exportBackup() {
-  const encoded = new Blob([JSON.stringify({version:1,...data},null,2)],{type:'application/json'});
+const imageText=image=>new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=()=>resolve(reader.result);
+  reader.onerror=()=>reject(reader.error);
+  reader.readAsDataURL(image);
+});
+async function restorePlaylistCovers(covers) {
+  for(const playlist of data.playlists) {
+    const text=covers?.[playlist.id], key=ownCoverKey(playlist);
+    if(playlistCoverUrls.has(key) || typeof text!=='string' || text.length>14100000 || !/^data:image\/(?:jpeg|gif);base64,/.test(text))continue;
+    const image=new Blob([Uint8Array.from(atob(text.split(',')[1]),char=>char.charCodeAt(0))],{type:text.startsWith('data:image/gif')?'image/gif':'image/jpeg'});
+    await playlistCovers.set(key,image);
+    showPlaylistCover(key,image);
+  }
+}
+async function exportBackup() {
+  await loadedPlaylistCovers;
+  const playlistCoverTexts={};
+  let room=30*1024*1024; // чтобы копия с гифками не стала неподъёмной
+  for(const playlist of data.playlists) {
+    const image=playlistCoverImages.get(ownCoverKey(playlist));
+    if(image && (room-=image.size)>=0)playlistCoverTexts[playlist.id]=await imageText(image).catch(()=>undefined);
+  }
+  const encoded = new Blob([JSON.stringify({version:1,...data,playlistCovers:playlistCoverTexts},null,2)],{type:'application/json'});
   const url = URL.createObjectURL(encoded);
   const link = document.createElement('a');
   link.href = url;
@@ -4280,7 +4378,7 @@ $('#backup-file').addEventListener('change',async event => {
   try {
     const file = input.files[0];
     if (!file) return;
-    if (file.size > 10*1024*1024) throw new Error('Too large');
+    if (file.size > 50*1024*1024) throw new Error('Too large');
     const raw = JSON.parse(await file.text());
     if (raw?.version !== 1 || !Array.isArray(raw.likes) || !Array.isArray(raw.playlists)) throw new Error('Invalid backup');
     const next = checkedData(raw);
@@ -4293,6 +4391,7 @@ $('#backup-file').addEventListener('change',async event => {
     next.playlists = [...merged.values()];
     if (!raw.style) next.style=data.style;
     Object.assign(data,next);
+    await restorePlaylistCovers(raw.playlistCovers).catch(()=>{});
     saveLikes();
     theme();soundUI();refreshControls();refreshNav();refreshPlayer();renderPage();audio.settings(data);
     $('#source').value = data.source;
@@ -4759,6 +4858,7 @@ document.addEventListener('click',async event => {
       toast(liked?'Лайк с плейлиста снят':'Плейлист добавлен в лайки');
       break;
     }
+    case 'edit-playlist-cover':editOwnPlaylistCover(menuPlaylist(control));break;
     case 'edit-liked-playlist-cover':editLikedPlaylistCover(value);break;
     case 'open-liked-playlist': {
       if(!data.likedPlaylists.some(item=>item.url===value))break;
