@@ -152,3 +152,14 @@
 .listening-periods dt{font-size:.8rem;color:var(--muted)}
 .listening-periods dd{margin:3px 0 0;font-size:1.15rem;font-weight:700;font-variant-numeric:tabular-nums}
 @media(max-width:640px){.listening-periods dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 12px}}
+/* Выбор части фото для баннера */
+.crop-box{display:grid;gap:14px}
+.crop-box h2{margin:0}
+.crop-note{margin:-6px 0 0;color:var(--muted);font-size:.875rem}
+.crop-stage{position:relative;overflow:hidden;width:100%;border-radius:18px;background:#0b0b0c;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.crop-stage.moving{cursor:grabbing}
+.crop-stage:focus-visible{outline:2px solid var(--bright);outline-offset:3px}
+.crop-image{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;pointer-events:none;-webkit-user-drag:none}
+.crop-band{position:absolute;left:0;right:0;top:50%;translate:0 -50%;border-block:1px dashed rgb(255 255 255 / .75);box-shadow:0 0 0 200px rgb(0 0 0 / .32);pointer-events:none}
+.crop-zoom{display:flex;align-items:center;gap:14px;color:var(--muted);font-size:.875rem}
+.crop-zoom .range{flex:1;min-width:0}

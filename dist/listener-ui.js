@@ -1,4 +1,5 @@
-import {prepareAvatar,prepareBanner} from './listener.js?v=11';
+import {prepareAvatar,prepareBanner} from './listener.js?v=12';
+import {cropImage} from './crop.js';
 import {createPremiumViews,activeLook,badge,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-197.js';
 import {blocksChanged,bindPrivacy} from './privacy-3.js';
 
@@ -376,14 +377,21 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       const file=input.files?.[0];input.value='';
       if(!file)return;
       busy++;status(message,'Обрабатываем картинку…');
-      try {const result=await prepare(file);changes[key]=result.encoded;apply(result.preview);status(message,'');}
+      try {
+        const result=await prepare(file);
+        if(result){changes[key]=result.encoded;apply(result.preview);}
+        status(message,'');
+      }
       catch {status(message,'Выбери картинку до 12 МБ, которую поддерживает браузер.',true);}
       finally {busy--;}
     });
     $('#edit-avatar').addEventListener('click',()=>$('#pick-avatar').click());
     $('#edit-banner').addEventListener('click',()=>$('#pick-banner').click());
     pick($('#pick-avatar'),prepareAvatar,preview=>avatar($('#edit-avatar'),preview),'avatar');
-    pick($('#pick-banner'),prepareBanner,preview=>banner($('#edit-banner'),preview),'banner');
+    // На широком экране баннер ниже, чем на телефоне: там видна только средняя полоса.
+    const chooseBanner=image=>cropImage(dialog,image,{ratio:3,band:.55,title:'Выбери часть фото',
+      note:'Двигай фото и приближай. На компьютере видно то, что между линиями.'});
+    pick($('#pick-banner'),file=>prepareBanner(file,chooseBanner),preview=>banner($('#edit-banner'),preview),'banner');
     $('#drop-avatar').addEventListener('click',()=>{changes.avatar=null;avatar($('#edit-avatar'),null);});
     $('#drop-banner').addEventListener('click',()=>{changes.banner=null;banner($('#edit-banner'),null);});
     form.addEventListener('submit',async event=>{

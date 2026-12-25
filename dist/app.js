@@ -17,7 +17,8 @@ import {playWinterChime} from './winter-sound.js?v=1';
 import {bindCredentialSettings} from './credentials.js';
 import {bindAccountSwitcher} from './accounts.js';
 import {bindPrivacy} from './privacy-3.js';
-import {settingsIndex,settingsSection} from './settings-menu-2.js';
+import {settingsIndex,settingsSection} from './settings-menu-3.js';
+import {createLastSession} from './last-session.js';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
 import {createRooms} from './rooms-12.js';
@@ -26,8 +27,8 @@ import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute} from './routes-4.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
 import {createLyricsView} from './lyrics.js?v=5';
-import {createListenerSession} from './listener.js?v=11';
-import {createListenerViews} from './listener-ui-202.js';
+import {createListenerSession} from './listener.js?v=12';
+import {createListenerViews} from './listener-ui-203.js';
 import {creatorBadge} from './premium-ui-197.js';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-209.js';
@@ -52,6 +53,7 @@ const initialLikes=new Promise(resolve=>{settleInitialLikes=resolve;});
 const view = {name:'wave',playlist:'',localQuery:'',localSource:'all',libraryTab:phoneViewport.matches?'all':'playlists',libraryFilter:false,librarySort:false,groupBack:'library'};
 const search = {tracks:[],results:blankCatalog(),status:'',query:'',controller:null,timer:null,linkOpen:'',collection:null,type:'all',shown:30,returnToResults:false};
 const playback = {current:null,queue:[],index:0,controller:null,epoch:0,loading:false,wave:false,waveMode:'personal',waveSeed:null,batch:null,played:[],waveBatchIndex:0,exhausted:0,tried:new Set(),likedShuffle:false,automatic:false,prepared:null,randomNext:null};
+const lastSession=createLastSession(browserProfile);
 const playedHistory=createPlayedHistory(trackKey);
 for(const track of visibleTracks(data.history).reverse())playedHistory.remember(track);
 const waveSeen = new Set();
@@ -1211,6 +1213,7 @@ function renderSettings() {
   const section=settingsSection(view.playlist,state);
   if(!section) {
     page.innerHTML=head('Настройки','',btn('Вайб-режим','vibe','maximize',true))+settingsIndex(state,{icon,language:languagePicker('Язык интерфейса')});
+    bindResumeSetting();
     if(state.desktop)bindDiscordSettings();
     return;
   }
@@ -1300,6 +1303,14 @@ async function bindEmailTwoStep() {
       status.textContent=error.message;
       status.hidden=false;
     } finally {button.disabled=!state.available;}
+  });
+}
+function bindResumeSetting() {
+  const toggle=$('#resume-session');
+  toggle.checked=lastSession.enabled();
+  toggle.addEventListener('change',()=>{
+    lastSession.setEnabled(toggle.checked);
+    if(toggle.checked)rememberSession(audio.state,true);
   });
 }
 async function bindDiscordSettings() {
@@ -1517,9 +1528,59 @@ function playbackSource(track,state=audio.state) {
   if(track?.platform==='seele')return 'seele';
   return ({direct:'youtube','sc-direct':'soundcloud'}[state.mode] || state.mode || track?.playPlatform || track?.platform);
 }
+// Запоминаем песню и секунду. В комнате музыку выбирают вместе, её не запоминаем.
+function rememberSession(state=audio.state,force=false) {
+  if(playback.resume || !playback.current || !state.mode && !playback.loading || rooms.active())return;
+  lastSession.save({track:playback.current,queue:playback.queue,index:playback.index,
+    time:playback.loading?0:state.time||0,total:state.total||0,
+    wave:playback.wave,waveMode:playback.waveMode,likedShuffle:playback.likedShuffle,context:playback.context||''},{force});
+}
+// При запуске показываем песню, на которой человек остановился. Сама она не включается: ждёт ▶.
+function restoreSession() {
+  const saved=playback.current?null:lastSession.load();
+  const track=saved && supportedTrack(saved.track);
+  if(!track)return;
+  playback.queue=visibleTracks(saved.queue);
+  const at=playback.queue.findIndex(item=>sameTrack(item,track));
+  if(at<0)playback.queue.unshift(track);
+  playback.index=Math.max(0,at);
+  playback.current={...track};
+  playback.context=typeof saved.context==='string'?saved.context:'';
+  playback.likedShuffle=!!saved.likedShuffle;
+  playback.resume={track,time:saved.time,total:saved.total,wave:!!saved.wave,waveMode:saved.waveMode,started:false};
+  mobileActive=true;
+  refreshPlayer();
+}
+function resumeSession() {
+  const saved=playback.resume;
+  saved.started=true;
+  if(saved.wave && !playback.wave && Object.hasOwn(waveModes,saved.waveMode)) {
+    playback.wave=true;
+    playback.waveMode=saved.waveMode;
+    playback.waveSeed=saved.waveMode==='track'?playback.current:null;
+    playback.waveBatchIndex=0;
+    renderMixes();
+  }
+  return startTrack(playback.current,{personal:playback.wave});
+}
+// Песня заиграла — один раз перематываем на запомненную секунду. До этого в плеере видно сохранённое место.
+function sessionPlace(state) {
+  const saved=playback.resume;
+  if(!saved)return state;
+  if(!sameTrack(saved.track,playback.current)){playback.resume=null;return state;}
+  if(saved.started && !playback.loading && state.mode && state.isPlaying) {
+    playback.resume=null;
+    if(saved.time)audio.seek(saved.time);
+    return audio.state;
+  }
+  return {...state,time:saved.time,total:state.total||saved.total};
+}
 function refreshPlayer(state = audio.state) {
-  try {reportDeviceState(state);} catch {}
+  const shown=sessionPlace(state);
+  if(!playback.resume)state=shown;
+  try {reportDeviceState(shown);} catch {}
   const track=playback.current;
+  rememberSession(state);
   observeCreatorPlay(track,state);
   const source=playbackSource(track,state);
   // Приложение Seele для Windows: что играет — в подсказке и меню значка в трее.
@@ -1598,13 +1659,13 @@ function refreshPlayer(state = audio.state) {
     $('#mute').setAttribute('aria-label',data.volume ? 'Выключить звук' : 'Включить звук');
     setIcon($('#vibe-view .play-main span'),engaged ? 'pause' : 'play');
   }
-  $('#played-time').textContent = timeText(state.time);
-  lyricsView.update(track,state);
+  $('#played-time').textContent = timeText(shown.time);
+  lyricsView.update(track,shown);
   if(seekGesture && (seekGesture.epoch!==state.epoch || seekGesture.track!==track?.id))seekGesture=null;
-  refreshNow(state);
-  $('#duration-time').textContent = timeText(state.total || (playback.loading ? 0 : track?.duration));
+  refreshNow(shown);
+  $('#duration-time').textContent = timeText(shown.total || (playback.loading ? 0 : track?.duration));
   const seekDuration=seekableDuration(state);
-  const progress = seekDuration ? Math.min(1,state.time/seekDuration) : 0;
+  const progress = seekDuration ? Math.min(1,state.time/seekDuration) : playback.resume && shown.total ? Math.min(1,shown.time/shown.total) : 0;
   if(mediaSession) {
     const status=(appleMobile ? audio.systemPlaying() : engaged) ? 'playing' :
       state.mode || (appleMobile && playback.loading) ? 'paused' : 'none';
@@ -2296,6 +2357,7 @@ function adoptAndroidTrack({urls,kind,liked,wave,playRequest,...track}) {
   playback.startedAt=Date.now();
 }
 function adoptPlayingTrack(track,kind,keepQueue=false) {
+  playback.resume=null;
   clearPreparedTrack();
   clearWarmWave();
   clearTimeout(playbackStartTimer);
@@ -2363,6 +2425,7 @@ async function startTrack(track, {personal = false, source = '', automatic = fal
   audio.unlock();
   if(!((automatic||continuation)&&listener.canContinuePlayback()) && !listener.authorized() && !await verifyPlaybackAccess(track))return;
   if(automatic && previousEpoch!==playback.epoch)return;
+  if(!playback.resume?.started || !sameTrack(playback.resume.track,track))playback.resume=null;
   clearTimeout(playbackStartTimer);
   clearWarmWave();
   if(playback.loading)playback.batch?.abort();
@@ -4249,6 +4312,7 @@ async function togglePlay() {
     audio.toggle();
     if(audio.awaitingPlayback() && audio.state.time<1)watchPlaybackStart(audio.state.mode);
   }
+  else if (playback.resume) resumeSession();
   else if (playback.wave || !playback.current) startWave();
   else startTrack(playback.current);
 }
@@ -5197,6 +5261,9 @@ if(!offlineMode) {
   devices.start();
   rooms.start();
 }
+restoreSession();
+window.addEventListener('pagehide',()=>rememberSession(audio.state,true));
+document.addEventListener('visibilitychange',()=>{if(document.hidden)rememberSession(audio.state,true);});
 androidAudio.onControl(onAndroidControl);
 androidAudio.onReady(()=>{androidMirrorKey='';refreshPlayer();});
 const returnView=languageReturnView();

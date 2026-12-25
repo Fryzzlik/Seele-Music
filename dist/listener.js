@@ -211,7 +211,8 @@ export async function prepareAvatar(file) {
 }
 
 // Banner: 1500×500 JPEG, compressed until it fits the server limit.
-export async function prepareBanner(file) {
+// choose(картинка) — человек сам выбирает часть фото; null — передумал.
+export async function prepareBanner(file,choose) {
   if(file.size>16*1024*1024 || !/^image\/(?:jpe?g|png|webp|gif|avif|heic|heif|bmp)$/i.test(file.type)) throw new Error('invalid_banner_file');
   const url=URL.createObjectURL(file);
   try {
@@ -220,12 +221,15 @@ export async function prepareBanner(file) {
     await image.decode();
     const {naturalWidth:w,naturalHeight:h}=image;
     if(!w || !h)throw new Error('invalid_banner_file');
-    const ratio=3, width=Math.min(w,h*ratio), height=width/ratio;
+    const ratio=3, wide=Math.min(w,h*ratio);
+    const area=choose?await choose(image):{x:(w-wide)/2,y:(h-wide/ratio)/2,width:wide,height:wide/ratio};
+    if(!area)return null;
     const canvas=document.createElement('canvas');
     canvas.width=1500;canvas.height=500;
     const ctx=canvas.getContext('2d');
     ctx.fillStyle='#151515';ctx.fillRect(0,0,1500,500);
-    ctx.drawImage(image,(w-width)/2,(h-height)/2,width,height,0,0,1500,500);
+    ctx.imageSmoothingQuality='high';
+    ctx.drawImage(image,area.x,area.y,area.width,area.height,0,0,1500,500);
     for(const quality of [.82,.72,.6,.48]) {
       const preview=canvas.toDataURL('image/jpeg',quality);
       const encoded=preview.split(',')[1];

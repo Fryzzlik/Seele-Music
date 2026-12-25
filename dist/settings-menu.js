@@ -27,7 +27,9 @@ export function settingsIndex(state,{icon,language}) {
   // Язык и Discord меняются прямо в списке, без захода внутрь.
   const quick='<div class="settings-rows settings-quick"><div class="settings-row"><span class="settings-glyph">'+globe+'</span>'+language+'</div>'+
     (state.desktop?'<label class="settings-row"><span class="settings-glyph">'+icon('activity')+'</span><span class="settings-text"><b>Активность в Discord</b></span>'+
-      '<input id="discord-activity" class="settings-check" type="checkbox" role="switch" disabled></label>':'')+'</div>';
+      '<input id="discord-activity" class="settings-check" type="checkbox" role="switch" disabled></label>':'')+
+    '<label class="settings-row"><span class="settings-glyph">'+icon('history')+'</span><span class="settings-text"><b>Запоминать последнюю песню</b><small>При входе песня ждёт на том же месте</small></span>'+
+      '<input id="resume-session" class="settings-check" type="checkbox" role="switch"></label></div>';
   return '<div class="settings-menu">'+quick+groups.map(group=>{
     const items=group.items.filter(item=>allowed(item,state));
     return items.length?'<section class="settings-group"><h2>'+group.title+'</h2><div class="settings-rows">'+items.map(item=>
