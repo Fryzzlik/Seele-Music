@@ -2,7 +2,7 @@
 :root[data-lite] *,:root[data-lite] *::before,:root[data-lite] *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 :root[data-lite] *::backdrop{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 :root[data-lite] .screen-grain{display:none}
-:root[data-lite] .winter-snow::before,:root[data-lite] .backdrop::before,:root[data-lite] :is(.live-dot,.orb,.vibe-orb,.now-glow canvas,.player){animation:none!important}
+:root[data-lite] .winter-snow::before,:root[data-lite] .backdrop::before,:root[data-lite] :is(.live-dot,.orb,.vibe-orb,.player){animation:none!important}
 :root[data-lite] :is(.fx-snow,.fx-sakura,.fx-hearts,.fx-stars,.fx-aurora) :is(i,b){animation-play-state:paused!important}
 :root[data-lite] .hero h1{filter:none}
 /* Стекло без размытия: подложка плотнее, чтобы текст под ним не мешал */

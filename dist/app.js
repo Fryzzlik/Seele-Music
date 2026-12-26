@@ -4,6 +4,7 @@ import {tasteProfile,wavePlan,orderWave,waveModes,waveLanguage,trackLanguage,art
 import {previewBpm} from './wave-tempo.js';
 import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets,clearKeys,clearLook} from './design-29.js';
 import {startVisualizer} from './visual.js?v=9';
+import {createNowGlow} from './now-glow.js?v=1';
 import {liteMode,setLiteMode,watchSpeed} from './lite.js?v=1';
 import {bindVisualRotation,phoneViewport} from './drag.js?v=4';
 import {searchTypes,groupedTracks,recentQuery} from './phone.js?v=9';
@@ -111,64 +112,12 @@ function softBackdrop(art) {
   };
   image.src=art;
 }
-// Живой фон: три мягких пятна из разных углов обложки медленно плавают по чёрному экрану.
-// Пятна рисуем один раз, дальше их только двигает видеокарта, поэтому телефон не греется.
-const glowSpots=[[0,.5],[.5,.45],[.25,0]];
-function glowSpot(image,[left,top]) {
-  const paint=(size,draw)=>{
-    const canvas=document.createElement('canvas');
-    canvas.width=canvas.height=size;
-    const ctx=canvas.getContext('2d');
-    if(ctx){ctx.imageSmoothingQuality='high';draw(ctx,size,canvas);}
-    return canvas;
-  };
-  // Сжать до нескольких точек и растянуть обратно: то же размытие, но работает на любом телефоне.
-  let art=null;
-  if(image) {
-    const side=Math.min(image.naturalWidth,image.naturalHeight);
-    const x=(image.naturalWidth-side)/2+side*left, y=(image.naturalHeight-side)/2+side*top;
-    for(const size of [32,5,16,48])art=paint(size,(ctx,full)=>art?ctx.drawImage(art,0,0,full,full):ctx.drawImage(image,x,y,side/2,side/2,0,0,full,full));
-  }
-  return paint(128,(ctx,size)=>{
-    if(art) {
-      ctx.drawImage(art,0,0,size,size);
-      // Тёмные обложки делаем ярче, а светлым ставим потолок, чтобы белый текст читался.
-      ctx.globalCompositeOperation='lighter';
-      ctx.drawImage(art,0,0,size,size);
-      ctx.globalCompositeOperation='multiply';
-      ctx.fillStyle='rgb(190,190,190)';
-      ctx.fillRect(0,0,size,size);
-    } else {
-      ctx.fillStyle='rgb('+accentRGB()+')';
-      ctx.fillRect(0,0,size,size);
-    }
-    ctx.globalCompositeOperation='destination-in';
-    const fade=ctx.createRadialGradient(size/2,size/2,0,size/2,size/2,size/2);
-    for(const [at,alpha] of [[0,1],[.25,.85],[.5,.45],[.75,.12],[1,0]])fade.addColorStop(at,'rgba(0,0,0,'+alpha+')');
-    ctx.fillStyle=fade;
-    ctx.fillRect(0,0,size,size);
-  });
-}
+const nowGlow=createNowGlow({box:$('#now-glow'),accent:()=>accentRGB(),active:()=>!nowView.hidden && nowView.dataset.glow==='on'});
 function liveBackdrop(art) {
-  const box=$('#now-glow'), on=data.style.nowGlow && !data.style.paintOn;
+  const on=data.style.nowGlow;
   nowView.dataset.glow=on?'on':'off';
-  if(!on){box.replaceChildren();return false;}
-  const show=image=>{
-    if(nowView.dataset.glowArt!==art)return;
-    const layer=document.createElement('div');
-    layer.append(...glowSpots.map(spot=>glowSpot(image,spot)));
-    // Новый цвет проявляется поверх старого, старый потом убираем.
-    const old=[...box.children];
-    box.append(layer);
-    setTimeout(()=>old.forEach(item=>item.remove()),1200);
-  };
-  nowView.dataset.glowArt=art;
-  if(!art){show(null);return true;}
-  const image=new Image();
-  image.onload=()=>show(image.naturalWidth?image:null);
-  image.onerror=()=>show(null);
-  image.src=art;
-  return true;
+  if(on)nowGlow.show(art);else nowGlow.hide();
+  return on;
 }
 function openNow() {
   if(!playback.current)return;
@@ -4747,6 +4696,16 @@ $('#wallpaper-file').addEventListener('change',async event=>{
   finally {input.value='';}
 });
 
+// Телефон: нажатие мимо панели звука закрывает её. Кнопки плеера при этом работают как обычно,
+// нижнее меню открывает раздел, а остальное нажатие только закрывает, чтобы случайно ничего не включить.
+document.addEventListener('click',event=>{
+  const panel=$('#sound-panel');
+  if(panel.hidden || !phoneViewport.matches || !event.target.isConnected || event.target.closest('#sound-panel,.player,dialog,.now-view,.vibe-view,.toast'))return;
+  focusSound();
+  if(event.target.closest('.sidebar'))return;
+  event.preventDefault();
+  event.stopPropagation();
+},true);
 document.addEventListener('click',async event => {
   const control = event.target.closest('button[data-action],button[data-view]');
   if (!control) return;
