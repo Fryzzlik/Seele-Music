@@ -94,6 +94,20 @@ const communityPlaylist=(row,account)=>({id:'seele-playlist:'+row.id,platform:'s
   title:row.title,count:row.count,url:'/playlists/'+row.id,own:row.owner===account.id,
   ...(row.cover_version?{cover:'/api/community/playlists/'+row.id+'/cover?v='+row.cover_version}:{})});
 
+// Кто выложил: имя и адрес профиля. Не показываем, если человек закрыл поиск себя, отключён или заблокировал смотрящего.
+async function communityAuthors(db,rows,account,ownerId) {
+  const ids=[...new Set(rows.map(row=>row.owner))];
+  if(!ids.length)return ()=>({});
+  const {results}=await listenerView(db).prepare('SELECT a.value AS account_id,p.handle,coalesce(p.nickname,m.name,?) AS nickname FROM json_each(?) a '+
+    'LEFT JOIN volna_members m ON m.id=a.value LEFT JOIN volna_listener_profiles p ON p.account_id=a.value '+
+    'LEFT JOIN seele_privacy s ON s.account_id=a.value '+
+    'WHERE a.value=? OR ((a.value=? OR (m.id IS NOT NULL AND m.disabled_at IS NULL)) AND coalesce(s.searchable,1)=1 '+
+    'AND NOT EXISTS (SELECT 1 FROM seele_blocks b WHERE b.blocker=a.value AND b.blocked=?))')
+    .bind('Владелец',JSON.stringify(ids),account.id,ownerId||'',account.id).all();
+  const authors=new Map(await Promise.all(results.map(async row=>[row.account_id,{key:await personKey(row),nickname:row.nickname}])));
+  return row=>authors.has(row.owner)?{author:authors.get(row.owner)}:{};
+}
+
 // Выпущенные человеком треки, новые сверху: для профиля и страницы «Мои публикации».
 async function releasedTracks(db,owner,account) {
   const {results}=await db.prepare('SELECT '+communityTrackFields+' FROM seele_uploads WHERE owner=? AND published=1 ORDER BY created DESC')
@@ -101,7 +115,7 @@ async function releasedTracks(db,owner,account) {
   return results.map(row=>communityTrack(row,account));
 }
 
-async function communitySearch(db,params,account) {
+async function communitySearch(db,params,account,ownerId) {
   const type=params.get('type')||'all';
   const terms=accountNormalize(params.get('q')).split(' ').filter(Boolean).slice(0,8);
   const predicate=terms.length?terms.map(()=> 'instr(terms,?)>0').join(' AND '):'1=1';
@@ -111,21 +125,23 @@ async function communitySearch(db,params,account) {
     ['playlists','all'].includes(type)?db.prepare('SELECT id,owner,title,count,cover_version FROM seele_public_playlists WHERE '+predicate+
       ' ORDER BY updated DESC LIMIT 30').bind(...terms).all():null
   ]);
+  const author=await communityAuthors(db,playlists?.results||[],account,ownerId);
   return communityReply({tracks:tracks?.results.map(row=>communityTrack(row,account))||[],
-    playlists:playlists?.results.map(row=>communityPlaylist(row,account))||[]});
+    playlists:playlists?.results.map(row=>({...communityPlaylist(row,account),...author(row)}))||[]});
 }
 
 // Главная: шесть случайных треков и плейлистов сообщества. seen — что человек видел в прошлый раз:
 // это показываем, только если нового не хватает, поэтому после перезапуска набор другой.
-async function communityDiscovery(db,params,account) {
+async function communityDiscovery(db,params,account,ownerId) {
   const seen=JSON.stringify((params.get('seen')||'').split(',').filter(id=>communityId.test(id)).slice(0,12));
   const pick=' ORDER BY id IN (SELECT value FROM json_each(?)),random() LIMIT 6';
   const [tracks,playlists]=await Promise.all([
     db.prepare('SELECT '+communityTrackFields+' FROM seele_uploads WHERE published=1'+pick).bind(seen).all(),
     db.prepare('SELECT id,owner,title,count,cover_version FROM seele_public_playlists'+pick).bind(seen).all()
   ]);
+  const author=await communityAuthors(db,playlists.results,account,ownerId);
   return communityReply({tracks:tracks.results.map(row=>communityTrack(row,account)),
-    playlists:playlists.results.map(row=>communityPlaylist(row,account))});
+    playlists:playlists.results.map(row=>({...communityPlaylist(row,account),...author(row)}))});
 }
 
 function communityRange(value,size) {
@@ -209,7 +225,7 @@ async function uploadStart(request,db,account) {
   return inserted?communityReply({id,chunkSize:uploadChunkSize},201):communityError('upload_quota',409);
 }
 
-async function communityUpload(request,db,account,id,action,secret='') {
+async function communityUpload(request,db,account,id,action,secret='',ownerId='') {
   const row=await db.prepare('SELECT * FROM seele_uploads WHERE id=?').bind(id).first();
   if(!row)return communityError('not_found',404);
   const method=request.method;
@@ -222,7 +238,7 @@ async function communityUpload(request,db,account,id,action,secret='') {
       if(!cover)return communityError('not_found',404);
       return coverReply(method,cover);
     }
-    if(!action)return communityReply({track:communityTrack(row,account)});
+    if(!action)return communityReply({track:communityTrack(row,account),...(await communityAuthors(db,[row],account,ownerId))(row)});
   }
   if(row.owner!==account.id && !(account.admin && method==='DELETE'))return communityError('forbidden',403);
   if(method==='DELETE' && !action) {
@@ -281,7 +297,7 @@ function communityPlaylistEntry(raw) {
   return clean;
 }
 
-async function communityPlaylistRequest(request,db,account,id) {
+async function communityPlaylistRequest(request,db,account,id,ownerId) {
   const row=await db.prepare('SELECT * FROM seele_public_playlists WHERE id=?').bind(id).first();
   if(readMethods.has(request.method)) {
     if(!row)return communityError('not_found',404);
@@ -290,7 +306,7 @@ async function communityPlaylistRequest(request,db,account,id) {
     const saved=ids.length?await db.prepare('SELECT '+communityTrackFields+' FROM seele_uploads WHERE published=1 AND id IN ('+
       ids.map(()=>'?').join(',')+')').bind(...ids).all():null;
     const resolved=new Map(saved?.results.map(row=>[row.id,communityTrack(row,account)]));
-    return communityReply({playlist:communityPlaylist(row,account),
+    return communityReply({playlist:{...communityPlaylist(row,account),...(await communityAuthors(db,[row],account,ownerId))(row)},
       tracks:tracks.flatMap(track=>track.platform!=='seele'?[track]:resolved.has(track.id)?[resolved.get(track.id)]:[])});
   }
   if(row && row.owner!==account.id && !(account.admin && request.method==='DELETE'))return communityError('forbidden',403);
@@ -378,11 +394,11 @@ async function playlistCoverRequest(request,db,account,id) {
   return communityReply({playlist:communityPlaylist({...row,cover_version:version},account)});
 }
 
-async function communityApi(request,url,db,account,secret='') {
+async function communityApi(request,url,db,account,secret='',ownerId='') {
   const method=request.method,path=url.pathname;
   if(!readMethods.has(method) && request.headers.get('Origin')!==url.origin)return communityError('invalid_origin',403);
-  if(path==='/api/community/search' && readMethods.has(method))return communitySearch(db,url.searchParams,account);
-  if(path==='/api/community/discovery' && readMethods.has(method))return communityDiscovery(db,url.searchParams,account);
+  if(path==='/api/community/search' && readMethods.has(method))return communitySearch(db,url.searchParams,account,ownerId);
+  if(path==='/api/community/discovery' && readMethods.has(method))return communityDiscovery(db,url.searchParams,account,ownerId);
   if(path==='/api/community/tracks') {
     if(method==='POST')return uploadStart(request,db,account);
     if(readMethods.has(method))return communityReply({tracks:await releasedTracks(db,account.id,account)});
@@ -395,7 +411,7 @@ async function communityApi(request,url,db,account,secret='') {
       .bind(Math.floor(Date.now()/discoveryDay),account.id,parts[2],account.id).run();
     return new Response(null,{status:204,headers:accountHeaders});
   }
-  return parts[1]==='tracks'?communityUpload(request,db,account,parts[2],parts[3]||'',secret):
+  return parts[1]==='tracks'?communityUpload(request,db,account,parts[2],parts[3]||'',secret,ownerId):
     parts[3]==='cover'?playlistCoverRequest(request,db,account,parts[2]):
-    parts[3]?communityError('not_found',404):communityPlaylistRequest(request,db,account,parts[2]);
+    parts[3]?communityError('not_found',404):communityPlaylistRequest(request,db,account,parts[2],ownerId);
 }

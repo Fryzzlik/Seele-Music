@@ -112,7 +112,7 @@ const seeleApp = {
         if(path==='/api/auth/credentials')return await accountCredentials(request,url,env,account);
         if(path==='/api/admin/creator-badge')return await setCreatorBadge(request,url,env,account);
         if(path==='/api/account/playlists' || path.startsWith('/api/account/playlists/'))return await accountPlaylists(request,url,env.DB,account);
-        if(path.startsWith('/api/community/'))return await communityApi(request,url,env.DB,account,env.VOLNA_INVITE_SECRET);
+        if(path.startsWith('/api/community/'))return await communityApi(request,url,env.DB,account,env.VOLNA_INVITE_SECRET,env.VOLNA_OWNER_ID);
         if(path==='/api/devices/socket')return await deviceSocket(request,url,env,account);
         if(path==='/api/chat/socket')return await chatSocket(request,url,env,account);
         if(path==='/api/rooms' || path==='/api/rooms/socket')return await roomsApi(request,url,env,account);
@@ -144,7 +144,7 @@ const seeleApp = {
               const providerUrl=new URL(url);
               providerUrl.searchParams.delete('sources');
               providerUrl.searchParams.set('platform',source);
-              const response=source==='seele'?await communitySearch(env.DB,providerUrl.searchParams,account):
+              const response=source==='seele'?await communitySearch(env.DB,providerUrl.searchParams,account,env.VOLNA_OWNER_ID):
                 await api(request,providerUrl,env);
               return [source,response.ok?await response.json():null];
             } catch {return [source,null];}

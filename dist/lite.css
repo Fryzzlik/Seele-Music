@@ -8,3 +8,4 @@
 /* Стекло без размытия: подложка плотнее, чтобы текст под ним не мешал */
 :root[data-lite][data-glass="on"]:not([data-paint="on"]) :is(.sidebar,.player){background-color:rgb(20 21 28 / .9)!important}
 :root[data-lite][data-glass="on"]:not([data-paint="on"]) :is(.dialog,.toast,.search-form,.wave-settings,.track-sheet){background-color:rgb(20 21 28 / .94)!important}
+:root[data-lite] .room-panel{background:var(--panel)!important}

@@ -197,6 +197,28 @@ console.log('chat ok');
   await say(to,{type:'prefs',archiveHidden:true});
   assert.equal(to.last('threads').prefs.archiveHidden,true);
   await say(to,{type:'flag',id:'__proto__',muted:true});
+  // Удаление чата: только у себя, новое сообщение приходит как от знакомого и без старых
+  const history=async(s,id)=>{await say(s,{type:'history',with:id});return s.last('history').messages.length;};
+  const stored=()=>[...kept].filter(([key,value])=>key.startsWith('dm:') && [value.from,value.to].includes(x.id) && [value.from,value.to].includes(y.id)).length;
+  const before=await history(from,y.id), all=stored();
+  assert.ok(before>1);
+  await new Promise(r=>setTimeout(r,3));
+  await say(to,{type:'clear',id:x.id});
+  assert.equal(to.last('cleared').id,x.id);
+  assert.equal((await threads(to))[x.id],undefined);
+  assert.equal(await history(to,x.id),0);
+  assert.equal(await history(from,y.id),before,'у собеседника переписка осталась');
+  assert.ok((await threads(from))[y.id]);
+  await new Promise(r=>setTimeout(r,3));
+  await write(from,y.id);
+  assert.equal((await threads(to))[x.id].request,undefined);
+  assert.equal(await history(to,x.id),1);
+  assert.equal(stored(),all+1);
+  await new Promise(r=>setTimeout(r,3));
+  await say(from,{type:'clear',id:y.id});
+  assert.equal(stored(),1,'удалённое обоими стёрто с сервера, остальное цело');
+  assert.equal(await history(to,x.id),1);
+  await say(to,{type:'clear',id:'__proto__'});
   console.log('chat requests ok');
 }
 // Уведомления: шифруются для браузера получателя, не идут, пока он смотрит на сайт, и не уходят на чужие адреса

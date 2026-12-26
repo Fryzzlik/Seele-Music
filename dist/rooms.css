@@ -466,3 +466,41 @@ button.person-followers:hover{color:var(--text)}
   .room-panel::before{content:"";position:absolute;z-index:2;top:8px;left:50%;width:38px;height:4px;margin-left:-19px;border-radius:4px;background:color-mix(in srgb,var(--text) 28%,transparent);pointer-events:none}
   .room-inner{padding-top:22px}
 }
+
+/* ---------- Чаты аккуратнее ---------- */
+/* Меню лежит поверх списка и не раздвигает его */
+.room-menu{gap:1px;padding:6px;border-radius:18px;background:var(--raised);box-shadow:0 14px 40px rgb(0 0 0 / .45)}
+.room-menu button{gap:11px;width:100%;padding:9px 14px 9px 11px;border-radius:12px;font-weight:600;white-space:nowrap}
+.room-menu svg{flex:none;width:18px;height:18px}
+.room-row:has(>.room-menu){z-index:5}
+.room-row>.room-menu{position:absolute;top:56px;left:58px;margin:0}
+.room-row>.room-menu.up{top:auto;bottom:56px;transform-origin:0 100%}
+/* Строка чата: имя слева, время и счётчик справа */
+.room-thread{min-height:66px}
+.room-when{flex:none;align-self:stretch;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:5px;font-style:normal}
+.room-when time{color:var(--dim);font-size:.75rem;font-variant-numeric:tabular-nums}
+.room-thread.fresh .room-when time{color:var(--bright);font-weight:650}
+/* Переписка: действия спрятаны за «⋯», время в конце последней строки */
+.room-talk-head{position:relative;z-index:4;gap:8px}
+.room-talk-head>.room-avatar{width:40px;height:40px;margin:0;font-size:.9375rem}
+.room-talk-head p{font-size:.75rem}
+.room-talk-menu{position:absolute;top:calc(100% + 6px);right:0;margin:0;transform-origin:100% 0;animation:room-menu-in .18s cubic-bezier(.3,1.3,.5,1) var(--passed,0s) backwards}
+.room-code .room-secondary{align-self:flex-start;margin-top:4px}
+.room-dm{gap:3px}
+.room-bubble{margin-top:7px;padding:8px 12px 7px;border-radius:6px 18px 18px 18px}
+.room-bubble.mine{border-radius:18px 6px 18px 18px}
+.room-bubble.joined{margin-top:0;border-radius:18px}
+.room-bubble p::after{content:"";display:block;clear:both}
+.room-bubble time{float:right;margin:5px -2px -1px 12px;font-size:.6875rem;line-height:16px}
+/* Тонкая полоса прокрутки без стрелок */
+@media(hover:hover){
+  .room-chat,.room-inner{scrollbar-width:auto}
+  :is(.room-chat,.room-inner)::-webkit-scrollbar{width:6px}
+  :is(.room-chat,.room-inner)::-webkit-scrollbar-button{display:none}
+  :is(.room-chat,.room-inner)::-webkit-scrollbar-track{background:none}
+  :is(.room-chat,.room-inner)::-webkit-scrollbar-thumb{border-radius:6px;background:color-mix(in srgb,var(--text) 18%,transparent)}
+  /* Кнопки у сообщения появляются при наведении */
+  .room-foot .room-message-tool{opacity:0;transition:opacity .15s}
+  :is(.room-message:hover,.room-message:focus-within) .room-message-tool{opacity:.7}
+}
+@media (prefers-reduced-motion:reduce){.room-menu{animation:none!important}}

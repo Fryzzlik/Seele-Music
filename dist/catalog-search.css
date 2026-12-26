@@ -9,6 +9,13 @@
 .catalog-section .catalog-grid{grid-template-columns:repeat(auto-fit,minmax(min(135px,45%),1fr))}
 .community-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
 .community-heading{display:flex;align-items:center;gap:8px;min-height:36px;padding:0;text-align:start;font-weight:inherit}
+/* Имя автора: нажимается и ведёт в профиль */
+.author-link{cursor:pointer;transition:color .16s}
+@media(hover:hover){.author-link:hover{color:var(--text);text-decoration:underline;text-underline-offset:2px}}
+.playlist-author{display:inline-flex;align-items:center;gap:7px;max-width:100%;margin-top:9px;padding:6px 12px 6px 9px;border:0;border-radius:99px;background:color-mix(in srgb,var(--text) 9%,transparent);color:var(--text);font-size:.8125rem;font-weight:650}
+.playlist-author span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.playlist-author svg{flex:none;width:15px;height:15px;color:var(--muted)}
+@media(hover:hover){.playlist-author:hover{background:color-mix(in srgb,var(--text) 15%,transparent)}}
 .community-heading [data-i]{display:grid}
 .community-heading svg{width:16px;height:16px;color:var(--muted)}
 .community-heading[aria-expanded="true"] svg{transform:rotate(90deg)}

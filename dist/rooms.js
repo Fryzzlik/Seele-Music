@@ -2,7 +2,7 @@
 // Сервер хранит общую очередь и решает, что играет и с какой секунды. Этот модуль показывает панель комнаты
 // и подстраивает плеер под комнату через hooks из app.js (сам звук он не трогает).
 import {icon, iconPaths, escape as esc} from './ui.js?v=50';
-import {createChat, hueOf, continues} from './chat-20.js';
+import {createChat, hueOf, continues} from './chat-21.js';
 import {badge} from './premium-ui-201.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 
@@ -659,7 +659,7 @@ export function createRooms(hooks) {
     if (event.target.name === 'people-search') talk.search(event.target.value);
   });
   panel.addEventListener('focusin', event => { if (event.target.matches?.('[data-room-select]')) event.target.select(); });
-  panel.addEventListener('keydown', event => { if (event.key === 'Escape' && !event.repeat && !event.isComposing) { event.preventDefault(); close(); } event.stopPropagation(); });
+  panel.addEventListener('keydown', event => { if (event.key === 'Escape' && !event.repeat && !event.isComposing) { event.preventDefault(); if (!talk.dismiss()) close(); } event.stopPropagation(); });
 
   // Ссылка-приглашение: /?room=код
   async function openFromUrl() {
@@ -694,6 +694,8 @@ export function createRooms(hooks) {
       render();
     },
     open, close,
+    // Escape: сначала закрываем открытое меню, потом саму панель.
+    dismiss: () => talk.dismiss(),
     opened: () => !panel.hidden,
     // Своё имя или аватарка изменились: чат и комната обновят их у всех.
     profileChanged() { talk.profileChanged(); if (code && socket?.readyState === 1) send({type: 'profile'}); },

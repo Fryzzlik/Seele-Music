@@ -24,7 +24,7 @@ import {settingsIndex,settingsSection} from './settings-menu-4.js';
 import {createLastSession} from './last-session.js?v=2';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
-import {createRooms} from './rooms-23.js';
+import {createRooms} from './rooms-24.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute} from './routes-4.js';
@@ -148,7 +148,7 @@ function refreshNow(state=audio.state) {
     const art=artUrl(track?.cover);
     softBackdrop(liveBackdrop(art||'')?'':art);
     $('#now-title').textContent=track?.title||'';
-    $('#now-artist').textContent=track?.artist||'';
+    $('#now-artist').innerHTML=artistText(track);
   }
   const engaged=state.isPlaying || (state.buffering && audio.awaitingPlayback());
   setIcon($('#now-play span'),engaged?'pause':'play');
@@ -465,9 +465,9 @@ function recents() {
   $('#cards').innerHTML = list.map(track =>
     '<button class="music-card'+(sameTrack(track,playback.current) && (audio.state.mode || playback.loading) ? ' current' : '')+
     '" data-action="track" data-id="'+storeTrack(track)+'" data-scope="wave" aria-label="Воспроизвести '+esc(track.title)+'">'+
-    cover(track,true)+'<span><strong>'+esc(track.title)+'</strong><small>'+esc(track.artist || track.album || '')+'</small></span></button>').join('');
+    cover(track,true)+'<span><strong>'+esc(track.title)+'</strong><small>'+artistText(track,track.album)+'</small></span></button>').join('');
   $('#phone-recent').innerHTML=list.slice(0,4).map(track=>'<article class="phone-song"><button class="track-play" data-action="track" data-id="'+storeTrack(track)+'" data-scope="wave" aria-label="Воспроизвести '+esc(track.title)+'">'+
-    cover(track,true)+'<span><strong>'+esc(track.title)+'</strong><small>'+esc(track.artist || '')+'</small></span></button>'+
+    cover(track,true)+'<span><strong>'+esc(track.title)+'</strong><small>'+artistText(track)+'</small></span></button>'+
     (track.duration ? '<span class="phone-song-time">'+timeText(track.duration)+'</span>' : '<span></span>')+
     '<button class="icon-button" data-action="track-menu" data-id="'+storeTrack(track)+'" aria-label="Действия с треком">'+icon('more')+'</button></article>').join('');
   renderMixes();
@@ -487,10 +487,10 @@ async function loadCommunityFeed() {
     try {localStorage.setItem(seenKey,[...tracks,...playlists].map(item=>item.id.split(':')[1]).join());} catch {}
     playScopes.communityHome=tracks;
     const sections=[
-      ['Треки сообщества','tracks',tracks.map(track=>libraryCard(track.title,track.artist,'music',track,
-        'data-action="track" data-scope="communityHome" data-id="'+storeTrack(track)+'"'))],
+      ['Треки сообщества','tracks',tracks.map(track=>libraryCard(track.title,'','music',track,
+        'data-action="track" data-scope="communityHome" data-id="'+storeTrack(track)+'"',artistText(track)))],
       ['Плейлисты сообщества','playlists',playlists.map(playlist=>libraryCard(playlist.title,playlist.count+' треков','folder',playlist,
-        'data-view="published-playlist" data-id="'+esc(playerRoute(playlist.url).id)+'"'))]
+        'data-view="published-playlist" data-id="'+esc(playerRoute(playlist.url).id)+'"',authorText(playlist)))]
     ];
     $('#community-home').innerHTML=sections.filter(([, ,cards])=>cards.length).map(([title,type,cards])=>{
       const collapsed=data.communityCollapsed[type], id='community-cards-'+type;
@@ -642,7 +642,7 @@ function rows(list, scope='page', playlist='') {
     const source = track.playPlatform || track.platform;
     return '<article class="track' + classActive(current) + (current ? ' current' : '') + '">' +
       '<button class="track-play" data-action="track" data-scope="' + scope + '" data-id="' + id + '" aria-label="Воспроизвести ' + esc(track.title) + '">' +
-      cover(track,true) + '<span><strong title="' + esc(track.title) + '">' + esc(track.title) + '</strong><small>' + esc(track.artist || '') + '</small></span></button>' +
+      cover(track,true) + '<span><strong title="' + esc(track.title) + '">' + esc(track.title) + '</strong><small>' + artistText(track) + '</small></span></button>' +
       '<div class="track-album" title="' + esc([track.album,track.genre].filter(Boolean).join(' · ')) + '">' + esc(track.album || track.genre || '—') + '</div>' +
       '<div>' + badge(source) + '</div><div class="track-time"'+(track.platform==='seele'?' data-track-duration="'+id+'"':'')+'>' +
       ((track.duration || playedDurations.get(track.id)) ? timeText(track.duration || playedDurations.get(track.id)) : '—') + '</div>' +
@@ -760,11 +760,40 @@ async function openLibraryRelease(link,title,method='pushState') {
   if(!result.tracks.length)toast('Треки релиза сейчас недоступны');
 }
 
-function libraryCard(title,copy,glyph,image,attrs) {
+// Имя автора у треков сообщества ведёт в профиль того, кто трек выложил.
+function artistText(track,fallback='') {
+  const text=esc(track?.artist||fallback);
+  return text && track.artist && communityAudioUrl(track)?'<span class="author-link" data-author="'+esc(track.id.slice(6))+'">'+text+'</span>':text;
+}
+const authorText=item=>item?.author?'<span class="author-link" data-author-key="'+esc(item.own?'':item.author.key)+'">'+esc(item.author.nickname)+'</span>':'';
+const trackAuthors=new Map();
+async function openTrackAuthor(id) {
+  if(!trackAuthors.has(id)) {
+    try {
+      const {track,author}=await communityRequest('tracks/'+id);
+      if(!author){toast('Автор скрыл свой профиль');return;}
+      trackAuthors.set(id,track.own?'':author.key);
+    } catch(error) {toast(error.message==='not_found'?'Публикация недоступна':'Не удалось открыть профиль автора');return;}
+  }
+  openAuthor(trackAuthors.get(id));
+}
+function openAuthor(key) {
+  if(dialog.open)dialog.close();
+  if(!nowView.hidden)closeNow();
+  if(key)go('user',key);else go('profile');
+}
+document.addEventListener('click',event=>{
+  const link=event.target.closest?.('.author-link');
+  // В маленьком плеере на телефоне нажатие открывает сам плеер: имя там слишком мелкое, легко промахнуться.
+  if(!link || event.defaultPrevented || phoneViewport.matches && link.closest('.player'))return;
+  event.preventDefault();event.stopPropagation();
+  if(link.dataset.author)openTrackAuthor(link.dataset.author);else openAuthor(link.dataset.authorKey);
+},true);
+function libraryCard(title,copy,glyph,image,attrs,author='') {
   const art=image?.playlistUrl?playlistArtwork(image.playlistUrl,true):
     image?.cover?cover(image):'<span class="cover">'+icon(glyph)+'</span>';
   return '<button class="library-card" '+attrs+'>'+art+
-    '<strong>'+esc(title)+'</strong><small>'+esc(copy)+'</small></button>';
+    '<strong>'+esc(title)+'</strong><small>'+[esc(copy),author].filter(Boolean).join(' · ')+'</small></button>';
 }
 function iconAction(glyph,label,action,attrs='') {
   return '<button class="icon-button" data-action="'+action+'" aria-label="'+esc(label)+'" title="'+esc(label)+'" '+attrs+'>'+icon(glyph)+'</button>';
@@ -1139,7 +1168,7 @@ function catalogCards(list) {
     const name=item.platform==='local'?'Медиатека':platforms[item.platform]||'';
     const details=[item.artist,name,item.count?item.count+' треков':''].filter(Boolean).join(' · ');
     const glyph=item.type==='artist'?'audio':item.type==='album'?'music':'folder';
-    return libraryCard(item.title,details,glyph,item,'data-action="search-entity" data-value="'+esc(item.id)+'"');
+    return libraryCard(item.title,details,glyph,item,'data-action="search-entity" data-value="'+esc(item.id)+'"',authorText(item));
   }).join('')+'</div>';
 }
 function matchingPlaylists() {
@@ -1726,6 +1755,7 @@ function refreshPlayer(state = audio.state) {
     $('#player-artist').textContent = searching ? 'Ищем источник…' : transitioning ? 'Загружаем трек…' :
       state.blocked && state.mode!=='youtube' ? 'Нажми ▶, чтобы продолжить воспроизведение.' :
       (track?.artist || track?.album || 'Моя волна');
+    if(track && $('#player-artist').textContent===track.artist)$('#player-artist').innerHTML=artistText(track);
     const sourceEl = $('#player-source');
     sourceEl.hidden = !source || source === 'soundcloud';
     sourceEl.innerHTML = badge(source);
@@ -3524,6 +3554,8 @@ async function renderCommunityPage() {
         btn('Снять с публикации','unpublish-community','x',false,'data-id="'+storeTrack(item)+'"')+'</div></section>').join('') : rows(communityPageTracks,'community'))+
       (!communityPageTracks.length?'<p class="page-status">Пока нет треков.</p>':'');
     playScopes.community=communityPageTracks;
+    if(collection?.author)page.querySelector('.page-top h1').insertAdjacentHTML('afterend','<button type="button" class="playlist-author" title="Открыть профиль" data-view="'+
+      (collection.own?'profile"':'user" data-id="'+esc(collection.author.key)+'"')+'>'+icon('person')+'<span>'+esc(collection.author.nickname)+'</span></button>');
   } catch(error) {
     if(active()) {
       const url=playlist?playerPath('published-playlist',id):'';
@@ -4016,14 +4048,15 @@ function trackMenu(track,playlist) {
   if (dialog.open) dialog.close();
   dialog.innerHTML='<div class="track-sheet"><div class="sheet-hero"'+(art?' style="--sheet-art:url(&quot;'+esc(art)+'&quot;)"':'')+'>'+
     '<button class="icon-button soft sheet-close" data-action="close-dialog" aria-label="Закрыть">'+icon('x')+'</button>'+
-    '<div class="sheet-title"><strong>'+esc(track.title||'Без названия')+'</strong><span>'+esc(track.artist||'')+'</span><small class="sheet-heard" hidden></small></div></div>'+
+    '<div class="sheet-title"><strong>'+esc(track.title||'Без названия')+'</strong><span>'+artistText(track)+'</span><small class="sheet-heard" hidden></small></div></div>'+
     '<div class="sheet-actions">'+
       '<button type="button" class="sheet-action'+(isLiked?' active':'')+'" data-action="sheet-like" data-id="'+id+'" aria-pressed="'+isLiked+'" aria-label="'+(isLiked?'Убрать из лайков':'В лайки')+'">'+icon('heart')+'</button>'+
       '<button type="button" class="sheet-action" data-action="sheet-playlists" data-id="'+id+'" aria-label="Добавить в плейлист">'+icon('plus')+'</button>'+
       '<button type="button" class="sheet-action" data-action="sheet-share" data-id="'+id+'" aria-label="Поделиться">'+icon('link')+'</button></div>'+
     '<div class="sheet-list">'+
       sheetRow('wave','Волна по треку','Подборка похожего','wave-from-track','data-id="'+id+'"')+
-      (track.artist?sheetRow('person','Перейти к артисту',track.artist,'sheet-artist','data-id="'+id+'"'):'')+
+      (communityAudioUrl(track)?sheetRow('person','Профиль автора','','track-author','data-id="'+id+'"'):
+        track.artist?sheetRow('person','Перейти к артисту',track.artist,'sheet-artist','data-id="'+id+'"'):'')+
       sheetRow('lyrics','Текст песни','','lyrics','data-id="'+id+'"')+
       (rooms.active()?sheetRow('room','Добавить в комнату','В общую очередь','room-add','data-id="'+id+'"'):'')+
       sheetRow('list-music','Добавить в очередь','Сыграет следующим','queue-add','data-id="'+id+'"')+
@@ -5151,6 +5184,7 @@ document.addEventListener('click',async event => {
     }
     case 'sheet-playlists':if(track)playlistSheet([track],[track.title,track.artist].filter(Boolean).join(' · '));break;
     case 'sheet-share':if(track)shareTrack(track);break;
+    case 'track-author':if(track)openTrackAuthor(track.id.slice(6));break;
     case 'sheet-artist':
       if(!track?.artist)break;
       dialog.close();closeNow();
@@ -5365,7 +5399,7 @@ const textFields='textarea,[contenteditable],input:not([type=range],[type=checkb
 function escapeKey(target) {
   if (dialog.open || document.querySelector('dialog.year-review,dialog.year-ask')) return false;
   if (!$('#vibe-view').hidden) hideVibe();
-  else if (rooms.opened()) rooms.close();
+  else if (rooms.opened()) {if(!rooms.dismiss())rooms.close();}
   else if (!nowView.hidden) closeNow();
   else if (!$('#sound-panel').hidden) focusSound();
   else if (view.name === 'wave' && !$('#wave-settings').hidden) tuneWave();

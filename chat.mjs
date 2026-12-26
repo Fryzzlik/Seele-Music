@@ -130,6 +130,8 @@ export class ChatHub {
   async knock(from,to) {
     const theirs=((await this.storage.get('threads:'+to))||{})[from];
     if(theirs && !theirs.request)return 'ok';
+    // Удалил переписку, но знакомыми остались: новое сообщение придёт как обычно, а не запросом.
+    if(!theirs && (await this.storage.get('cleared:'+to+':'+from))?.known)return 'ok';
     if(((await this.storage.get('threads:'+from))||{})[to]?.request)return 'ok';
     if(await this.follows(to,from))return 'ok';
     // Об отказе не сообщаем: для отправителя запрос просто остаётся без ответа.
@@ -346,6 +348,26 @@ export class ChatHub {
         await this.refreshThreads(member.id);
         return;
       }
+      case 'clear': {
+        // Удалить переписку у себя. У собеседника она остаётся; когда удалили оба, стираем и сами сообщения.
+        const other=message.id;
+        if(typeof other!=='string' || !chatMemberPattern.test(other))return;
+        const threads=(await this.storage.get('threads:'+member.id))||{};
+        if(!Object.hasOwn(threads,other) || threads[other].request)return;
+        const known=!threads[other].pending;
+        delete threads[other];
+        await this.storage.put('threads:'+member.id,threads);
+        await this.storage.put('cleared:'+member.id+':'+other,{at:now,known});
+        const theirs=await this.storage.get('cleared:'+other+':'+member.id);
+        if(theirs) {
+          const old=await this.storage.list({prefix:'dm:'+chatPair(member.id,other)+':'});
+          const gone=[...old].filter(([,entry])=>entry.at<=Math.min(now,theirs.at)).map(([key])=>key);
+          for(let i=0;i<gone.length;i+=100)await this.storage.delete(gone.slice(i,i+100));
+        }
+        for(const own of this.socketsOf(member.id))this.send(own,{type:'cleared',id:other});
+        await this.refreshThreads(member.id);
+        return;
+      }
       case 'prefs': {
         await this.storage.put('prefs:'+member.id,{archiveHidden:message.archiveHidden===true});
         await this.refreshThreads(member.id);
@@ -376,7 +398,8 @@ export class ChatHub {
           const threads=(await this.storage.get('threads:'+member.id))||{};
           if(threads[other]?.unread){threads[other].unread=0;await this.storage.put('threads:'+member.id,threads);}
         }
-        this.send(socket,{type:'history',with:other,messages:[...found.values()].reverse(),ref:message.ref});
+        const cleared=(await this.storage.get('cleared:'+member.id+':'+other))?.at||0;
+        this.send(socket,{type:'history',with:other,messages:[...found.values()].reverse().filter(entry=>entry.at>cleared),ref:message.ref});
         return;
       }
       case 'share': {

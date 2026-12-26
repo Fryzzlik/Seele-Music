@@ -104,6 +104,18 @@ test('one account publishes audio and a playlist that another account can find a
   const replacement=await putCover(owner,Uint8Array.of(255,216,255,2,255,217));
   assert.equal((await replacement.json()).track.cover,path+'/cover?v=2');
   assert.equal((await request(path+'/audio')).status,401);
+  // Кто выложил: видно всем, кроме тех, от кого человек спрятался.
+  const author=async headers=>(await (await request(path,{headers})).json()).author;
+  const authorKey=(await author(listener)).key;
+  assert.equal((await request('/api/people/'+encodeURIComponent(authorKey),{headers:listener})).status,200);
+  const listener0=env.DB.prepare("SELECT account_id AS id FROM volna_listener_profiles WHERE handle='listener'").bind().first().id;
+  await env.DB.prepare('INSERT INTO seele_blocks(blocker,blocked,created) VALUES (?,?,1)').bind('owner',listener0).run();
+  assert.equal(await author(listener),undefined);
+  await env.DB.prepare('DELETE FROM seele_blocks').bind().run();
+  await env.DB.prepare("INSERT INTO seele_privacy(account_id,searchable) VALUES ('owner',0)").bind().run();
+  assert.equal(await author(listener),undefined);
+  assert.equal((await author(owner)).key,authorKey);
+  await env.DB.prepare("DELETE FROM seele_privacy WHERE account_id='owner'").bind().run();
   const stream=await request(path+'/audio',{headers:listener});
   assert.equal(stream.headers.get('Content-Type'),'audio/mpeg');
   assert.deepEqual(new Uint8Array(await stream.arrayBuffer()),audio);
@@ -115,7 +127,12 @@ test('one account publishes audio and a playlist that another account can find a
   assert.equal((await request(list,json('PUT',owner,{title:'Ночной сеанс',tracks:[track]}))).status,200);
   assert.equal((await request(list,json('PUT',listener,{title:'Чужой',tracks:[]}))).status,403);
   const playlists=await request('/api/community/search?type=playlists&q='+encodeURIComponent('ночной'),{headers:listener});
-  assert.equal((await playlists.json()).playlists[0].url,playerPath('published-playlist',listId));
+  const foundList=(await playlists.json()).playlists[0];
+  assert.equal(foundList.url,playerPath('published-playlist',listId));
+  assert.equal(foundList.author.key,authorKey);
+  assert.equal((await (await request(list,{headers:listener})).json()).playlist.author.key,authorKey);
+  const everywhere=await (await request('/api/search?type=playlists&sources=soundcloud,seele&q='+encodeURIComponent('ночной'),{headers:listener})).json();
+  assert.equal(everywhere.results.seele.playlists[0].author.key,authorKey);
   assert.equal((await (await request(list,{headers:listener})).json()).tracks[0].id,track.id);
   // Обложка плейлиста: ставит и убирает только автор, видят все, обновление публикации её не стирает.
   const coverPut=(headers,body)=>request(list+'/cover',{method:'PUT',headers:{...headers,Origin:origin},body});
