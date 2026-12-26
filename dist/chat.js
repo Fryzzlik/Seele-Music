@@ -112,7 +112,7 @@ export function createChat({toast, changed, visible}) {
   let outbox = [], outboxTimer = 0;
   let pongTimer = 0, openTimer = 0;
   const avatar = person =>
-    '<span class="room-avatar" style="--hue:' + hueOf(person?.name) + '">' + (person?.avatar ? '<img src="' + esc(person.avatar) + '" alt="" loading="lazy">' : esc((person?.name || '?').slice(0, 1).toUpperCase())) + '</span>';
+    '<span class="room-avatar" style="--hue:' + hueOf(person?.name) + '">' + (person?.avatar ? '<img src="' + esc(person.avatar) + '" alt="" decoding="sync">' : esc((person?.name || '?').slice(0, 1).toUpperCase())) + '</span>';
 
   function connect() {
     if (socket || typeof WebSocket !== 'function') return;

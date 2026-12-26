@@ -214,11 +214,12 @@ export function createPlaylistSync({list,replace,busy,hasRoom,limit,cover,setCov
     ready=true;
     for(const work of early.splice(0))work();
     schedule(0);
+    // Экономия запросов Cloudflare: свои правки уходят сразу (observe), чужие устройства сверяем при возврате в Seele и раз в 10 минут.
     const visible=wait=>{if(!document.hidden && Date.now()-last>=wait)schedule(0);};
     window.addEventListener('online',()=>schedule(0));
-    window.addEventListener('focus',()=>visible(5000));
-    document.addEventListener('visibilitychange',()=>visible(5000));
-    setInterval(()=>visible(55000),60000);
+    window.addEventListener('focus',()=>visible(60000));
+    document.addEventListener('visibilitychange',()=>visible(60000));
+    setInterval(()=>visible(595000),600000);
   }
   const later=work=>{if(ready)work();else early.push(work);};
   return {
@@ -227,7 +228,7 @@ export function createPlaylistSync({list,replace,busy,hasRoom,limit,cover,setCov
     observe() {
       if(!ready)return;
       clearTimeout(timer);
-      timer=setTimeout(()=>{if([...states.values()].some(state=>state.deleted) || list().some(dirty) || Date.now()-last>60000)sync();},1200);
+      timer=setTimeout(()=>{if([...states.values()].some(state=>state.deleted) || list().some(dirty))sync();},1200);
     },
     refresh:(wait=0)=>{if(Date.now()-last>=wait)schedule(0);},
     removed:id=>later(()=>{remember({...stateOf(id),base:null,deleted:true});schedule(400);}),

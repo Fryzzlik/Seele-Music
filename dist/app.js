@@ -15,7 +15,7 @@ import {createAudio} from './audio-225.js';
 import {communityAudioUrl,communityRequest,isCommunityCover,isGif,prepareCommunityCover,prepareGifCover,uploadCommunityTrack} from './community.js?v=3';
 import {cropImage} from './crop.js?v=2';
 import {createAndroidAudio} from './android-audio.js?v=4';
-import {watchWinterTheme,winterPreference,setWinterPreference} from './winter.js?v=2';
+import {watchWinterTheme,winterPreference,setWinterPreference} from './winter.js?v=3';
 import {playWinterChime} from './winter-sound.js?v=1';
 import {bindCredentialSettings} from './credentials.js';
 import {bindAccountSwitcher} from './accounts.js';
@@ -24,7 +24,7 @@ import {settingsIndex,settingsSection} from './settings-menu-4.js';
 import {createLastSession} from './last-session.js?v=2';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
-import {createRooms} from './rooms-24.js';
+import {createRooms} from './rooms-25.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute} from './routes-4.js';
@@ -39,7 +39,7 @@ import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from
 import {afterSorting,bindTrackOrder,cancelSorting,moveTrack,orderFiles,saveFilesOrder,sortingTracks} from './track-order.js?v=2';
 import {playlistCoverStorage} from './playlist-covers.js?v=1';
 import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save as storeData, browserProfile, playlistLimit, trackLimit} from './ui.js?v=50';
-import {createPlaylistSync} from './playlist-sync.js?v=1';
+import {createPlaylistSync} from './playlist-sync.js?v=2';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];

@@ -1,5 +1,18 @@
 const endpoint='/api/site/winter';
 const preferenceKey='seele.winter-theme';
+// Экономия запросов Cloudflare: ответ сайта общий для всех вкладок и действует полчаса.
+const siteKey='seele.winter-site';
+const siteFresh=30*60000;
+function readSite() {
+  try {
+    const saved=JSON.parse(localStorage.getItem(siteKey));
+    if(typeof saved?.enabled==='boolean' && saved.at<=Date.now())return saved;
+  } catch {}
+  return null;
+}
+function saveSite(enabled) {
+  try {localStorage.setItem(siteKey,JSON.stringify({enabled,at:Date.now()}));} catch {}
+}
 let siteWinterEnabled=false;
 let personalWinterEnabled=true;
 try {personalWinterEnabled=localStorage.getItem(preferenceKey)!=='off';} catch {}
@@ -10,7 +23,9 @@ async function winterRequest(enabled) {
   }:{};
   const response=await fetch(endpoint,options);
   if(!response.ok)throw new Error('winter_theme_unavailable');
-  return (await response.json()).enabled===true;
+  const current=(await response.json()).enabled===true;
+  saveSite(current);
+  return current;
 }
 
 function showWinter() {
@@ -37,6 +52,11 @@ export function watchWinterTheme() {
   });
   async function refresh() {
     if(document.hidden || !navigator.onLine || Date.now()-updatedAt<30000)return;
+    const saved=readSite();
+    if(saved) {
+      if(siteWinterEnabled!==saved.enabled){siteWinterEnabled=saved.enabled;showWinter();}
+      if(Date.now()-saved.at<siteFresh)return;
+    }
     updatedAt=Date.now();
     const request=latest=Symbol();
     try {

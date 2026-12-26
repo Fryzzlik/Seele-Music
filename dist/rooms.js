@@ -2,7 +2,7 @@
 // Сервер хранит общую очередь и решает, что играет и с какой секунды. Этот модуль показывает панель комнаты
 // и подстраивает плеер под комнату через hooks из app.js (сам звук он не трогает).
 import {icon, iconPaths, escape as esc} from './ui.js?v=50';
-import {createChat, hueOf, continues} from './chat-21.js';
+import {createChat, hueOf, continues} from './chat-22.js';
 import {badge} from './premium-ui-201.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 
@@ -366,7 +366,7 @@ export function createRooms(hooks) {
   document.addEventListener('pointerdown', event => { pressedOutside = !panel.hidden && empty(event.target); }, true);
   document.addEventListener('click', event => { if (pressedOutside && !panel.hidden && empty(event.target)) close(); pressedOutside = false; });
   const avatar = (person, size = '') =>
-    '<span class="room-avatar' + size + '" style="--hue:' + hueOf(person?.name) + '">' + (person?.avatar ? '<img src="' + esc(person.avatar) + '" alt="" loading="lazy">' : esc((person?.name || '?').slice(0, 1).toUpperCase())) + '</span>';
+    '<span class="room-avatar' + size + '" style="--hue:' + hueOf(person?.name) + '">' + (person?.avatar ? '<img src="' + esc(person.avatar) + '" alt="" decoding="sync">' : esc((person?.name || '?').slice(0, 1).toUpperCase())) + '</span>';
   const cover = track => {
     const art = track?.cover ? hooks.artUrl(track.cover) : '';
     return '<span class="room-cover">' + (art ? '<img src="' + esc(art) + '" alt="" loading="lazy">' : icon('music')) + '</span>';
@@ -521,6 +521,8 @@ export function createRooms(hooks) {
     const at = sectionOrder.indexOf(section);
     return '<div class="room-sections" role="tablist" style="--at:' + at + (from === null ? '' : ';--from:' + from) + '"' + (from === null ? '' : ' data-move') + '>' + part('direct', 'Личные', talk.directUnread()) + part('global', 'Общий чат', talk.globalUnread()) + part('room', 'Комната', unread) + '</div>';
   }
+  // Загруженные картинки панели: сайт не разрешает браузеру хранить аватарки, и новая качалась бы заново.
+  const pictures = new Map();
   function render() {
     const badge = button.querySelector('.room-badge');
     const total = unread + talk.unread();
@@ -548,7 +550,19 @@ export function createRooms(hooks) {
     const before = shownSection === null || shownSection === section ? null : sectionOrder.indexOf(shownSection);
     shownSection = section;
     const enter = before === null ? '' : ' data-enter="' + (sectionOrder.indexOf(section) > before ? 'right' : 'left') + '"';
+    // Уже загруженные картинки переносим в новую разметку: созданные заново моргали на один кадр.
+    for (const image of panel.querySelectorAll('img')) if (image.complete && image.naturalWidth) {
+      const key = image.outerHTML, same = pictures.get(key) || [];
+      pictures.delete(key);
+      if (!same.includes(image)) same.push(image);
+      pictures.set(key, same.slice(-20));
+    }
+    while (pictures.size > 80) pictures.delete(pictures.keys().next().value);
     panel.innerHTML = '<div class="room-inner"' + (enter || (section === 'direct' ? talk.slideView() : '')) + '>' + sectionsView(before) + body + '</div>';
+    for (const image of panel.querySelectorAll('img')) {
+      const ready = pictures.get(image.outerHTML)?.find(item => !item.isConnected);
+      if (ready) image.replaceWith(ready);
+    }
     for (const [name, value] of Object.entries(drafts)) { const field = panel.querySelector('[name="' + name + '"]'); if (field) field.value = value; }
     for (const [name, value] of checks) { const field = panel.querySelector('[name="' + name + '"]'); if (field) field.checked = value; }
     if (listTop && before === null && section === 'direct' && talk.steady()) panel.querySelector('.room-inner').scrollTop = listTop;
