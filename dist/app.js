@@ -3512,6 +3512,30 @@ async function pickedPlaylistCover(file) {
   return isGif(file)?prepareGifCover(file):await prepareCommunityCover(file,image=>cropImage(dialog,image,{ratio:1,title:'Выбери часть фото',
     note:'Двигай фото и приближай. На обложке останется то, что в квадрате.'}))||undefined;
 }
+// Выбор обложки внутри другого окна: показывает её сразу, а сохраняет уже само окно.
+function playlistCoverPicker(box,locked=()=>false) {
+  const input=box.querySelector('input[type="file"]'), preview=box.querySelector('.cover'), status=box.querySelector('[role="status"]');
+  const picker={image:null,busy:false};
+  let url='';
+  for(const button of box.querySelectorAll('[data-pick]'))button.addEventListener('click',()=>input.click());
+  dialog.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});
+  input.addEventListener('change',async()=>{
+    const file=input.files[0];
+    input.value='';
+    if(!file || picker.busy || locked())return;
+    picker.busy=true;status.textContent='';
+    try {
+      const image=await pickedPlaylistCover(file);
+      if(!image || !box.isConnected || !dialog.open)return;
+      picker.image=image;
+      URL.revokeObjectURL(url);
+      url=URL.createObjectURL(image);
+      preview.innerHTML=icon('music')+'<img alt="" src="'+esc(url)+'">';
+    } catch {status.textContent=wrongPlaylistCover;}
+    finally {picker.busy=false;}
+  });
+  return picker;
+}
 // Окно обложки плейлиста: превью, выбор фото с кадрированием и сброс.
 // current — что показать сейчас, note — кто её увидит, save(картинка или null) сохраняет.
 function playlistCoverDialog({current,custom,note,save:saveCover}) {
@@ -3665,30 +3689,12 @@ function publishLocalPlaylist(playlist) {
     '<p role="status"></p><input type="file" accept="image/*" hidden>'+
     '<div class="form-actions"><button type="button" class="outline-button" data-pick>Фото или гифка</button>'+btn('Опубликовать','confirm-publish-playlist','link',true)+'</div></div>');
   // Обложку выбирают прямо здесь; сохраняется она вместе с публикацией.
-  const box=dialog.querySelector('.playlist-cover-edit'), input=box.querySelector('input'), preview=box.querySelector('.cover');
-  let chosen=null, chosenUrl='', picking=false;
-  for(const button of box.querySelectorAll('[data-pick]'))button.addEventListener('click',()=>input.click());
-  dialog.addEventListener('close',()=>URL.revokeObjectURL(chosenUrl),{once:true});
-  input.addEventListener('change',async()=>{
-    const file=input.files[0], status=box.querySelector('[role="status"]');
-    input.value='';
-    if(!file || picking || changingPlaylists.has(playlist.id))return;
-    picking=true;status.textContent='';
-    try {
-      const image=await pickedPlaylistCover(file);
-      if(!image || !box.isConnected || !dialog.open)return;
-      chosen=image;
-      URL.revokeObjectURL(chosenUrl);
-      chosenUrl=URL.createObjectURL(image);
-      preview.innerHTML=icon('music')+'<img alt="" src="'+esc(chosenUrl)+'">';
-    } catch {status.textContent=wrongPlaylistCover;}
-    finally {picking=false;}
-  });
+  const picker=playlistCoverPicker(dialog.querySelector('.playlist-cover-edit'),()=>changingPlaylists.has(playlist.id));
   const current=dialog.querySelector('[data-action="confirm-publish-playlist"]');
   current.addEventListener('click',async()=>{
     const status=dialog.querySelector('[role="status"]');
     if(tracks.length>80){status.textContent='В публичном плейлисте может быть до 80 треков.';return;}
-    if(picking)return;
+    if(picker.busy)return;
     current.disabled=true;
     status.textContent='Сохраняем…';
     changingPlaylists.add(playlist.id);
@@ -3700,9 +3706,9 @@ function publishLocalPlaylist(playlist) {
       save(data);
       await loadedPlaylistCovers;
       const key=ownCoverKey(playlist);
-      if(chosen) {
-        await playlistCovers.set(key,chosen).catch(()=>{});
-        showPlaylistCover(key,chosen);
+      if(picker.image) {
+        await playlistCovers.set(key,picker.image).catch(()=>{});
+        showPlaylistCover(key,picker.image);
         refreshNav();
       }
       const image=playlistCoverImages.get(key);
@@ -3759,16 +3765,25 @@ function deletePlaylist(id) {
 }
 function newPlaylist(tracks=[],suggestedName='') {
   if(data.playlists.length>=playlistLimit) {toast('Достигнут лимит плейлистов.');return;}
-  modal('Новый плейлист','<form id="playlist-form"><label>Название<input class="field" id="playlist-name" maxlength="60" required placeholder="Например, Ночной город" value="'+esc(suggestedName.slice(0,60))+'"></label>' +
+  modal('Новый плейлист','<form id="playlist-form"><div class="playlist-cover-edit new-playlist-cover">'+
+    '<button type="button" class="cover" data-pick aria-label="Выбрать фото или гифку">'+icon('music')+'</button>'+
+    '<button type="button" class="outline-button" data-pick>Фото или гифка</button><p role="status"></p><input type="file" accept="image/*" hidden></div><label>Название<input class="field" id="playlist-name" maxlength="60" required placeholder="Например, Ночной город" value="'+esc(suggestedName.slice(0,60))+'"></label>' +
     '<div class="form-actions"><button type="button" class="outline-button" data-action="close-dialog">Отмена</button><button class="primary-button">Создать</button></div></form>');
+  const picker=playlistCoverPicker(dialog.querySelector('.playlist-cover-edit'));
   $('#playlist-name').focus();
   $('#playlist-form').addEventListener('submit',event => {
     event.preventDefault();
+    if(picker.busy)return;
     const name = $('#playlist-name').value.trim();
     if (!name) return;
     const id = crypto.randomUUID();
     data.playlists.push({id,name,tracks:tracks.slice(0,trackLimit)});
     save(data);
+    if(picker.image) {
+      const key=ownCoverKey({id});
+      showPlaylistCover(key,picker.image);
+      playlistCovers.set(key,picker.image).catch(()=>toast('Не удалось сохранить обложку плейлиста.'));
+    }
     dialog.close();
     go('playlist',id);
     toast('Плейлист создан');

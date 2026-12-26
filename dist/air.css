@@ -72,3 +72,7 @@ html{background:var(--bg);scrollbar-color:#585b62 var(--bg)}body{position:relati
 .playlist-cover-edit p{margin:0}
 .playlist-cover-edit .form-actions{width:100%;justify-content:center}
 @media(max-width:640px){.playlist-heading .own-cover{width:84px}.own-cover-edit{right:4px;bottom:4px;width:24px;height:24px}.own-cover .own-cover-edit svg{width:12px;height:12px}}
+/* Обложка в окне нового плейлиста */
+.new-playlist-cover{gap:10px;margin-bottom:14px}
+.new-playlist-cover>.cover{width:128px}
+.new-playlist-cover p:empty{display:none}
