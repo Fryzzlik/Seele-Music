@@ -165,11 +165,14 @@
   :root[data-winter] #wave-view .hero h1{font-size:calc(clamp(28px,8vw,46px) * var(--text-scale))}
   :root[data-winter] #wave-view .visual-stage{
     grid-column:1;grid-row:1;min-height:0;
-    height:calc(clamp(194px,59vw,283px) * var(--orb-size,1));
+    --stage-height:clamp(194px,59vw,283px);
+    height:calc(var(--stage-height) * var(--orb-size,1));
   }
   :root[data-winter] #wave-view .visual-stage .wave-object{
-    inset:2px 0;
-    transform:none;
+    /* Размер меняет саму фигуру, а место под неё растёт следом, чтобы она не закрывала текст. */
+    inset:50% 0 auto;
+    height:calc(var(--stage-height) - 4px);
+    transform:translateY(-50%) scale(var(--orb-size,1));
   }
   :root[data-winter] .winter-trees{grid-column:1;grid-row:2;justify-self:end;width:clamp(78px,24vw,124px);margin-top:clamp(-46px,-9vw,-28px);z-index:1}
   :root[data-winter] #wave-view .hero[data-visual="none"]{grid-template-rows:auto}
