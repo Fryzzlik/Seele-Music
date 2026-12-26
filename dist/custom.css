@@ -59,7 +59,7 @@
 @media(min-width:641px){
   :root[data-align="center"] #wave-view .hero{position:relative}
   :root[data-align="center"] #wave-view .visual-stage{position:absolute;inset:0;grid-column:1;min-height:0;z-index:-1;opacity:.35}
-  :root[data-align="center"] #wave-view .winter-trees{position:absolute;right:clamp(16px,3vw,40px);bottom:clamp(16px,2vw,28px);width:clamp(56px,8vw,108px)}
+  :root[data-align="center"] #wave-view .winter-trees{position:absolute;right:clamp(16px,3vw,40px);bottom:clamp(16px,2vw,28px);width:clamp(88px,13vw,180px)}
 }
 
 /* Liquid Glass: плотная подложка под доком и плеером. --dock-fill и --player-fill: 1 = непрозрачные (ползунок на 0%), 0 = обычное стекло */

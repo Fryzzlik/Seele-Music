@@ -6,7 +6,7 @@
   --winter-glow:color-mix(in srgb,var(--accent2,var(--accent)),transparent 80%);
   --winter-surface:color-mix(in srgb,var(--winter-tint) calc(26% + 45% * var(--surface-opacity,.75)),transparent);
   display:grid;
-  grid-template-columns:minmax(0,1.08fr) minmax(0,1fr) clamp(56px,8vw,108px);
+  grid-template-columns:minmax(0,1.08fr) minmax(0,1fr) clamp(88px,13vw,180px);
   gap:clamp(8px,1.35vw,22px);
   align-items:center;
   padding:clamp(22px,3vw,40px) var(--winter-padding);
@@ -171,7 +171,7 @@
     inset:2px 0;
     transform:none;
   }
-  :root[data-winter] .winter-trees{grid-column:1;grid-row:2;justify-self:end;width:clamp(40px,12vw,60px)}
+  :root[data-winter] .winter-trees{grid-column:1;grid-row:2;justify-self:end;width:clamp(78px,24vw,124px);margin-top:clamp(-46px,-9vw,-28px);z-index:1}
   :root[data-winter] #wave-view .hero[data-visual="none"]{grid-template-rows:auto}
   :root[data-winter] #wave-view .hero[data-visual="none"] .hero-content{grid-row:1}
   :root[data-winter] #wave-view .hero[data-visual="none"] .winter-trees{display:none}

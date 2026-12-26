@@ -36,18 +36,53 @@ export function rotationMatrix([x,y,z,w]) {
   ];
 }
 export function bindVisualRotation(stage,grab,getStyle,save) {
-  let pointer=null;
+  const still=matchMedia('(prefers-reduced-motion: reduce)');
+  let pointer=null, trail=[], spin=0;
   function move(dx,dy) {
     const rotations = getStyle().visualRotation;
     const device = rotationDevice();
     rotations[device] = rotateBy(rotations[device],dx,dy);
   }
+  // После быстрого рывка фигура крутится дальше и плавно останавливается.
+  function stopSpin() {
+    if(!spin)return;
+    cancelAnimationFrame(spin);
+    spin=0;
+    save();
+  }
+  function coast(time) {
+    trail=trail.filter(step=>time-step.time<90);
+    const span=Math.max(30,time-(trail[0]?.time ?? time)+16);
+    let vx=0,vy=0;
+    for(const step of trail){vx+=step.dx/span;vy+=step.dy/span;}
+    trail=[];
+    const speed=Math.hypot(vx,vy);
+    // Скорость в радианах за миллисекунду. Медленное движение просто останавливаем.
+    if(still.matches || speed<.0006)return false;
+    const limit=Math.min(1,.016/speed);
+    vx*=limit;vy*=limit;
+    let last=performance.now();
+    const turn=now=>{
+      const passed=Math.min(50,Math.max(0,now-last));
+      last=now;
+      move(vx*passed,vy*passed);
+      const slow=Math.exp(-passed/900);
+      vx*=slow;vy*=slow;
+      if(Math.hypot(vx,vy)<.00004){spin=0;save();}
+      else spin=requestAnimationFrame(turn);
+    };
+    spin=requestAnimationFrame(turn);
+    return true;
+  }
   function reset() {
+    stopSpin();
     getStyle().visualRotation[rotationDevice()]=identity();
     save();
   }
   grab.addEventListener('pointerdown',event=>{
     if(!event.isPrimary || event.button!==0 || pointer)return;
+    stopSpin();
+    trail=[];
     pointer={id:event.pointerId,x:event.clientX,y:event.clientY,changed:false};
     grab.setPointerCapture(event.pointerId);
     stage.classList.add('dragging');
@@ -59,13 +94,15 @@ export function bindVisualRotation(stage,grab,getStyle,save) {
     const dy=event.clientY-pointer.y;
     if(!dx&&!dy)return;
     move(dx*rate,dy*rate);
+    trail.push({time:event.timeStamp,dx:dx*rate,dy:dy*rate});
+    if(trail.length>40)trail.shift();
     pointer.x=event.clientX;
     pointer.y=event.clientY;
     pointer.changed=true;
   });
   function finish(event) {
     if(pointer?.id!==event.pointerId)return;
-    if(pointer.changed)save();
+    if(pointer.changed && !(event.type==='pointerup' && coast(event.timeStamp)))save();
     pointer=null;
     stage.classList.remove('dragging');
   }
@@ -77,6 +114,7 @@ export function bindVisualRotation(stage,grab,getStyle,save) {
     event.preventDefault();
     event.stopPropagation();
     if(!direction){reset();return;}
+    stopSpin();
     const step=(event.shiftKey?22:7)*Math.PI/180;
     move(direction[0]*step,direction[1]*step);
     save();

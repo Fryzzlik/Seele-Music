@@ -9,6 +9,7 @@
 .catalog-section .catalog-grid{grid-template-columns:repeat(auto-fit,minmax(min(135px,45%),1fr))}
 .community-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
 .community-heading{display:flex;align-items:center;gap:8px;min-height:36px;padding:0;text-align:start;font-weight:inherit}
+.community-heading [data-i]{display:grid}
 .community-heading svg{width:16px;height:16px;color:var(--muted)}
 .community-heading[aria-expanded="true"] svg{transform:rotate(90deg)}
 @media(max-width:850px){.community-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}

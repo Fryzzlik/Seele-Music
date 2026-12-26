@@ -1,4 +1,4 @@
-import {checkedStyle} from './design.js?v=27';
+import {checkedStyle} from './design.js?v=28';
 
 export const iconPaths = {
   'shield':'<path d="M12 3 5 6v5c0 4.4 3 8.3 7 10 4-1.7 7-5.6 7-10V6Z"/><path d="m9 12 2 2 4-4"/>',
@@ -146,7 +146,7 @@ export function checkedData(raw = {}) {
     likedPlaylists:(Array.isArray(safe.likedPlaylists)?safe.likedPlaylists:[]).filter(p=>
       typeof p?.url==='string' && p.url.length<=1400 && typeof p.name==='string').slice(0,150)
       .map(p=>({url:p.url,name:p.name.slice(0,120)})),
-    communityCollapsed:{tracks:bool(safe.communityCollapsed?.tracks),playlists:bool(safe.communityCollapsed?.playlists)},
+    communityCollapsed:{tracks:bool(safe.communityCollapsed?.tracks),playlists:bool(safe.communityCollapsed?.playlists),history:bool(safe.communityCollapsed?.history)},
     wave:{
       mood:Object.hasOwn(legends.mood.choices,safe.wave?.mood) ? safe.wave.mood : 'chill',
       taste:Object.hasOwn(legends.taste.choices,safe.wave?.taste) ? safe.wave.taste : 'fresh',

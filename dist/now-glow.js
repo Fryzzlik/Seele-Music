@@ -75,7 +75,7 @@ export function createNowGlow({box,active,accent}) {
   function draw(now) {
     if(!colors || !resize())return;
     const {width,height}=canvas;
-    const time=now/1000+offset;
+    const time=now/1500+offset; // в 1,5 раза медленнее, чем периоды в таблице капель
     const unit=Math.min(Math.max(width,height*.55),height);
     const placed=drops.map(drop=>{
       const radius=drop.r*unit*(1+.12*Math.sin(time*TAU/13+drop.at*3));

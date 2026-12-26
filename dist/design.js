@@ -1,4 +1,4 @@
-import {visualRotations} from './drag.js?v=4';
+import {visualRotations} from './drag.js?v=5';
 
 export const styleChoices = {
   background:{forest:'Зимний парк',gradient:'Градиент',cover:'Обложка трека',solid:'Сплошной фон',custom:'Своя картинка'},
