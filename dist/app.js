@@ -2,11 +2,11 @@ import catalog from './catalog.js?v=2';
 import {createLikesSync} from './likes-sync.js?v=29';
 import {tasteProfile,wavePlan,orderWave,waveModes,waveLanguage,trackLanguage,artistOf,matchesWave,waveMoodEvidence} from './taste.js?v=11';
 import {previewBpm} from './wave-tempo.js';
-import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets,clearKeys,clearLook} from './design-30.js';
-import {startVisualizer} from './visual.js?v=10';
+import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets,clearKeys,clearLook} from './design-31.js';
+import {startVisualizer} from './visual.js?v=11';
 import {createNowGlow} from './now-glow.js?v=2';
 import {liteMode,setLiteMode,watchSpeed} from './lite.js?v=1';
-import {bindVisualRotation,phoneViewport} from './drag.js?v=5';
+import {bindVisualRotation,phoneViewport} from './drag.js?v=6';
 import {searchTypes,groupedTracks,recentQuery} from './phone.js?v=9';
 import {blankCatalog,entityLabels,combineSearch,searchCatalog,searchCatalogGroup,searchPlan,searchQuery} from './catalog-search.js?v=19';
 import {platforms, normalize, trackKey, sameTrack, trackQuery, rank, bestMatch, urlValue, readLink, json, supportedTrack, providerSearch,
@@ -24,7 +24,7 @@ import {settingsIndex,settingsSection} from './settings-menu-4.js';
 import {createLastSession} from './last-session.js?v=2';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
-import {createRooms} from './rooms-21.js';
+import {createRooms} from './rooms-22.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute} from './routes-4.js';
@@ -38,7 +38,7 @@ import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-209.js';
 import {afterSorting,bindTrackOrder,cancelSorting,moveTrack,orderFiles,saveFilesOrder,sortingTracks} from './track-order.js?v=2';
 import {playlistCoverStorage} from './playlist-covers.js?v=1';
-import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save as storeData, browserProfile, playlistLimit, trackLimit} from './ui.js?v=48';
+import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save as storeData, browserProfile, playlistLimit, trackLimit} from './ui.js?v=49';
 import {createPlaylistSync} from './playlist-sync.js?v=1';
 
 const $ = selector => document.querySelector(selector);

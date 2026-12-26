@@ -66,7 +66,7 @@ export function bindVisualRotation(stage,grab,getStyle,save) {
       const passed=Math.min(50,Math.max(0,now-last));
       last=now;
       move(vx*passed,vy*passed);
-      const slow=Math.exp(-passed/900);
+      const slow=Math.exp(-passed/420);
       vx*=slow;vy*=slow;
       if(Math.hypot(vx,vy)<.00004){spin=0;save();}
       else spin=requestAnimationFrame(turn);
