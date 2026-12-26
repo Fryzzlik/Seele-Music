@@ -769,11 +769,14 @@ const authorText=item=>item?.author?'<span class="author-link" data-author-key="
 const trackAuthors=new Map();
 async function openTrackAuthor(id) {
   if(!trackAuthors.has(id)) {
+    // На мобильной сети ответ идёт дольше: сразу видно, что нажатие сработало.
+    const slow=setTimeout(()=>toast('Открываем профиль…'),250);
     try {
       const {track,author}=await communityRequest('tracks/'+id);
       if(!author){toast('Автор скрыл свой профиль');return;}
       trackAuthors.set(id,track.own?'':author.key);
     } catch(error) {toast(error.message==='not_found'?'Публикация недоступна':'Не удалось открыть профиль автора');return;}
+    finally {clearTimeout(slow);}
   }
   openAuthor(trackAuthors.get(id));
 }
@@ -782,8 +785,16 @@ function openAuthor(key) {
   if(!nowView.hidden)closeNow();
   if(key)go('user',key);else go('profile');
 }
+// Имя автора мелкое, пальцем по нему трудно попасть: на телефоне засчитываем и касание рядом с ним.
+function nearAuthor(event) {
+  if(!phoneViewport.matches || !event.detail)return null;
+  const link=event.target.closest?.('button,.now-meta,.sheet-title')?.querySelector('.author-link');
+  if(!link)return null;
+  const box=link.getBoundingClientRect(),x=event.clientX,y=event.clientY;
+  return x>=box.left-12 && x<=box.right+24 && y>=box.top-3 && y<=box.bottom+16?link:null;
+}
 document.addEventListener('click',event=>{
-  const link=event.target.closest?.('.author-link');
+  const link=event.target.closest?.('.author-link')||nearAuthor(event);
   // В маленьком плеере на телефоне нажатие открывает сам плеер: имя там слишком мелкое, легко промахнуться.
   if(!link || event.defaultPrevented || phoneViewport.matches && link.closest('.player'))return;
   event.preventDefault();event.stopPropagation();

@@ -30,3 +30,5 @@
   .catalog-section>header h2{font-size:1.125rem}
 }
 .spotify-search-link { width: fit-content; margin: 5px 0 9px; }
+/* Телефон: у имени автора в плеере и в меню трека стрелка — видно, что оно открывает профиль. */
+@media(max-width:820px){:is(.now-meta,.sheet-title) .author-link::after{content:"";display:inline-block;width:.42em;height:.42em;margin:0 .15em .12em .4em;border:solid currentColor;border-width:1.5px 1.5px 0 0;border-radius:1px;transform:rotate(45deg);opacity:.7}.author-link:active{opacity:.6}}
