@@ -140,7 +140,9 @@ export function checkedData(raw = {}) {
     rejectedTracks:safeTracks(safe.rejectedTracks).slice(0,500),
     playlists:(Array.isArray(safe.playlists) ? safe.playlists : []).filter(p => typeof p?.name === 'string' && typeof p?.id === 'string').slice(0,playlistLimit)
       .map(p => ({id:p.id.slice(0,100),name:p.name.slice(0,60),tracks:safeTracks(p.tracks),
-        ...(typeof p.publicId==='string' && /^[a-f0-9-]{36}$/.test(p.publicId)?{publicId:p.publicId,published:p.published===true}:{})})),
+        ...(typeof p.publicId==='string' && /^[a-f0-9-]{36}$/.test(p.publicId)?{publicId:p.publicId,published:p.published===true}:{}),
+        // Версия плейлиста в аккаунте: по ней видно, поменяли ли его на другом устройстве.
+        ...(Number.isSafeInteger(p.rev) && p.rev>0?{rev:p.rev}:{})})),
     likedPlaylists:(Array.isArray(safe.likedPlaylists)?safe.likedPlaylists:[]).filter(p=>
       typeof p?.url==='string' && p.url.length<=1400 && typeof p.name==='string').slice(0,150)
       .map(p=>({url:p.url,name:p.name.slice(0,120)})),

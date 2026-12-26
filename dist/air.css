@@ -78,7 +78,9 @@ html{background:var(--bg);scrollbar-color:#585b62 var(--bg)}body{position:relati
 .new-playlist-cover p:empty{display:none}
 /* «Сделать публичным»: цвет темы, чтобы было видно и на странице, и в меню */
 #page-view .page-tools .outline-button[data-accent]{background:rgba(var(--accent-rgb),.24);color:var(--text);font-weight:700}
-#page-view .page-tools .outline-button[data-accent]:hover{background:rgba(var(--accent-rgb),.36)}
+#page-view .page-tools .outline-button[data-accent]:hover{background:rgba(var(--accent-rgb),.36);transform:translateY(-1px) scale(1.03);box-shadow:0 10px 34px rgba(var(--accent-rgb),.3)}
+#page-view .page-tools :is(.primary-button,.outline-button[data-accent]){transition:transform .25s var(--ease-out),scale .17s var(--ease-out),box-shadow .25s,background-color .18s,filter .25s}
+@media(prefers-reduced-motion:reduce){#page-view .page-tools :is(.primary-button,.outline-button[data-accent]){transition:none}#page-view .page-tools .outline-button[data-accent]:hover{transform:none}}
 .sheet-row[data-accent]{margin-bottom:6px;background:rgba(var(--accent-rgb),.2)}
 .sheet-row[data-accent]:hover{background:rgba(var(--accent-rgb),.32)}
 @media(max-width:640px){#page-view .page-tools .outline-button[data-accent]{order:1;flex:1 1 100%;justify-content:center}}

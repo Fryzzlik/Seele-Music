@@ -176,6 +176,13 @@
       "when": 1799020800000,
       "tag": "0040_playlist_covers",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1799107200000,
+      "tag": "0041_account_playlists",
+      "breakpoints": true
     }
   ]
 }

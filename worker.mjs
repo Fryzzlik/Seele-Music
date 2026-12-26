@@ -54,7 +54,7 @@ async function recapPage(request,token,env,language) {
     '<meta name="theme-color" content="'+(data?.year===2026?'#0e8f4a':'#3454f5')+'"><meta name="robots" content="noindex"><title>'+title+'</title><meta property="og:title" content="'+title+'"><meta property="og:site_name" content="Seele">'+
     '<meta property="og:image" content="https://seele-music.cc/assets/icon-192.png?v=3"><link rel="icon" type="image/png" href="/assets/icon-192-round.png?v=4">'+styles+
     '</head><body class="recap-page"'+(data?' data-review="'+data.year+'"':'')+'><main id="recap"></main><script type="application/json" id="recap-data">'+JSON.stringify(data).replaceAll("<","\\u003c")+'</script>'+
-    '<script type="module" src="./_/'+language+'/recap.js?v=5"></script></body></html>';
+    '<script type="module" src="./_/'+language+'/recap.js?v=6"></script></body></html>';
   return new Response(request.method==='HEAD'?null:html,{status:data?200:404,headers:{...accountHeaders,'Content-Type':'text/html; charset=utf-8','Content-Language':language,'Vary':'Cookie','Referrer-Policy':'strict-origin-when-cross-origin'}});
 }
 const seeleApp = {
@@ -111,6 +111,7 @@ const seeleApp = {
         if(path==='/api/auth/two-step')return await emailTwoStepSettings(request,url,env,account);
         if(path==='/api/auth/credentials')return await accountCredentials(request,url,env,account);
         if(path==='/api/admin/creator-badge')return await setCreatorBadge(request,url,env,account);
+        if(path==='/api/account/playlists' || path.startsWith('/api/account/playlists/'))return await accountPlaylists(request,url,env.DB,account);
         if(path.startsWith('/api/community/'))return await communityApi(request,url,env.DB,account,env.VOLNA_INVITE_SECRET);
         if(path==='/api/devices/socket')return await deviceSocket(request,url,env,account);
         if(path==='/api/chat/socket')return await chatSocket(request,url,env,account);

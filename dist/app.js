@@ -22,7 +22,7 @@ import {settingsIndex,settingsSection} from './settings-menu-4.js';
 import {createLastSession} from './last-session.js?v=2';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
-import {createRooms} from './rooms-18.js';
+import {createRooms} from './rooms-19.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute} from './routes-4.js';
@@ -36,7 +36,8 @@ import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-209.js';
 import {afterSorting,bindTrackOrder,cancelSorting,moveTrack,orderFiles,saveFilesOrder,sortingTracks} from './track-order.js?v=2';
 import {playlistCoverStorage} from './playlist-covers.js?v=1';
-import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save, browserProfile, playlistLimit, trackLimit} from './ui.js?v=45';
+import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save as storeData, browserProfile, playlistLimit, trackLimit} from './ui.js?v=46';
+import {createPlaylistSync} from './playlist-sync.js?v=1';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -53,6 +54,12 @@ const ownCoverKey=playlist=>'own:'+playlist.id;
 const offlineMode=!!document.querySelector('meta[name="seele-offline"]');
 const useSectionUrls=!offlineMode && /^https?:$/.test(location.protocol);
 let ownHandle='';
+let playlistSync=null;
+// Любое сохранение плеера заодно сверяет плейлисты с аккаунтом.
+function save(value) {
+  storeData(value);
+  playlistSync?.observe();
+}
 const visibleTracks = list => list.map(supportedTrack).filter(Boolean);
 let accountState={status:'syncing',account:null};
 let settleInitialLikes;
@@ -564,6 +571,7 @@ function go(name,id = '',focus = false,method='pushState') {
     window.scrollTo(0,0);
   }
   document.documentElement.dataset.view=name;
+  if(changed && ['library','playlist'].includes(name))playlistSync?.refresh(10000);
   $('#wave-view').hidden = name !== 'wave';
   page.hidden = name === 'wave';
   refreshNav();
@@ -3593,6 +3601,7 @@ async function editOwnPlaylistCover(playlist) {
       await playlistCovers.set(key,image);
       if(!data.playlists.includes(playlist)){await playlistCovers.set(key,null);return;}
       showPlaylistCover(key,image);
+      playlistSync?.coverChanged(playlist.id,image);
       let shared=true;
       if(playlist.published)shared=await sharePlaylistCover(playlist,image).then(()=>true,error=>error.message==='cover_quota'?'full':false);
       refreshNav();renderPage();
@@ -3711,6 +3720,7 @@ function publishLocalPlaylist(playlist) {
       if(picker.image) {
         await playlistCovers.set(key,picker.image).catch(()=>{});
         showPlaylistCover(key,picker.image);
+        playlistSync?.coverChanged(playlist.id,picker.image);
         refreshNav();
       }
       const image=playlistCoverImages.get(key);
@@ -3749,6 +3759,7 @@ function deletePlaylist(id) {
       if(local) {
         data.playlists=data.playlists.filter(item=>item.id!==local.id);
         removePlaylistCover(ownCoverKey(local)).catch(()=>{});
+        playlistSync?.removed(local.id);
       }
       if(publication) {
         const url=playerPath('published-playlist',publication);
@@ -3784,6 +3795,7 @@ function newPlaylist(tracks=[],suggestedName='') {
     if(picker.image) {
       const key=ownCoverKey({id});
       showPlaylistCover(key,picker.image);
+      playlistSync?.coverChanged(id,picker.image);
       playlistCovers.set(key,picker.image).catch(()=>toast('Не удалось сохранить обложку плейлиста.'));
     }
     dialog.close();
@@ -4408,6 +4420,7 @@ async function restorePlaylistCovers(covers) {
     const image=new Blob([Uint8Array.from(atob(text.split(',')[1]),char=>char.charCodeAt(0))],{type:text.startsWith('data:image/gif')?'image/gif':'image/jpeg'});
     await playlistCovers.set(key,image);
     showPlaylistCover(key,image);
+    playlistSync?.coverChanged(playlist.id,image);
   }
 }
 async function exportBackup() {
@@ -4441,7 +4454,8 @@ $('#backup-file').addEventListener('change',async event => {
     next.rejected = [...new Set([...data.rejected,...next.rejected])].slice(0,500);
     next.rejectedTracks = uniqueTracks([...data.rejectedTracks,...next.rejectedTracks]).slice(0,500);
     const merged = new Map(data.playlists.map(playlist => [playlist.id,playlist]));
-    next.playlists.forEach(p => merged.set(p.id,{...p,tracks:uniqueTracks([...(merged.get(p.id)?.tracks || []),...p.tracks])}));
+    // Версия из файла устарела: берём нынешнюю, а у вернувшегося плейлиста её нет.
+    next.playlists.forEach(p => merged.set(p.id,{...p,rev:merged.get(p.id)?.rev,tracks:uniqueTracks([...(merged.get(p.id)?.tracks || []),...p.tracks])}));
     next.playlists = [...merged.values()];
     if (!raw.style) next.style=data.style;
     Object.assign(data,next);
@@ -4930,7 +4944,7 @@ document.addEventListener('click',async event => {
     case 'show-likes':go('likes');break;
     case 'account':openAccount();break;
     case 'account-logout':signOutMember(control);break;
-    case 'sync-likes':likesSync.refresh();break;
+    case 'sync-likes':likesSync.refresh();playlistSync.refresh();break;
     case 'import':openImport();break;
     case 'new-playlist':newPlaylist();break;
     case 'upload-own-track':if(!offlineMode)openTrackUpload();break;
@@ -5361,6 +5375,35 @@ document.addEventListener('keydown',event => {
 document.body.addEventListener('click',event => {if (event.target === dialog && !dialog.dataset.locked) dialog.close();});
 
 
+// Плейлисты пришли с другого устройства: обновляем то, что сейчас на экране.
+function playlistsChanged(ids) {
+  storeData(data);
+  if(ids.size===1 && ids.has(''))return; // только номер версии, на экране ничего не поменялось
+  refreshNav();
+  if(view.name==='library')renderLibrary();
+  if(view.name!=='playlist')return;
+  if(!data.playlists.some(item=>item.id===view.playlist)) {
+    if(ids.has(view.playlist))go('library','',false,'replaceState');
+  } else if(document.activeElement?.id==='library-input')libraryResults();
+  else renderPage();
+}
+playlistSync=createPlaylistSync({
+  list:()=>data.playlists,
+  replace:playlists=>{data.playlists=playlists;},
+  busy:id=>changingPlaylists.has(id),
+  limit:playlistLimit,
+  // Память браузера для сайта — около 5 млн знаков. Если чужой большой плейлист её переполнит, перестанут сохраняться и лайки.
+  hasRoom:size=>JSON.stringify(data).length+size<4400000,
+  cover:id=>playlistCoverImages.get('own:'+id)||null,
+  async setCover(id,image) {
+    showPlaylistCover('own:'+id,image);
+    await playlistCovers.set('own:'+id,image).catch(()=>{});
+    refreshNav();
+    if(view.name==='library')renderLibraryCards();
+    if(view.name==='playlist' && view.playlist===id)showOwnArtwork();
+  },
+  changed:playlistsChanged
+});
 const likesSync=createLikesSync({
   getLikes:()=>data.likes,
   replaceLikes(tracks) {
@@ -5378,6 +5421,7 @@ const likesSync=createLikesSync({
   onState(next) {
     accountState=next;
     if(next.status!=='syncing')settleInitialLikes();
+    if(next.status==='saved' && next.account?.id)playlistSync.start(next.account.id,loadedPlaylistCovers);
     if(next.status==='signedOut')listener.expire();
     renderAccountStatus();
   }
@@ -5406,7 +5450,7 @@ function renderAccountStatus() {
   $('#account-sync-now').disabled=status==='syncing';
 }
 function openAccount() {
-  modal('Аккаунт','<p>Лайки сохраняются в твоём аккаунте.</p>'+
+  modal('Аккаунт','<p>Лайки и плейлисты сохраняются в твоём аккаунте и видны на всех твоих устройствах.</p>'+
     '<p id="account-profile" hidden></p><p id="account-sync-status" role="status"></p><div class="form-actions">'+
     '<a class="primary-button" id="account-sign-in" href="/login" hidden>Войти</a>'+
     '<a class="primary-button" id="account-admin" href="/admin" hidden>Админ-панель</a>'+

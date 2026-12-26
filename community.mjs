@@ -316,11 +316,13 @@ async function communityPlaylistRequest(request,db,account,id) {
 
 // Обложка публичного плейлиста: видят все, меняет только автор, убрать может ещё и владелец сайта.
 // Гифка бывает до 10 МБ, а в одну ячейку базы столько не помещается, поэтому картинка лежит частями.
-function playlistCoverImage(method,db,row) {
-  const parts=Math.ceil(row.cover_size/uploadChunkSize);
+const playlistCoverImage=(method,db,row)=>storedCoverImage(method,row.cover_size,part=>
+  db.prepare('SELECT image FROM seele_playlist_covers WHERE playlist=? AND version=? AND part=?').bind(row.id,row.cover_version,part).first());
+function storedCoverImage(method,size,load) {
+  const parts=Math.ceil(size/uploadChunkSize);
   let part=0;
   const read=async()=>{
-    const chunk=await db.prepare('SELECT image FROM seele_playlist_covers WHERE playlist=? AND version=? AND part=?').bind(row.id,row.cover_version,part).first();
+    const chunk=await load(part);
     return chunk && Uint8Array.from(chunk.image);
   };
   return read().then(first=>{
@@ -337,7 +339,7 @@ function playlistCoverImage(method,db,row) {
     });
     // У новой картинки новый адрес, поэтому старую можно держать в памяти телефона и не качать гифку каждый раз.
     return new Response(body,{headers:{...accountHeaders,'Cache-Control':'private, max-age=2592000, immutable',
-      'Content-Type':first[0]===71?'image/gif':'image/jpeg','Content-Length':String(row.cover_size),'Cross-Origin-Resource-Policy':'same-origin'}});
+      'Content-Type':first[0]===71?'image/gif':'image/jpeg','Content-Length':String(size),'Cross-Origin-Resource-Policy':'same-origin'}});
   });
 }
 function playlistCoverValid(bytes) {
