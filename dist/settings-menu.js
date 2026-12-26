@@ -37,5 +37,6 @@ export function settingsIndex(state,{icon,language}) {
     return items.length?'<section class="settings-group"><h2>'+group.title+'</h2><div class="settings-rows">'+items.map(item=>
       '<button type="button" class="settings-row" data-view="settings" data-id="'+item.id+'"><span class="settings-glyph">'+icon(item.glyph)+'</span>'+
       '<span class="settings-text"><b>'+item.title+'</b><small>'+item.note+'</small></span>'+icon('chevron-right')+'</button>').join('')+'</div></section>':'';
-  }).join('')+'</div>';
+  }).join('')+'<p class="settings-legal"><button type="button" class="text-button" data-action="legal" data-id="terms">Условия использования</button>'+
+    '<button type="button" class="text-button" data-action="legal" data-id="privacy">Политика конфиденциальности</button></p></div>';
 }

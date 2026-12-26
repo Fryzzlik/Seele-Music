@@ -365,3 +365,11 @@ h1 .mark-review[role=button]{cursor:pointer;-webkit-tap-highlight-color:transpar
 .hours-notice-appeal u{color:var(--bright,#dfe6ff);font-size:.9rem}
 .hours-notice-appeal svg{flex:none;width:18px;height:18px;color:var(--muted)}
 .hours-notice .primary-button{width:100%;min-height:48px;margin-top:14px}
+
+/* Условия и политика внизу настроек */
+.settings-legal{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 14px;margin:6px 0 0}
+.settings-legal .text-button{min-height:40px;padding:0 6px;color:var(--muted);font-size:.8125rem;font-weight:500}
+.settings-legal .text-button:hover{color:var(--text)}
+.legal-text{line-height:1.55;overflow-wrap:anywhere}
+.legal-text p{margin:0 0 12px;color:var(--muted)}
+.legal-text :is(b,a){color:var(--text)}

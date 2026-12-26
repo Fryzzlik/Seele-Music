@@ -20,7 +20,7 @@ import {playWinterChime} from './winter-sound.js?v=1';
 import {bindCredentialSettings} from './credentials.js';
 import {bindAccountSwitcher} from './accounts.js';
 import {bindPrivacy} from './privacy-7.js';
-import {settingsIndex,settingsSection} from './settings-menu-4.js';
+import {settingsIndex,settingsSection} from './settings-menu-5.js';
 import {createLastSession} from './last-session.js?v=2';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
@@ -3636,6 +3636,21 @@ function modal(title,body) {
     icon('x') + '</button></div>' + body;
   dialog.showModal();
 }
+// Условия и политика открываются окном поверх плеера: музыка не прерывается. Текст один и тот же, что на /terms и /privacy.
+async function showLegal(kind) {
+  modal(kind==='privacy'?'Политика конфиденциальности':'Условия использования','<div class="legal-text" role="status">Загружаем…</div>');
+  const box=dialog.querySelector('.legal-text');
+  try {
+    const response=await fetch('/'+kind,{signal:AbortSignal.timeout(12000)});
+    if(!response.ok)throw new Error('unavailable');
+    const card=new DOMParser().parseFromString(await response.text(),'text/html').querySelector('.legal-page .access-card');
+    if(!card)throw new Error('unavailable');
+    card.querySelector('h1')?.remove();
+    card.querySelector('.access-button')?.parentElement.remove();
+    for(const link of card.querySelectorAll('a')){link.target='_blank';link.rel='noopener noreferrer';}
+    box.replaceChildren(...card.childNodes);
+  } catch {box.textContent='Не удалось открыть текст. Проверь интернет и попробуй ещё раз.';}
+}
 let communityRender;
 let communityPageTracks=[];
 let communityPagePlaylist;
@@ -5366,6 +5381,7 @@ document.addEventListener('click',async event => {
     case 'sound':focusSound();break;
     case 'shortcuts':shortcuts();break;
     case 'vibe':showVibe();break;
+    case 'legal':showLegal(id==='privacy'?'privacy':'terms');break;
     case 'close-vibe':hideVibe();break;
     case 'close-now':closeNow();break;
     case 'now-lyrics': {
