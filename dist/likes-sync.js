@@ -96,7 +96,9 @@ export function createLikesSync({getLikes,replaceLikes,onState}) {
     const local=trackMap(getLikes());
     const next=trackMap(rows.map(track=>{
       const previous=local.get(trackKey(track));
-      return previous?.playPlatform&&!track.playPlatform ? {...track,playPlatform:previous.playPlatform} : track;
+      // Обложку, найденную на этом устройстве, тоже не теряем.
+      const kept={...(previous?.playPlatform&&!track.playPlatform?{playPlatform:previous.playPlatform}:{}),...(previous?.cover&&!track.cover?{cover:previous.cover}:{})};
+      return Object.keys(kept).length ? {...track,...kept} : track;
     }));
     const newLikes=new Map();
     for(const [,change] of pending()) {

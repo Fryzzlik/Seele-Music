@@ -1,5 +1,5 @@
 import catalog from './catalog.js?v=2';
-import {createLikesSync} from './likes-sync.js?v=29';
+import {createLikesSync} from './likes-sync.js?v=30';
 import {tasteProfile,wavePlan,orderWave,waveModes,waveLanguage,trackLanguage,artistOf,matchesWave,waveMoodEvidence} from './taste.js?v=11';
 import {previewBpm} from './wave-tempo.js';
 import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets,clearKeys,clearLook} from './design-32.js';
@@ -27,6 +27,8 @@ import {createDevices} from './devices.js?v=2';
 import {createRooms} from './rooms-25.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 import {loadBiography} from './artist-bio.js?v=1';
+import {readSpotifyFiles} from './spotify-import.js?v=1';
+import {createSpotifyCovers} from './spotify-covers.js?v=1';
 import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute,profileAddress} from './routes-5.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
@@ -366,9 +368,20 @@ function artUrl(cover) {
   if(proxiedCovers.has(link.href))return proxyCover(link.href);
   return link.href;
 }
+// Обложка нашлась: запоминаем её у песни и обновляем плеер, если эта песня сейчас в нём.
+let coverSave=0;
+const spotifyCovers=createSpotifyCovers((id,url)=>{
+  const key='spotify:'+id, stored=rendered.get(key);
+  if(stored && !stored.cover)stored.cover=url;
+  for(const list of [data.likes,...data.playlists.map(playlist=>playlist.tracks)])for(const track of list)if(track.id===key && !track.cover)track.cover=url;
+  if(playback.current?.id===key){playback.current.cover||=url;refreshPlayer();}
+  clearTimeout(coverSave);
+  coverSave=setTimeout(()=>storeData(data),2500);
+});
 function cover(track,play = false) {
+  const wanted=spotifyCovers.mark(track);
   const url = artUrl(track?.cover);
-  return '<span class="cover">' + icon('music') +
+  return '<span class="cover"'+wanted+'>' + icon('music') +
     (url ? '<img alt="" loading="lazy" src="' + esc(url) + '">' : '') +
     (play ? '<span class="cover-action">' + icon('play') + '</span>' : '') + '</span>';
 }
@@ -668,7 +681,9 @@ function head(title,copy='',actions='',art='') {
 function listSummary(list) {
   const lengths=list.map(track=>Number(track.duration || playedDurations.get(track.id)) || 0);
   const minutes=Math.round(lengths.reduce((sum,seconds)=>sum+seconds,0)/60), hours=Math.floor(minutes/60);
-  const time=minutes?(lengths.includes(0)?'больше'+' ':'')+(hours?hours+' ч ':'')+minutes%60+' мин':'';
+  // Когда неизвестна длина половины песен, сумма ничего не говорит: её не показываем.
+  const unknown=lengths.filter(seconds=>!seconds).length*2>lengths.length;
+  const time=minutes && !unknown?(lengths.includes(0)?'больше'+' ':'')+(hours?hours+' ч ':'')+minutes%60+' мин':'';
   return [list.length?list.length+' треков':'',time].filter(Boolean).join(' · ');
 }
 function librarySummary() {
@@ -4253,30 +4268,40 @@ function queueDialog() {
   modal('Очередь',list.length ? rows(list,'queue') : blank('Очередь пуста','Добавь треки из поиска или библиотеки.'));
 }
 function openImport() {
-  modal('Импорт музыки','<p>Вставь ссылку на плейлист Spotify, SoundCloud или YouTube, профиль Spotify или SoundCloud, либо список треков. Для списка укажи по одному треку на строку.</p>' +
-    '<p class="import-howto"><b>Всё из SoundCloud:</b> вставь ссылку на свои лайки — soundcloud.com/твой-ник/likes. Перенесутся все лайки. Плейлисты — ссылкой на каждый.</p>' +
-    '<p class="import-howto"><b>Всё из Spotify:</b> в приложении Spotify на компьютере открой «Любимые треки» (или плейлист), нажми на любой трек, потом Ctrl+A и Ctrl+C, и вставь сюда.</p>' +
-    '<p class="import-howto"><b>Spotify без Premium, все лайки:</b> на spotify.com → Аккаунт → Конфиденциальность запроси «Загрузить свои данные». В присланном архиве будет файл YourLibrary.json — выбери его ниже.</p>' +
-    '<p class="import-howto"><b>Всё из ВК Музыки:</b> на компьютере открой vk.com/audio («Моя музыка») или нужный плейлист, пролистай список до конца, выдели треки мышкой и нажми Ctrl+C, потом вставь сюда. Seele найдёт эти песни и будет играть их через YouTube и SoundCloud.</p>' +
+  modal('Импорт музыки','<section class="import-main"><h3>Всё из Spotify сразу</h3><p>Все лайки и все плейлисты. Spotify Premium не нужен.</p><ol>'+
+    '<li>Открой <a href="https://www.spotify.com/account/privacy/" target="_blank" rel="noopener noreferrer">страницу приватности Spotify</a> и запроси «Данные аккаунта».</li>'+
+    '<li>Подтверди запрос в письме от Spotify. Архив придёт на почту через несколько дней.</li>'+
+    '<li>Выбери этот архив здесь, распаковывать его не нужно.</li></ol>'+
+    '<label class="primary-button import-pick">'+icon('folder')+'<span>Выбрать архив</span><input type="file" id="import-file" multiple></label>'+
+    '<p id="import-file-status" role="status" hidden></p></section>'+
+    '<h3>По ссылке или списком</h3><p>Вставь ссылку на плейлист Spotify, SoundCloud или YouTube, профиль Spotify или SoundCloud, либо список треков. Для списка укажи по одному треку на строку.</p>' +
+    '<details class="import-help"><summary>Как перенести из SoundCloud, ВК и без архива Spotify</summary><p class="import-howto"><b>Всё из SoundCloud:</b> вставь ссылку на свои лайки — soundcloud.com/твой-ник/likes. Перенесутся все лайки. Плейлисты — ссылкой на каждый.</p>' +
+    '<p class="import-howto"><b>Spotify без ожидания:</b> в приложении Spotify на компьютере открой «Любимые треки» (или плейлист), нажми на любой трек, потом Ctrl+A и Ctrl+C, и вставь сюда.</p>' +
+    '<p class="import-howto"><b>Всё из ВК Музыки:</b> на компьютере открой vk.com/audio («Моя музыка») или нужный плейлист, пролистай список до конца, выдели треки мышкой и нажми Ctrl+C, потом вставь сюда. Seele найдёт эти песни и будет играть их через YouTube и SoundCloud.</p></details>' +
     '<form id="import-form"><label>Ссылка или список треков<textarea class="field" id="import-input" maxlength="400000" ' +
     'placeholder="https://open.spotify.com/playlist/…&#10;M83 - Midnight City&#10;ODESZA - A Moment Apart"></textarea></label>' +
-    '<label class="import-file">Или файл: YourLibrary.json, CSV или TXT<input type="file" id="import-file" accept=".json,.csv,.txt,application/json,text/csv,text/plain"></label>' +
     '<div class="import-target"><label>Куда добавить<select class="field" id="import-target"><option value="likes">В «Мои лайки»</option><option value="playlist">В новый плейлист</option></select></label>' +
     '<label id="import-playlist" hidden>Название плейлиста<input class="field" id="import-playlist-name" maxlength="60" placeholder="Например, Моя музыка из ВК"></label></div>' +
     '<p id="import-status" role="status" hidden></p><div id="import-missing"></div><div class="form-actions"><button type="button" class="outline-button" data-action="close-dialog">Закрыть</button>' +
     '<button type="submit" class="primary-button">' + icon('download') + ' Импортировать</button></div></form>');
-  $('#import-input').focus();
   importFileText = '';
   $('#import-target').addEventListener('change', event => {
     $('#import-playlist').hidden = event.target.value !== 'playlist';
     if (!$('#import-playlist').hidden) $('#import-playlist-name').focus();
   });
   $('#import-file').addEventListener('change', async event => {
-    const file = event.target.files[0];
-    const status = $('#import-status');
+    const files = [...event.target.files], file = files[0];
+    const status = $('#import-file-status');
     importFileText = '';
     if (!file) return;
     status.hidden = false;
+    status.textContent = 'Читаем файл…';
+    let lists = [];
+    try { lists = await readSpotifyFiles(files); }
+    catch { if (status.isConnected) status.textContent = 'Не получилось прочитать архив. Скачай его из письма ещё раз и выбери целиком.'; return; }
+    if (!status.isConnected) return;
+    if (lists.length) { chooseTransfer(lists); return; }
+    if (/\.zip$/i.test(file.name)) { status.textContent = 'В этом архиве нет музыки. Нужен архив «Данные аккаунта» из Spotify.'; return; }
     if (file.size > 30*1024*1024) { status.textContent = 'Файл слишком большой (больше 30 МБ).'; return; }
     importFileText = await file.text().catch(() => '');
     const found = importLines(importFileText).length;
@@ -4285,6 +4310,71 @@ function openImport() {
   $('#import-form').addEventListener('submit', importMusic);
 }
 let importFileText = '';
+// Что нашлось в архиве Spotify: человек отмечает, что перенести. Песни уже с названиями, искать их по одной не нужно.
+function chooseTransfer(lists) {
+  const songs=new Set(lists.flatMap(list=>list.tracks.map(track=>track.id))).size;
+  const skipped=lists.reduce((sum,list)=>sum+list.skipped,0);
+  modal('Что перенести','<form id="transfer-form"><p class="transfer-total">Найдено песен: <b>'+songs+'</b></p><div class="transfer-list">'+
+    '<label class="transfer-row transfer-all"><input type="checkbox" checked data-all><span><b>Выбрать всё</b></span></label>'+
+    lists.map((list,index)=>'<label class="transfer-row"><input type="checkbox" checked name="list" value="'+index+'">'+icon(list.likes?'heart':'folder')+
+      '<span><b>'+(list.likes?'Мои лайки':esc(list.name||'Без названия'))+'</b><small>'+list.tracks.length+' треков'+'</small></span></label>').join('')+'</div>'+
+    (skipped?'<p class="transfer-note">Своих файлов с компьютера, которых нет в Spotify: '+skipped+'. Их перенести нельзя.</p>':'')+
+    '<p id="transfer-status" role="status" hidden></p><div class="form-actions"><button type="button" class="outline-button" data-action="import">Назад</button>'+
+    '<button type="submit" class="primary-button">'+icon('download')+' Перенести</button></div></form>');
+  const form=$('#transfer-form'), all=form.querySelector('[data-all]'), boxes=[...form.querySelectorAll('[name="list"]')];
+  const button=form.querySelector('[type="submit"]');
+  form.addEventListener('change',event=>{
+    if(event.target===all)boxes.forEach(box=>{box.checked=all.checked;});
+    const picked=boxes.filter(box=>box.checked).length;
+    all.checked=picked===boxes.length;
+    all.indeterminate=picked>0 && picked<boxes.length;
+    button.disabled=!picked;
+  });
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    const report=transferLists(boxes.filter(box=>box.checked).map(box=>lists[box.value]));
+    const text='Перенесено: лайков '+report.likes+', плейлистов '+report.playlists+'.';
+    if(!report.left.length){dialog.close();go('library');toast(text);return;}
+    const status=$('#transfer-status');
+    form.querySelector('.transfer-list').hidden=true;button.hidden=true;status.hidden=false;
+    status.innerHTML=esc(text)+'<br>Не поместилось в Seele:<br>'+report.left.map(esc).join('<br>');
+  });
+}
+function transferLists(lists) {
+  // Память браузера ограничена, а рядом ещё лежит очередь лайков на отправку. Лучше не взять плейлист, чем потерять сохранённое.
+  let room=4400000-JSON.stringify(data).length;
+  const size=tracks=>JSON.stringify(tracks).length+tracks.length*120;
+  const report={likes:0,playlists:0,left:[]}, used=new Set();
+  for(const list of lists) {
+    const name=list.likes?'Мои лайки':list.name||'Без названия';
+    if(list.likes) {
+      const need=size(list.tracks)*2+list.tracks.length*150;
+      if(need>room){report.left.push(name);continue;}
+      room-=need;
+      report.likes=addLikes(list.tracks);
+      // Лайки уходят на сервер частями: отдельно говорим ему порядок, чтобы он остался как в Spotify.
+      if(report.likes>1)likesSync.reorder();
+      continue;
+    }
+    // Повторный перенос дополняет уже перенесённый плейлист, а не создаёт второй такой же. Опубликованные не трогаем.
+    const same=data.playlists.find(item=>item.name===name && !item.publicId && !used.has(item.id));
+    const keys=new Set((same?.tracks||[]).map(trackKey));
+    const fresh=list.tracks.filter(track=>!keys.has(trackKey(track)) && keys.add(trackKey(track)));
+    const fits=fresh.slice(0,trackLimit-(same?.tracks.length||0));
+    if(!same && data.playlists.length>=playlistLimit || size(fits)>room){report.left.push(name);continue;}
+    if(fits.length<fresh.length)report.left.push(name+' (часть песен)');
+    room-=size(fits);
+    const target=same||{id:crypto.randomUUID(),name,tracks:[]};
+    target.tracks.push(...fits.map(track=>({...track})));
+    if(!same)data.playlists.push(target);
+    used.add(target.id);
+    if(target.tracks[0])spotifyCovers.want(target.tracks[0]);
+    report.playlists++;
+  }
+  save(data);
+  refreshNav();renderCurrentPage();
+  return report;
+}
 // Строки для импорта. Если в тексте есть треки Spotify внутри файла (YourLibrary.json из архива данных Spotify,
 // таблица CSV и т. п.) — берём только их; иначе каждая строка = ссылка или «Исполнитель - Трек».
 function importLines(text) {
@@ -4330,7 +4420,7 @@ async function importMusic(event) {
   const playlistName = ($('#import-playlist-name')?.value.trim() || 'Импорт').slice(0,60);
   const collected = [], collectedKeys = new Set();
   const notFound = [];
-  let vkLinks = 0;
+  let vkLinks = 0, cutPlaylists = 0;
   $('#import-missing').replaceChildren();
   button.disabled = true;
   status.hidden = false;
@@ -4360,9 +4450,13 @@ async function importMusic(event) {
   const spotifyFound = new Map();
   const spotifyIds = [...new Set(lines.map(line => readLink(line)).filter(link => link?.platform === 'spotify' && link.type === 'track').map(link => link.spotifyId))];
   for (let i = 0; i < spotifyIds.length && !signal.aborted; i += 40) {
-    const batch = spotifyIds.slice(i,i+40);
-    const result = await json('./api/spotify/tracks?ids=' + batch.join(','),signal,40000).catch(() => ({tracks:[]}));
-    for (const track of result.tracks || []) spotifyFound.set(track.id.slice(8),track);
+    // Что не узналось с первого раза, спрашиваем ещё раз: Spotify иногда не отвечает на часть запросов.
+    for (let attempt = 0; attempt < 2 && !signal.aborted; attempt++) {
+      const batch = spotifyIds.slice(i,i+40).filter(id => !spotifyFound.has(id));
+      if (!batch.length) break;
+      const result = await json('./api/spotify/tracks?ids=' + batch.join(','),signal,40000).catch(() => ({tracks:[]}));
+      for (const track of result.tracks || []) spotifyFound.set(track.id.slice(8),track);
+    }
     status.hidden = false;
     status.textContent = 'Узнаём треки Spotify: ' + Math.min(i+40,spotifyIds.length) + ' из ' + spotifyIds.length;
   }
@@ -4374,7 +4468,9 @@ async function importMusic(event) {
         add(spotifyFound.get(link.spotifyId));
       } else if (link) {
         const sourceCollection = !['track','short'].includes(link.type);
-        const items = sourceCollection ? (await resolveCollection(link,signal)).tracks : [await metadata(link,signal)];
+        const opened = sourceCollection ? await resolveCollection(link,signal) : null;
+        const items = opened ? opened.tracks : [await metadata(link,signal)];
+        if (opened?.partial && link.platform === 'spotify' && link.type === 'playlist') cutPlaylists++;
         if (!items.length) missing++;
         if (!signal.aborted) items.forEach(add);
       } else if (!/^https?:\/\//i.test(line)) {
@@ -4411,6 +4507,7 @@ async function importMusic(event) {
   status.textContent = (toPlaylist ? 'В плейлист «' + playlistName + '» добавлено: ' + inserted + (duplicates ? ' · повторов: ' + duplicates : '') :
     'Добавлено: ' + inserted + ' · уже в библиотеке: ' + duplicates) + (missing ? ' · не найдено: ' + missing : '') + '.' +
     (missing && lines.some(line => readLink(line)?.type !== 'track' && readLink(line)) ? ' Если коллекция закрыта или недоступна, вставь список «Исполнитель - Трек».' : '') +
+    (cutPlaylists ? ' По ссылке Spotify отдаёт только первые 100 песен плейлиста. Чтобы перенести все, выбери архив Spotify выше.' : '') +
     (vkLinks ? ' Ссылки ВК Музыки закрыты для других сайтов: открой плейлист в ВК, выдели треки, нажми Ctrl+C и вставь сюда текстом.' : '');
   // Что не нашлось — списком, чтобы можно было поискать вручную.
   if (notFound.length) {
@@ -4426,11 +4523,11 @@ async function importMusic(event) {
     data.playlists.push({id,name:playlistName,tracks:collected.slice(0,trackLimit)});
     save(data);
     refreshNav();
-    if (!notFound.length) {dialog.close();go('playlist',id);}
+    if (!notFound.length && !cutPlaylists) {dialog.close();go('playlist',id);}
     toast('Плейлист «' + playlistName + '» создан');
     return;
   }
-  if (inserted && !notFound.length) {refreshWaveQueue();renderTaste();go('likes');refreshPlayer();}
+  if (inserted && !notFound.length && !cutPlaylists) {refreshWaveQueue();renderTaste();go('likes');refreshPlayer();}
   else if (inserted) {refreshWaveQueue();renderTaste();refreshNav();renderCurrentPage();refreshPlayer();}
 }
 async function resolveCollection(link,signal) {

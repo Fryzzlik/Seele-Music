@@ -52,3 +52,34 @@ html{-webkit-tap-highlight-color:transparent}
 .author-link:active{opacity:.55}
 /* Длительность всегда справа, даже когда плашки «Далее» нет */
 .now-phone-line>span:last-child{grid-column:3}
+
+/* Перенос музыки */
+.import-main{margin:2px 0 18px;padding:16px;border-radius:20px;background:color-mix(in srgb,var(--text) 6%,transparent)}
+.dialog h3{margin:0 0 6px;font-size:1.05rem}
+.import-main>p{margin:0 0 10px;color:var(--muted)}
+.import-main ol{display:grid;gap:7px;margin:0 0 14px;padding-inline-start:20px;line-height:1.45}
+.dialog .import-pick{position:relative;display:inline-flex;align-items:center;gap:8px;overflow:hidden;cursor:pointer}
+.dialog .import-pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:0}
+.import-pick:focus-within{outline:2px solid var(--bright);outline-offset:3px}
+.import-main>#import-file-status{margin:12px 0 0;color:var(--text)}
+.import-help{margin:0 0 12px}
+.import-help summary{padding:6px 0;color:var(--muted);cursor:pointer}
+.transfer-total{margin:0 0 10px;color:var(--muted)}
+.transfer-total b{color:var(--text)}
+.transfer-list{display:grid;gap:2px;max-height:min(52dvh,460px);overflow:auto;overscroll-behavior:contain;border-radius:18px;padding:6px;background:color-mix(in srgb,var(--text) 5%,transparent)}
+.transfer-list[hidden]{display:none}
+.dialog .transfer-row{display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 10px;border-radius:14px;cursor:pointer}
+@media(hover:hover){.transfer-row:hover{background:color-mix(in srgb,var(--text) 6%,transparent)}}
+.dialog .transfer-row input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--accent)}
+.transfer-row svg{flex:none;width:20px;height:20px;color:var(--muted)}
+.transfer-row span{display:grid;min-width:0}
+.transfer-row b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.transfer-row small,.transfer-note{color:var(--muted)}
+.transfer-note{margin:10px 4px 0;font-size:.88rem}
+.dialog .import-pick{justify-content:center;margin:0}
+.dialog .transfer-row{margin:0}
+/* Много плейлистов: одна строка, которую листают вбок, а не стена на весь экран */
+.playlist-strip{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+.playlist-strip::-webkit-scrollbar{display:none}
+.playlist-strip .chip{flex:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(hover:hover){.playlist-strip{scrollbar-width:thin}.playlist-strip::-webkit-scrollbar{display:block;height:6px}}
