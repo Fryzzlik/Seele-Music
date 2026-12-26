@@ -33,7 +33,7 @@ test('hours given and taken by the owner change every counter',async()=>{
   db.prepare('INSERT INTO volna_listener_profiles (account_id,nickname,handle,listening_ms) VALUES (?,?,?,?)').bind(id,'Ёжик','hedgehog',7200000).run();
   const today=Math.floor(Date.now()/86400000), week=Math.floor((today+3)/7), hour=3600000;
   db.prepare('INSERT INTO volna_listening_days VALUES (?,?,?)').bind(id,today,2*hour).run();
-  db.prepare('INSERT INTO volna_listening_weeks VALUES (?,?,?)').bind(id,week,2*hour).run();
+  db.prepare('INSERT INTO volna_listening_weeks(account_id,week,listening_ms) VALUES (?,?,?)').bind(id,week,2*hour).run();
   const find=async q=>(await (await session('/api/admin/members?q='+encodeURIComponent(q))).json()).members;
   for(const q of ['ёжик','ЁЖ','@hedgehog','hedge','ivan.test@mail.test','IVAN.TEST','иван'])assert.equal((await find(q))[0]?.id,id,q);
   assert.deepEqual(await find('@иван'),[]);
@@ -207,6 +207,53 @@ test('no more than 14 hours a day are counted',async()=>{
     await push(midnight+2*3600000,18);assert.equal(await total(midnight+20*3600000),14*3600000);
     await push(midnight+86400000,1);assert.equal(await total(midnight+90000000),15*3600000);
   } finally {Date.now=real;}
+});
+test('one song counts for the leaderboard up to an hour a day',async()=>{
+  const env2={...env,DB:previewDatabase()}, real=Date.now, midnight=(Math.floor(real()/86400000)+1)*86400000, hour=3600000;
+  const send=(time,path,body)=>{Date.now=()=>time;return handler.fetch(new Request('https://x.test'+path,{method:body?'POST':'GET',
+    headers:{'oai-authenticated-user-id':'owner',Origin:'https://x.test','Content-Type':'application/json'},body:body&&JSON.stringify(body)}),env2);};
+  try {
+    const {accountId}=await (await send(midnight,'/api/profile')).json();
+    const push=async(from,hours,key)=>{for(let time=from+180000;time<=from+hours*hour;time+=180000)
+      assert.equal((await send(time,'/api/listening',{accountId,milliseconds:180000,endedAt:time,...(key?{tracks:[{key,title:key,artist:'a',ms:180000,plays:1}]}:{})})).status,200);};
+    const state=async time=>{
+      const all=(await (await send(time,'/api/leaderboard')).json()).leaders[0], week=(await (await send(time,'/api/leaderboard?period=week')).json()).leaders[0];
+      const profile=await (await send(time,'/api/profile')).json(), heard=await (await send(time,'/api/listening?top=1')).json();
+      return [all.listeningMs,week.listeningMs,profile.listeningMs,heard.tracks.reduce((sum,track)=>sum+track.ms,0)].map(ms=>ms/hour);
+    };
+    await push(midnight,3,'one');assert.deepEqual(await state(midnight+3*hour),[1,1,3,3],'повтор: час в таблицу, три часа себе');
+    await push(midnight+3*hour,.5,'two');await push(midnight+3.5*hour,.5,'one');await push(midnight+4*hour,.5,'two');
+    assert.deepEqual(await state(midnight+4.5*hour),[2,2,4.5,4.5],'разные песни считаются отдельно');
+    // Второе устройство прислало тот же отрезок: ничего не меняется.
+    await send(midnight+4.5*hour,'/api/listening',{accountId,milliseconds:180000,endedAt:midnight+4.5*hour,tracks:[{key:'one',title:'one',artist:'a',ms:180000,plays:1}]});
+    assert.deepEqual(await state(midnight+4.5*hour),[2,2,4.5,4.5]);
+    await push(midnight+24*hour,.5,'one');
+    const next=await state(midnight+24.5*hour);assert.equal(next[0],2.5,'на следующий день песня снова считается');assert.equal(next[2],5);
+  } finally {Date.now=real;}
+});
+test('taken hours leave a notice with the reason until it is read',async()=>{
+  const db=previewDatabase(), own={...env,DB:db}, hour=3600000;
+  const session=(path,body)=>handler.fetch(new Request('https://x.test'+path,{method:body?'POST':'GET',
+    headers:{'oai-authenticated-user-id':'owner',Origin:'https://x.test','Content-Type':'application/json'},body:body&&JSON.stringify(body)}),own);
+  const get=async path=>(await session(path)).json(), {accountId}=await get('/api/profile');
+  await session('/api/profile',{accountId,nickname:'Я',handle:'self_test'});
+  const by=(hours,reason)=>session('/api/listening/grant',{accountId,person:'self_test',hours,...(reason===undefined?{}:{reason})});
+  assert.equal((await by(10,'не важно')).status,200);
+  assert.deepEqual((await get('/api/profile')).hoursNotice,[],'выдача часов ничего не показывает');
+  assert.equal((await by(-3,'  Накрутка\n одной <b>песней</b> ')).status,200);
+  await new Promise(done=>setTimeout(done,5));
+  assert.equal((await by(-100)).status,200);
+  assert.equal((await by(-1,'уже нечего')).status,200);
+  const {hoursNotice}=await get('/api/profile?summary=1');
+  assert.deepEqual(hoursNotice.map(({ms,reason})=>[ms/hour,reason]),[[3,'Накрутка одной <b>песней</b>'],[7,'']]);
+  assert.equal((await by(-1,5)).status,400);
+  assert.equal((await session('/api/listening',{accountId,noticeSeen:'x'})).status,400);
+  assert.equal((await session('/api/listening',{accountId:'чужой',noticeSeen:Date.now()})).status,409);
+  assert.equal((await session('/api/listening',{accountId,noticeSeen:hoursNotice[0].at})).status,200);
+  assert.deepEqual((await get('/api/profile')).hoursNotice.map(item=>item.ms/hour),[7],'более новое сообщение осталось');
+  await session('/api/listening',{accountId,noticeSeen:hoursNotice[1].at});
+  assert.deepEqual((await get('/api/profile')).hoursNotice,[]);
+  assert.equal(JSON.stringify(await get('/api/people/self_test')).includes('hoursNotice'),false,'другим это не видно');
 });
 test('silent music and music left alone for hours are not counted',async()=>{
   const {playbackProgress,createListenerSession,awakeFor}=await import('../dist/listener.js');

@@ -408,3 +408,4 @@ h1 .profile-badges{--mark:max(28px,.82em);gap:.2em;margin-inline-start:0;transla
 .ranking-table tr.premium-row>td{position:static;overflow:visible}
 .ranking-table tr.premium-row>td:not(:first-child)>.premium-fx{display:none}
 @media(max-width:760px){.ranking-table tr{grid-template-columns:2.4em minmax(0,1fr) auto}.ranking-table :is(th,td):last-child{padding-inline-end:10px}}
+.premium-owner-form input.hours-reason{flex:1 0 100%}

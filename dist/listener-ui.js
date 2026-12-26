@@ -1,7 +1,7 @@
-import {prepareAvatar,prepareBanner} from './listener.js?v=19';
+import {prepareAvatar,prepareBanner} from './listener.js?v=20';
 import {cropImage} from './crop.js?v=2';
-import {createPremiumViews,activeLook,badge,founderLabel,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-201.js';
-import {blocksChanged,bindPrivacy} from './privacy-6.js';
+import {createPremiumViews,activeLook,badge,founderLabel,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-202.js';
+import {blocksChanged,bindPrivacy} from './privacy-7.js';
 
 function periodText(milliseconds) {
   const minutes=Math.floor(milliseconds/60000), hours=Math.floor(minutes/60);
@@ -550,6 +550,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       '<div class="ranking-period" role="group" aria-label="Период">'+
       '<button type="button" data-period="week" aria-pressed="'+weekly+'">За неделю</button>'+
       '<button type="button" data-period="all" aria-pressed="'+!weekly+'">За всё время</button></div>'+
+      '<p class="page-copy ranking-rule">Одна и та же песня идёт в таблицу не больше часа в день.</p>'+
       '<section class="listener-card ranking-card" aria-label="Рейтинг слушателей"><p class="listener-status" role="status">Загружаем рейтинг…</p></section>';
     const card=page.querySelector('.ranking-card');
     page.querySelector('#refresh-leaders').addEventListener('click',leadersPage);

@@ -280,10 +280,11 @@ async function searchMembers(url,db,account) {
 // Забрать часы: сначала подаренные, потом самые свежие дни. Так меняются и общий счёт, и неделя, и таблица лидеров.
 async function takeListening(db,accountId,amount) {
   const profile=await db.prepare('SELECT listening_ms FROM volna_listener_profiles WHERE account_id=?').bind(accountId).first();
-  let left=Math.min(amount,profile?.listening_ms||0);
-  if(left<=0)return;
+  const taken=Math.min(amount,profile?.listening_ms||0);
+  let left=taken;
+  if(left<=0)return 0;
   const {results}=await db.prepare('SELECT day,listening_ms FROM volna_listening_days WHERE account_id=? AND listening_ms>0 ORDER BY day<0 DESC,day DESC').bind(accountId).all();
-  const changes=[db.prepare('UPDATE volna_listener_profiles SET listening_ms=max(0,listening_ms-?) WHERE account_id=?').bind(left,accountId)], weeks=new Map();
+  const changes=[db.prepare('UPDATE volna_listener_profiles SET listening_ms=max(0,listening_ms-?),repeat_ms=min(repeat_ms,max(0,listening_ms-?)) WHERE account_id=?').bind(left,left,accountId)], weeks=new Map();
   for(const row of results) {
     if(left<=0)break;
     const cut=Math.min(left,row.listening_ms);
@@ -294,8 +295,9 @@ async function takeListening(db,accountId,amount) {
       weeks.set(week,(weeks.get(week)||0)+cut);
     }
   }
-  for(const [week,cut] of weeks)changes.push(db.prepare('UPDATE volna_listening_weeks SET listening_ms=max(0,listening_ms-?) WHERE account_id=? AND week=?').bind(cut,accountId,week));
+  for(const [week,cut] of weeks)changes.push(db.prepare('UPDATE volna_listening_weeks SET listening_ms=max(0,listening_ms-?),repeat_ms=min(repeat_ms,max(0,listening_ms-?)) WHERE account_id=? AND week=?').bind(cut,cut,accountId,week));
   await db.batch(changes);
+  return taken;
 }
 
 // Admin: add (or take away, with a negative number) listening hours. Never goes below zero.
@@ -306,10 +308,17 @@ async function listeningGrant(request,url,env,account) {
   if(!input || input.accountId!==account.id)return accessReply({error:'invalid_request'},400);
   const hours=Number(input.hours);
   if(!Number.isFinite(hours) || hours===0 || Math.abs(hours)>100000)return accessReply({error:'invalid_hours'},400);
+  // Причину человек увидит в окне «У тебя забрали часы».
+  if(input.reason!==undefined && typeof input.reason!=='string')return accessReply({error:'invalid_request'},400);
+  const reason=(input.reason||'').replace(/\s+/g,' ').trim().slice(0,300);
   const target=await findPerson(env,input.person);
   if(!target)return accessReply({error:'not_found'},404);
   const delta=Math.round(hours*3600000);
-  if(delta<0)await takeListening(env.DB,target.account_id,-delta);
+  if(delta<0) {
+    const taken=await takeListening(env.DB,target.account_id,-delta);
+    if(taken>=60000)await env.DB.prepare("UPDATE volna_listener_profiles SET hours_notice=json_insert(hours_notice,'$[#]',json(?)) WHERE account_id=?")
+      .bind(JSON.stringify({at:Date.now(),ms:taken,reason}),target.account_id).run();
+  }
   else await env.DB.batch([
     env.DB.prepare('INSERT INTO volna_listener_profiles(account_id,listening_ms) VALUES (?,?) '+
       'ON CONFLICT(account_id) DO UPDATE SET listening_ms=listening_ms+excluded.listening_ms').bind(target.account_id,delta),

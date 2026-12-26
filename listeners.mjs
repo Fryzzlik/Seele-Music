@@ -24,7 +24,7 @@ async function everyone(db,ownerId) {
   const entry={owner:ownerId||'',at:now,refs:null};
   entry.pending=Promise.resolve().then(()=>listenerView(db).prepare(
     'SELECT a.id AS account_id,p.handle,coalesce(p.nickname,a.name,?) AS nickname,p.avatar_key,p.bio,p.style_json,'+
-    'coalesce(p.listening_ms,0) AS listening_ms FROM (SELECT id,name FROM volna_members WHERE disabled_at IS NULL '+
+    'max(0,coalesce(p.listening_ms-p.repeat_ms,0)) AS listening_ms FROM (SELECT id,name FROM volna_members WHERE disabled_at IS NULL '+
     'UNION SELECT ?,NULL WHERE NOT EXISTS (SELECT 1 FROM volna_members WHERE id=?)) a '+
     'LEFT JOIN volna_listener_profiles p ON p.account_id=a.id ORDER BY listening_ms DESC LIMIT 20000'
   ).bind('Владелец',ownerId||'',ownerId||'').all()).then(result=>result.results||[]);
@@ -33,7 +33,9 @@ async function everyone(db,ownerId) {
   return entry.pending;
 }
 // Place in the listening ranking (same rules as the leaderboard); null until something was listened to.
+// Повторы одной песни сверх часа в день в рейтинг не идут (repeat_ms), поэтому здесь время без них.
 // ms — свежее время прослушивания этого человека; остальных берём из списка (он отстаёт максимум на минуту).
+const rankedTime=row=>Math.max(0,(row?.listening_ms||0)-(row?.repeat_ms||0));
 async function listenerRank(db,accountId,ownerId,ms) {
   const [people,hidden]=await Promise.all([everyone(db,ownerId),hiddenFromLeaders(db)]);
   ms=ms||0;
@@ -162,11 +164,11 @@ async function sharedReview(db,token,ownerId) {
 }
 async function listenerSnapshot(db,account,ownerId,includeRank=true) {
   const row=await listenerView(db).prepare(
-    'SELECT nickname,avatar_key,listening_ms,handle,bio,banner_key,pinned_json,style_json FROM volna_listener_profiles WHERE account_id=?'
+    'SELECT nickname,avatar_key,listening_ms,repeat_ms,hours_notice,handle,bio,banner_key,pinned_json,style_json FROM volna_listener_profiles WHERE account_id=?'
   ).bind(account.id).first();
   const [premium,ranking,badges,followers,releases]=await Promise.all([
     premiumState(db,account.id),
-    includeRank?listenerRank(db,account.id,ownerId,row?.listening_ms||0).catch(()=>({rank:null,ranked:0})):null,
+    includeRank?listenerRank(db,account.id,ownerId,rankedTime(row)).catch(()=>({rank:null,ranked:0})):null,
     profileBadges(db,account.id,ownerId,account.admin),
     includeRank?listenerFollowState(db,account.id,account.id,ownerId):null,
     includeRank?releasedTracks(db,account.id,account):null
@@ -178,6 +180,7 @@ async function listenerSnapshot(db,account,ownerId,includeRank=true) {
     nickname:row?.nickname || account.name?.slice(0,40) || 'Владелец',
     avatar:avatarLink(row?.avatar_key),
     listeningMs:row?.listening_ms || 0,
+    hoursNotice:JSON.parse(row?.hours_notice||'[]'),
     handle:row?.handle || '',
     bio:row?.bio || '',
     banner:bannerLink(row?.banner_key),
@@ -445,6 +448,20 @@ async function reviewData(db,id,year) {
 }
 // Больше 14 часов за сутки (по UTC) не засчитываем: столько набирают только оставленная музыка и программы.
 const listeningDayLimit=14*3600000;
+// В таблицу лидеров одна песня идёт не больше часа в день: иначе часы набирают одной песней на повторе.
+// Личная статистика и итоги года считают всё время полностью. heard — сколько сегодня звучала каждая песня.
+const trackDayLimit=3600000;
+function repeatedTime(heard,tracks,share) {
+  let repeated=0;
+  const next={...heard}, over=value=>Math.max(0,value-trackDayLimit);
+  for(const {key,ms} of tracks) {
+    const before=Number(next[key])||0, after=before+Math.floor(ms*share);
+    next[key]=after;
+    repeated+=over(after)-over(before);
+  }
+  const keys=Object.keys(next);
+  return {repeated,heard:keys.length>400?Object.fromEntries(keys.sort((a,b)=>next[b]-next[a]).slice(0,400).map(key=>[key,next[key]])):next};
+}
 async function recordListening(request,url,db,account) {
   if(request.method==='GET') {
     if(url.searchParams.has('top'))return accessReply(await listeningTop(db,account));
@@ -461,24 +478,35 @@ async function recordListening(request,url,db,account) {
   if(!input)return accessReply({error:'invalid_request'},400);
   if(input.accountId!==account.id)return accessReply({error:'account_changed'},409);
   if(input.review!==undefined)return changeReview(input,db,account);
+  if(input.noticeSeen!==undefined) {
+    // Человек прочитал, за что забрали часы: больше не показываем. Более новые сообщения остаются.
+    if(!Number.isSafeInteger(input.noticeSeen))return accessReply({error:'invalid_request'},400);
+    await db.prepare("UPDATE volna_listener_profiles SET hours_notice=(SELECT json_group_array(json(value)) FROM json_each(hours_notice) WHERE json_extract(value,'$.at')>?) WHERE account_id=?")
+      .bind(input.noticeSeen,account.id).run();
+    return accessReply({ok:true});
+  }
   const {endedAt,milliseconds}=input, now=Date.now();
   if(!Number.isSafeInteger(endedAt) || !Number.isSafeInteger(milliseconds) || milliseconds<100 ||
     milliseconds>185000 || endedAt>now+2500 || endedAt<now-45000) {
     return accessReply({error:'invalid_progress'},400);
   }
   const limitDay=Math.floor(now/86400000);
-  const used=(await db.prepare('SELECT listening_ms FROM seele_listening_limits WHERE account_id=? AND day=?').bind(account.id,limitDay).first())?.listening_ms||0;
+  const today=await db.prepare('SELECT l.listening_ms,l.heard,p.last_listened_at FROM seele_listening_limits l LEFT JOIN volna_listener_profiles p ON p.account_id=l.account_id WHERE l.account_id=? AND l.day=?').bind(account.id,limitDay).first();
+  const used=today?.listening_ms||0;
   const end=Math.min(endedAt,now), start=Math.max(endedAt-milliseconds,end-Math.max(0,listeningDayLimit-used));
   if(end<=start)return accessReply({ok:true});
   // Take only the portion after the last accepted interval for this account.
   // Сначала счётчики за неделю и за день (они читают старое last_listened_at), потом общий — в одной транзакции.
   const last='coalesce((SELECT last_listened_at FROM volna_listener_profiles WHERE account_id=?),0)';
   const tracks=listenedTracks(input.tracks,end-start);
+  const accepted=Math.max(0,end-Math.max(start,today?.last_listened_at||0));
+  const {repeated,heard}=repeatedTime(JSON.parse(today?.heard||'{}'),tracks,accepted/(end-start));
+  const week=listeningWeek(end);
   await db.batch([
     db.prepare(
-      'INSERT INTO seele_listening_limits(account_id,day,listening_ms) SELECT ?,?,?-max('+last+',?) WHERE ?>'+last+' '+
-      'ON CONFLICT(account_id) DO UPDATE SET listening_ms=excluded.listening_ms+CASE WHEN day=excluded.day THEN listening_ms ELSE 0 END,day=excluded.day'
-    ).bind(account.id,limitDay,end,account.id,start,end,account.id),
+      'INSERT INTO seele_listening_limits(account_id,day,listening_ms,heard) SELECT ?,?,?-max('+last+',?),? WHERE ?>'+last+' '+
+      'ON CONFLICT(account_id) DO UPDATE SET listening_ms=excluded.listening_ms+CASE WHEN day=excluded.day THEN listening_ms ELSE 0 END,day=excluded.day,heard=excluded.heard'
+    ).bind(account.id,limitDay,end,account.id,start,JSON.stringify(heard),end,account.id),
     // Если часть отрезка уже засчитана с другого устройства, время треков уменьшается в той же доле.
     ...(tracks.length?[db.prepare(
       'INSERT INTO seele_listening_tracks(account_id,month,track_key,title,artist,genre,cover,listening_ms,plays,first_at,last_at) '+
@@ -490,7 +518,11 @@ async function recordListening(request,url,db,account) {
     db.prepare(
       'INSERT INTO volna_listening_weeks(account_id,week,listening_ms) SELECT ?,?,?-max('+last+',?) WHERE ?>'+last+' '+
       'ON CONFLICT(account_id,week) DO UPDATE SET listening_ms=listening_ms+excluded.listening_ms'
-    ).bind(account.id,listeningWeek(end),end,account.id,start,end,account.id),
+    ).bind(account.id,week,end,account.id,start,end,account.id),
+    ...(repeated?[
+      db.prepare('UPDATE volna_listening_weeks SET repeat_ms=repeat_ms+? WHERE account_id=? AND week=? AND ?>'+last).bind(repeated,account.id,week,end,account.id),
+      db.prepare('UPDATE volna_listener_profiles SET repeat_ms=repeat_ms+? WHERE account_id=? AND last_listened_at<?').bind(repeated,account.id,end)
+    ]:[]),
     db.prepare(
       'INSERT INTO volna_listening_days(account_id,day,listening_ms) SELECT ?,?,?-max('+last+',?) WHERE ?>'+last+' '+
       'ON CONFLICT(account_id,day) DO UPDATE SET listening_ms=listening_ms+excluded.listening_ms'
@@ -510,9 +542,9 @@ async function listenerRanking(request,url,db,account,ownerId) {
   if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
   const weekly=url.searchParams.get('period')==='week';
   const source=weekly
-    ?'(SELECT p.account_id,p.handle,p.nickname,p.avatar_key,w.listening_ms,p.style_json FROM volna_listening_weeks w '+
+    ?'(SELECT p.account_id,p.handle,p.nickname,p.avatar_key,max(0,w.listening_ms-w.repeat_ms) AS listening_ms,p.style_json FROM volna_listening_weeks w '+
       'JOIN volna_listener_profiles p ON p.account_id=w.account_id WHERE w.week='+listeningWeek(Date.now())+')'
-    :'volna_listener_profiles';
+    :'(SELECT account_id,handle,nickname,avatar_key,max(0,listening_ms-repeat_ms) AS listening_ms,style_json FROM volna_listener_profiles)';
   const rows=await listenerView(db).prepare(
     'WITH ranked AS (SELECT p.account_id,p.handle,coalesce(p.nickname,m.name,?) AS nickname,p.avatar_key,p.listening_ms,p.style_json,'+
     'row_number() OVER (ORDER BY p.listening_ms DESC,p.account_id) AS position '+
@@ -659,7 +691,7 @@ async function personProfile(request,url,db,account,ownerId) {
   // Полная строка одного человека (с теми же правилами видимости, что и раньше).
   if(accountId)row=await listenerView(db).prepare(
     'SELECT a.id AS account_id,p.handle,coalesce(p.nickname,a.name,?) AS nickname,p.avatar_key,p.bio,p.banner_key,p.pinned_json,p.style_json,'+
-    'coalesce(p.listening_ms,0) AS listening_ms FROM (SELECT id,name FROM volna_members WHERE id=? AND disabled_at IS NULL '+
+    'coalesce(p.listening_ms,0) AS listening_ms,coalesce(p.repeat_ms,0) AS repeat_ms FROM (SELECT id,name FROM volna_members WHERE id=? AND disabled_at IS NULL '+
     'UNION SELECT ?,NULL WHERE ?=? AND NOT EXISTS (SELECT 1 FROM volna_members WHERE id=?)) a '+
     'LEFT JOIN volna_listener_profiles p ON p.account_id=a.id'
   ).bind('Владелец',accountId,accountId,accountId,ownerId||'',accountId).first();
@@ -689,7 +721,7 @@ async function personProfile(request,url,db,account,ownerId) {
   if(relation.blockedMe && !account.admin)return accessReply({error:'not_found'},404);
   const [badges,followers,rank,look,releases]=await Promise.all([
     profileBadges(db,row.account_id,ownerId,!!account.admin),listenerFollowState(db,row.account_id,account.id,ownerId),
-    listenerRank(db,row.account_id,ownerId,row.listening_ms||0),premiumLook(db,row.account_id,!!account.admin),
+    listenerRank(db,row.account_id,ownerId,rankedTime(row)),premiumLook(db,row.account_id,!!account.admin),
     releasedTracks(db,row.account_id,account)
   ]);
   return accessReply({...await personCard(row),banner:bannerLink(row.banner_key),pinned:pinnedTracks(row.pinned_json),releases,

@@ -35,7 +35,7 @@ function trackFacts(track) {
     cover:/^(?:https:|\/api\/community\/)/.test(track.cover||'') && track.cover.length<=400?track.cover:'',ms:0};
 }
 
-export function createListenerSession({browserProfile,onProfile,onExpired}) {
+export function createListenerSession({browserProfile,onProfile,onNotice=()=>{},onExpired}) {
   let profile=null, checkedAt=-Infinity, clock=0, sample=null;
   let refreshing=null, fullRefresh=null, sending=null, pauseTimer, expired=false, started=false;
   let accumulated=0, endedAt=0, touchedAt=Date.now(); // Date.now идёт и во время сна устройства
@@ -98,6 +98,7 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
     const previous=profile;
     profile={...profile,...result};
     if(!previous || ['nickname','avatar','handle','premium'].some(field=>previous[field]!==profile[field]))onProfile(profile);
+    if(result.hoursNotice?.length)onNotice(profile);
     return true;
   }
   function refresh(full=false) {
@@ -233,9 +234,10 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
     },
     premiumList:()=>request('/api/premium/list'),
     adminStats:()=>request('/api/admin/stats'),
-    async grantListening(person,hours) {
+    noticeSeen:at=>request('/api/listening',{noticeSeen:at,accountId:profile.accountId}),
+    async grantListening(person,hours,reason='') {
       if(!profile)throw new Error('unavailable');
-      return request('/api/listening/grant',{person,hours,accountId:profile.accountId});
+      return request('/api/listening/grant',{person,hours,reason,accountId:profile.accountId});
     },
     async grantPremium(person,days) {
       if(!profile)throw new Error('unavailable');

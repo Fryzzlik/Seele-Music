@@ -1,6 +1,6 @@
 import {bindWinterControl} from './winter.js?v=1';
 import {bindBulkPremium} from './premium-bulk.js';
-import {bindPeopleSearch,peopleTools} from './people-admin.js';
+import {bindPeopleSearch,peopleTools} from './people-admin.js?v=2';
 
 // Seele Premium on the client: badge, profile look (colours, effects, avatar ring, name style),
 // the Premium page with plans and the premium part of the profile editor.
@@ -397,7 +397,8 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
       '<button class="primary-button" type="submit">Выдать всем</button><p class="listener-status" role="status"></p></form>'+
       '<h3>Часы прослушивания</h3><form class="premium-owner-form hours-form"><input class="field" id="hours-person" placeholder="@юзернейм" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="40" aria-label="Никнейм" required>'+
       '<input class="field hours-input" id="hours-amount" type="number" step="0.5" min="0.5" max="100000" value="10" aria-label="Часы" required><span class="hours-unit">ч</span>'+
-      '<button class="primary-button" type="submit">Выдать</button><button class="outline-button" type="submit" value="take">Забрать</button></form><p class="listener-status hours-status" role="status">Можно и себе.</p>'+
+      '<button class="primary-button" type="submit">Выдать</button><button class="outline-button" type="submit" value="take">Забрать</button>'+
+      '<input class="field hours-reason" id="hours-reason" placeholder="Причина (человек её увидит)" autocomplete="off" maxlength="300" aria-label="Причина"></form><p class="listener-status hours-status" role="status">Можно и себе.</p>'+
       '<div class="premium-owner-head"><h3>У кого есть Premium</h3><button type="button" class="text-button" data-owner-list-toggle aria-expanded="'+!ownerListHidden()+'">'+(ownerListHidden()?'Показать':'Скрыть')+'</button></div>'+
       '<div class="premium-owner-list" role="status"'+(ownerListHidden()?' hidden':'')+'>Загружаем…</div></section>';
   }
@@ -444,7 +445,7 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
       if(!person || !hours){hoursOut.textContent='Впиши @юзернейм и количество часов.';hoursOut.classList.add('error');return;}
       button.disabled=true;hoursOut.textContent=take?'Забираем…':'Выдаём…';hoursOut.classList.remove('error');
       try {
-        const result=await session.grantListening(person,hours);
+        const result=await session.grantListening(person,hours,take?hoursForm.querySelector('#hours-reason').value.trim():'');
         toast?.(result.nickname+': '+(hours>0?'+':'')+hours+' ч · теперь '+Math.floor(result.listeningMs/3600000)+' ч прослушивания');
         reload();
       } catch(error) {hoursOut.textContent=({...grantErrors,invalid_hours:'Впиши число часов, например 10.'})[error.message]||'Не получилось. Попробуй ещё раз.';hoursOut.classList.add('error');}

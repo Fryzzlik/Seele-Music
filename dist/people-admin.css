@@ -25,3 +25,6 @@
 .people-row .people-hours{flex:none;width:92px;min-width:0;min-height:38px;margin:0;padding:0 14px;border:1px solid transparent;border-radius:999px;background:rgb(255 255 255 / .07);color:var(--text);font:inherit}
 .people-unit{margin-right:4px;color:var(--muted)}
 .people-button[hidden],.people-tag[hidden]{display:none}
+.people-tools .people-reason{width:100%;min-width:0;min-height:42px;margin:8px 0 0;padding:0 16px;border:1px solid transparent;border-radius:999px;background:rgb(255 255 255 / .07);color:var(--text);font:inherit;font-size:16px;text-overflow:ellipsis}
+.people-tools .people-reason::placeholder{color:var(--muted);opacity:1}
+.people-tools .people-reason[hidden]{display:none}

@@ -2,8 +2,8 @@
 // Сервер хранит общую очередь и решает, что играет и с какой секунды. Этот модуль показывает панель комнаты
 // и подстраивает плеер под комнату через hooks из app.js (сам звук он не трогает).
 import {icon, iconPaths, escape as esc} from './ui.js?v=50';
-import {createChat, hueOf, continues} from './chat-22.js';
-import {badge} from './premium-ui-201.js';
+import {createChat, hueOf, continues} from './chat-23.js';
+import {badge} from './premium-ui-202.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 
 Object.assign(iconPaths, {

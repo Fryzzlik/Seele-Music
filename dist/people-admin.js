@@ -38,7 +38,7 @@ function sureButton(label,question,handler) {
     handler();
   },'danger');
 }
-// person: {id, listeningMs, premium, premiumUntil, paying}. api: {hours(id,число), premium(id,дни)}.
+// person: {id, listeningMs, premium, premiumUntil, paying}. api: {hours(id,число,причина), premium(id,дни)}.
 export function peopleTools(person,api,{changed}={}) {
   const box=element('div','people-tools'), status=element('p','people-status');
   status.setAttribute('role','status');
@@ -53,12 +53,16 @@ export function peopleTools(person,api,{changed}={}) {
   const row=element('div','people-row'), amount=element('input','field people-hours');
   Object.assign(amount,{type:'number',min:'0.5',max:'100000',step:'0.5',value:'10'});
   amount.setAttribute('aria-label','Часы');
+  const reason=element('input','field people-reason');
+  Object.assign(reason,{type:'text',maxLength:300,autocomplete:'off',placeholder:'Причина (человек её увидит)'});
+  reason.setAttribute('aria-label','Причина');
+  const take=async value=>{person.listeningMs=(await api.hours(person.id,-value,reason.value.trim())).listeningMs;reason.value='';};
   const hours=sign=>{
     const value=amount.valueAsNumber;
     if(!(value>0)) {status.textContent=failures.invalid_hours;status.classList.add('error');return;}
-    run(async()=>{person.listeningMs=(await api.hours(person.id,sign*value)).listeningMs;return 'Теперь'+' '+hoursText(person.listeningMs);});
+    run(async()=>{if(sign<0)await take(value);else person.listeningMs=(await api.hours(person.id,value)).listeningMs;return 'Теперь'+' '+hoursText(person.listeningMs);});
   };
-  const all=sureButton('Забрать все часы','Точно забрать все?',()=>run(async()=>{person.listeningMs=(await api.hours(person.id,-100000)).listeningMs;return 'Все часы забраны';}));
+  const all=sureButton('Забрать все часы','Точно забрать все?',()=>run(async()=>{await take(100000);return 'Все часы забраны';}));
   row.append(amount,element('span','people-unit','ч'),button('Выдать часы',()=>hours(1)),button('Забрать часы',()=>hours(-1)),all);
   const premium=sureButton('Забрать Premium','Точно забрать?',()=>run(async()=>{
     await api.premium(person.id,0);
@@ -66,9 +70,9 @@ export function peopleTools(person,api,{changed}={}) {
     return person.paying?'Premium забран. У человека оплачена подписка: отмени её и в Stripe, иначе после следующей оплаты Premium вернётся.':'Premium забран';
   }));
   row.append(premium);
-  const draw=()=>{premium.hidden=!person.premium;all.hidden=!(person.listeningMs>0);};
+  const draw=()=>{premium.hidden=!person.premium;all.hidden=reason.hidden=!(person.listeningMs>0);};
   draw();
-  box.append(row,status);
+  box.append(row,reason,status);
   return box;
 }
 // Поиск по никнейму, @юзернейму и почте. extra(человек) добавляет свои кнопки, open(человек) открывает профиль.
@@ -84,7 +88,7 @@ export function bindPeopleSearch(root,{open,extra,changed,showLatest=false}={}) 
   form.append(input,submit);
   root.replaceChildren(form,note,list);
   let accountId='', attempt=0, timer;
-  const api={hours:(person,hours)=>send('/api/listening/grant',{accountId,person,hours}),premium:(person,days)=>send('/api/premium/grant',{accountId,person,days})};
+  const api={hours:(person,hours,reason)=>send('/api/listening/grant',{accountId,person,hours,reason}),premium:(person,days)=>send('/api/premium/grant',{accountId,person,days})};
   function card(person) {
     const node=element('article','people-card'), top=element('div','people-top'), name=element('b','',person.nickname||person.name), facts=element('p','people-facts');
     top.append(name);
