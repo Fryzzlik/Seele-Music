@@ -1,4 +1,4 @@
-import {rotationDevice,rotationMatrix} from './drag.js?v=6';
+import {rotationDevice,rotationMatrix} from './drag.js?v=7';
 
 const TAU = Math.PI*2;
 const clamp = (value,min,max) => Math.max(min,Math.min(max,value));

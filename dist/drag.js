@@ -59,7 +59,8 @@ export function bindVisualRotation(stage,grab,getStyle,save) {
     const speed=Math.hypot(vx,vy);
     // Скорость в радианах за миллисекунду. Медленное движение просто останавливаем.
     if(still.matches || speed<.0006)return false;
-    const limit=Math.min(1,.016/speed);
+    // Сама фигура крутится на 20% медленнее, чем её толкнули: так спокойнее.
+    const limit=.8*Math.min(1,.016/speed);
     vx*=limit;vy*=limit;
     let last=performance.now();
     const turn=now=>{
