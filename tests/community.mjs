@@ -2,7 +2,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import worker from '../dist/server/index.js';
 import {previewDatabase} from '../preview.mjs';
-import {playerPath,playerRoute} from '../dist/routes.js';
+import {playerPath,playerReturn,playerRoute,profileAddress} from '../dist/routes.js';
+// Адреса профилей: новые /user/ник и прежние /ник, /@ник.
+for(const path of ['/user/Maker','/user/@maker','/maker','/@maker','/user/maker/'])assert.deepEqual(playerRoute(path),{name:'user',id:'maker'});
+assert.equal(playerPath('user','Maker'),'/user/maker');
+assert.deepEqual(playerRoute(playerPath('user','~0123456789abcdef')),{name:'user',id:'~0123456789abcdef'});
+assert.deepEqual(playerRoute('/user/library'),{name:'user',id:'library'});
+assert.deepEqual(playerRoute('/library'),{name:'library'});
+assert.equal(playerRoute('/user/a/b'),null);
+assert.equal(playerReturn('/user/maker'),'/user/maker');
+assert.equal(profileAddress('https://seele-music.cc/user/@Maker'),'maker');
+assert.equal(profileAddress('https://www.youtube.com/user/maker'),'');
+
 import {registrationMailFixture} from './registration-mail-fixture.js';
 
 test('one account publishes audio and a playlist that another account can find and play',async()=>{

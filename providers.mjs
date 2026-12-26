@@ -539,7 +539,8 @@ async function collection(provider, raw) {
       const html=await getHtml(origins.youtube+'/'+base+'/videos');
       const items=youtubeResults(html);
       const data=parseScript(html,/(?:var\s+ytInitialData\s*=\s*)(\{[\s\S]+?\});\s*<\/script>/);
-      return {name:clean(data?.metadata?.channelMetadataRenderer?.title),tracks:items.tracks,
+      const channelCard=data?.metadata?.channelMetadataRenderer;
+      return {name:clean(channelCard?.title),tracks:items.tracks,...artistCard(thumbnail(channelCard?.avatar),channelCard?.description),
         partial:items.tracks.length>=30};
     }
   }
@@ -556,7 +557,7 @@ async function collection(provider, raw) {
     const html = await getHtml(endpoint);
     const entity = spotifyEntity(html);
     const tracks = spotifyTracks(entity,html);
-    return {name:clean(entity?.title),tracks,partial:(type==='playlist' || type==='artist') && tracks.length>=100};
+    return {name:clean(entity?.title),tracks,...(type==='artist'?artistCard(thumbnail(entity?.coverArt)||entity?.visualIdentity?.image?.at?.(-1)?.url,''):{}),partial:(type==='playlist' || type==='artist') && tracks.length>=100};
   }
   if (provider === 'soundcloud' && ['soundcloud.com','www.soundcloud.com','m.soundcloud.com'].includes(url.hostname)) {
     if (!parts.length || parts.length > 3 || parts.some(part => !/^[\w.-]+$/.test(part))) return [];
@@ -569,15 +570,17 @@ async function collection(provider, raw) {
     }
     const tracks=scTracks(html,'',profile&&parts[1]!=='likes'?parts[0]:'',1000);
     const person=profile ? scHydration(html).find(entry=>entry.hydratable==='user')?.data : null;
+    const card=person && parts[1]!=='likes'?artistCard(String(person.avatar_url||'').replace('-large.','-t300x300.'),person.description,
+      {followers:Number(person.followers_count)||0,verified:person.verified===true}):{};
     if(profile && /^\d{1,16}$/.test(String(person?.id))) {
       // Перенос из SoundCloud: все лайки (или все треки профиля) постранично, а не только первая страница.
       try {
         const found=await soundCloudAll('/users/'+person.id+(parts[1]==='likes'?'/track_likes':'/tracks'));
-        if(found.tracks.length)return {name:clean(person.username),...found};
+        if(found.tracks.length)return {name:clean(person.username),...card,...found};
       } catch {}
     }
     const name=clean(person?.username || html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i)?.[1]);
-    return {name,tracks,partial:profile && tracks.length>=10};
+    return {name,tracks,...card,partial:profile && tracks.length>=10};
   }
   return [];
 }
@@ -844,6 +847,8 @@ async function waveMix(url,env) {
   if(['slow','fast'].includes(tempo) || ['up','chill','sad'].includes(mood))await enrichWaveTracks(tracks,env?.DB);
   return {tracks,seeds:artists.map(item=>item.name),cold};
 }
+// Что артист сам написал о себе на площадке, и его фото: для страницы артиста.
+const artistCard=(cover,about,extra={})=>({...extra,...(https(cover)?{cover:https(cover)}:{}),about:String(about||'').replace(/\r/g,'').trim().slice(0,3000)});
 export async function api(request, url, env) {
   try {
     const provider = url.searchParams.get('platform');

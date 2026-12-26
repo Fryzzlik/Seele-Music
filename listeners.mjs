@@ -590,7 +590,7 @@ async function peopleCards(db,rows,ownerId) {
 }
 async function searchPeople(request,url,db,ownerId,viewerId='') {
   if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
-  const query=(url.searchParams.get('q')||'').trim().toLowerCase().replace(/^@/,'').slice(0,40);
+  const query=(url.searchParams.get('q')||'').trim().toLowerCase().replace(/^(?:(?:https?:\/\/)?[a-z0-9.-]+)?\/user\//,'').replace(/^@/,'').replace(/\/$/,'').slice(0,40);
   if(!query)return accessReply({people:[]});
   // Фильтруем в JS (кириллица без проблем с регистром) по списку из памяти — база не читается на каждый поиск.
   const [list,hidden]=await Promise.all([everyone(db,ownerId),hiddenFromSearch(db,viewerId)]);

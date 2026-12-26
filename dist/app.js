@@ -26,13 +26,14 @@ import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
 import {createRooms} from './rooms-25.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
+import {loadBiography} from './artist-bio.js?v=1';
 import {languagePicker,languageReturnView} from './language.js';
-import {playerPath,playerRoute} from './routes-4.js';
+import {playerPath,playerRoute,profileAddress} from './routes-5.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
 import {createLyricsView,lyricsByWords} from './lyrics.js?v=6';
 import {createYearReview} from './year-review.js?v=6';
 import {audible,createListenerSession} from './listener.js?v=18';
-import {createListenerViews} from './listener-ui-211.js';
+import {createListenerViews} from './listener-ui-212.js';
 import {badge as personBadges} from './premium-ui-201.js';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-209.js';
@@ -626,6 +627,11 @@ function openSectionFromUrl() {
     } else runSearch(query,false,false);
     return;
   }
+  // Старая ссылка вида /ник: показываем в адресной строке новый адрес.
+  if(route.name==='user') {
+    const path=playerPath('user',route.id);
+    if(path!==location.pathname)history.replaceState(history.state,'',path+location.search+location.hash);
+  }
   if(route.name==='user' && route.id===ownHandle)go('profile','',false,null);
   else go(route.name,route.id || '',false,null);
 }
@@ -689,6 +695,8 @@ function libraryTracks() {
 }
 // Длинные списки показываем порциями: тысячи строк сразу подвешивают телефон.
 let libraryLimit = 200, libraryLimitFor = '';
+// Под длинным списком: показать следующую часть и свернуть обратно.
+const moreButtons=(label,action,unfolded)=>label || unfolded?'<div class="more-results">'+(label?btn(label,action,'plus'):'')+(unfolded?btn('Свернуть','fold-list'):'')+'</div>':'';
 function libraryResults() {
   if(sortingTracks()){afterSorting(renderCurrentPage);return;}
   refreshSummary();
@@ -700,8 +708,7 @@ function libraryResults() {
   if (!list.length) { $('#library-results').innerHTML = blank(title,copy,view.name === 'likes' ? 'heart' : 'music'); return; }
   const html = rows(list.slice(0,libraryLimit),'page',view.name === 'playlist' ? view.playlist : '');
   playScopes.page = list; // играть по порядку можно весь список, даже ещё не показанную часть
-  $('#library-results').innerHTML = (['likes','playlist'].includes(view.name) && list.length>1?'<p class="page-status sort-hint">'+'Зажми трек и перетащи, чтобы поменять порядок.'+'</p>':'') + html + (list.length > libraryLimit ?
-    '<div class="more-results">' + btn('Показать ещё (' + (list.length - libraryLimit) + ')','library-more','plus') + '</div>' : '');
+  $('#library-results').innerHTML = (['likes','playlist'].includes(view.name) && list.length>1?'<p class="page-status sort-hint">'+'Зажми трек и перетащи, чтобы поменять порядок.'+'</p>':'') + html + moreButtons(list.length>libraryLimit?'Показать ещё (' + (list.length - libraryLimit) + ')':'','library-more',libraryLimit>200);
   if(['likes','playlist'].includes(view.name))bindTrackOrder($('#library-results .tracks'),(from,to)=>{
     if(!moveInLibrary(list,from,to))renderCurrentPage();
   });
@@ -763,7 +770,8 @@ async function openLibraryRelease(link,title,method='pushState') {
 // Имя автора у треков сообщества ведёт в профиль того, кто трек выложил.
 function artistText(track,fallback='') {
   const text=esc(track?.artist||fallback);
-  return text && track.artist && communityAudioUrl(track)?'<span class="author-link" data-author="'+esc(track.id.slice(6))+'">'+text+'</span>':text;
+  if(!text || !track.artist)return text;
+  return '<span class="author-link" '+(communityAudioUrl(track)?'data-author="'+esc(track.id.slice(6)):'data-artist="'+storeTrack(track))+'">'+text+'</span>';
 }
 const authorText=item=>item?.author?'<span class="author-link" data-author-key="'+esc(item.own?'':item.author.key)+'">'+esc(item.author.nickname)+'</span>':'';
 const trackAuthors=new Map();
@@ -785,20 +793,90 @@ function openAuthor(key) {
   if(!nowView.hidden)closeNow();
   if(key)go('user',key);else go('profile');
 }
+// Страница артиста: у SoundCloud адрес уже есть в ссылке на трек, у остальных ищем артиста по имени.
+// «Кино» и «Kino» — один артист: сравниваем имена латиницей.
+const latin=Object.fromEntries('а:a,б:b,в:v,г:g,д:d,е:e,ё:e,ж:zh,з:z,и:i,й:y,к:k,л:l,м:m,н:n,о:o,п:p,р:r,с:s,т:t,у:u,ф:f,х:kh,ц:ts,ч:ch,ш:sh,щ:shch,ъ:,ы:y,ь:,э:e,ю:yu,я:ya'.split(',').map(pair=>pair.split(':')));
+const artistKey=name=>normalize(String(name||'').replace(/\s+-\s+Topic$/i,'')).replace(/[а-яё]/g,letter=>latin[letter]).replace(/i(?=[aeiou])|kh/g,part=>part==='kh'?'h':'y');
+let artistOpening;
+async function openArtist(track) {
+  if(!track?.artist)return;
+  const token=artistOpening=Symbol(), from=view.name+'|'+view.playlist;
+  const name=track.artist.replace(/\s+-\s+Topic$/i,'').trim();
+  let entity=null;
+  const link=track.platform==='soundcloud'?readLink(track.url||''):null;
+  if(link?.type==='track')entity={title:name,platform:'soundcloud',type:'artist',url:'https://soundcloud.com/'+new URL(link.url).pathname.split('/')[1]};
+  else {
+    const slow=setTimeout(()=>toast('Открываем артиста…'),250);
+    const first=name.split(/\s*,\s*|\s+(?:feat\.?|ft\.?|&|x|и)\s+/i)[0];
+    const plan=track.platform==='youtube'?['youtube','spotify']:['spotify','youtube'];
+    for(const wanted of new Set([name,first])) {
+      for(const platform of plan) {
+        if(entity)break;
+        const {artists=[]}=await searchCatalog(platform,'artists',wanted).catch(blankCatalog);
+        if(artistOpening!==token){clearTimeout(slow);return;}
+        const item=artists.find(row=>normalize(row.title)===normalize(wanted))||artists.find(row=>artistKey(row.title)===artistKey(wanted));
+        if(item)entity={...item,title:wanted,platform,type:'artist'};
+      }
+    }
+    clearTimeout(slow);
+    if(view.name+'|'+view.playlist!==from)return;
+    entity||={title:first,platform:track.platform==='youtube'?'youtube':'spotify',type:'artist',url:''};
+  }
+  if(dialog.open)dialog.close();
+  if(!nowView.hidden)closeNow();
+  showSearchEntity(entity,view.name==='search' && !search.collection && !!search.query);
+  window.scrollTo(0,0);
+}
+// Биография под именем артиста. Страница перерисовывается целиком, поэтому состояние живёт в самой подборке.
+function artistAbout(collection) {
+  const {bio,about}=collection, open=!!collection.bioOpen;
+  const link=url=>'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">';
+  const own=about?'<p class="artist-own">'+esc(about)+'</p>':'';
+  if(bio===undefined)return '<section class="artist-about" id="artist-about"><h2>Биография</h2><p class="page-copy" role="status">Загружаем биографию…</p></section>';
+  if(!bio && !own)return '<section class="artist-about" id="artist-about"><h2>Биография</h2><p class="page-copy">'+
+    (bio===false?'Не удалось загрузить биографию.':'Биографии этого артиста пока нет.')+'</p></section>';
+  const text=bio?bio.sections.map(part=>(part.title?'<h3>'+esc(part.title)+'</h3>':'')+part.paragraphs.map(line=>'<p>'+esc(line)+'</p>').join('')).join(''):'';
+  const long=(bio?bio.sections.reduce((sum,part)=>sum+part.paragraphs.join('').length,0):about.length)>420;
+  return '<section class="artist-about" id="artist-about"><h2>Биография</h2>'+
+    '<div class="artist-text'+(long && !open?' short':'')+'"'+(bio?' lang="'+bio.language+'"':'')+'>'+(text||own)+'</div>'+
+    '<div class="artist-foot">'+(long?'<button type="button" class="text-button" data-action="artist-bio" aria-expanded="'+open+'">'+(open?'Свернуть биографию':'Читать полностью')+'</button>':'')+
+    (bio?'<small>'+link(bio.url)+'Википедия</a> · '+link('https://creativecommons.org/licenses/by-sa/4.0/')+'CC BY-SA</a></small>':'<small>'+esc(platforms[collection.platform]||'')+'</small>')+'</div></section>';
+}
+function showArtistAbout(collection) {
+  const box=$('#artist-about');
+  if(box && view.name==='search' && search.collection===collection)box.outerHTML=artistAbout(collection);
+}
+async function loadArtistAbout(collection) {
+  const link=readLink(collection.url||'');
+  const soundcloud=collection.platform==='soundcloud';
+  // Википедия иногда просит подождать: пробуем ещё раз.
+  for(const pause of [0,2500]) try {
+    if(pause)await new Promise(done=>setTimeout(done,pause));
+    collection.bio=await loadBiography({name:(collection.name||'').replace(/\s+-\s+Topic$/i,''),
+      soundcloud:soundcloud && link?new URL(link.url).pathname.split('/')[1].toLowerCase():'',
+      spotify:link?.spotifyId||'',
+      // На SoundCloud назваться можно кем угодно: по одному имени верим только большим и подтверждённым профилям.
+      byName:!soundcloud || collection.verified || collection.followers>=20000},document.documentElement.lang.slice(0,2)||'ru');
+    break;
+  } catch {if(pause)collection.bio=false;}
+  showArtistAbout(collection);
+}
 // Имя автора мелкое, пальцем по нему трудно попасть: на телефоне засчитываем и касание рядом с ним.
 function nearAuthor(event) {
   if(!phoneViewport.matches || !event.detail)return null;
   const link=event.target.closest?.('button,.now-meta,.sheet-title')?.querySelector('.author-link');
   if(!link)return null;
   const box=link.getBoundingClientRect(),x=event.clientX,y=event.clientY;
-  return x>=box.left-12 && x<=box.right+24 && y>=box.top-3 && y<=box.bottom+16?link:null;
+  return x>=box.left-12 && x<=box.right+24 && y>=box.top-3 && y<=box.bottom+16 &&
+    // В списках обычных песен рядом с именем по-прежнему включается трек.
+    (!link.dataset.artist || link.closest('.now-meta,.sheet-title'))?link:null;
 }
 document.addEventListener('click',event=>{
   const link=event.target.closest?.('.author-link')||nearAuthor(event);
   // В маленьком плеере на телефоне нажатие открывает сам плеер: имя там слишком мелкое, легко промахнуться.
   if(!link || event.defaultPrevented || phoneViewport.matches && link.closest('.player'))return;
   event.preventDefault();event.stopPropagation();
-  if(link.dataset.author)openTrackAuthor(link.dataset.author);else openAuthor(link.dataset.authorKey);
+  if(link.dataset.artist)openArtist(getTrack(link.dataset.artist));else if(link.dataset.author)openTrackAuthor(link.dataset.author);else openAuthor(link.dataset.authorKey);
 },true);
 function libraryCard(title,copy,glyph,image,attrs,author='') {
   const art=image?.playlistUrl?playlistArtwork(image.playlistUrl,true):
@@ -1214,12 +1292,12 @@ function searchResultBody() {
     const list=results.tracks;
     const first=rows(list.slice(0,search.shown));
     playScopes.page=list;
-    return first+(list.length>search.shown ? '<div class="more-results">'+btn('Показать ещё','search-more','plus')+'</div>' : '');
+    return first+moreButtons(list.length>search.shown?'Показать ещё':'','search-more',search.shown>30);
   }
   const list=type==='playlists'?playlists:results[type]||[];
   if(list.length && type!=='tracks') {
     const first=catalogCards(list.slice(0,search.shown));
-    return first+(list.length>search.shown ? '<div class="more-results">'+btn('Показать ещё','search-more','plus')+'</div>' : '');
+    return first+moreButtons(list.length>search.shown?'Показать ещё':'','search-more',search.shown>30);
   }
   if(status && (searchBusy || searchFailed))return '';
   if(type==='playlists' && !query)return '<div class="library-grid">'+
@@ -1276,9 +1354,11 @@ function renderPage() {
       const back=search.returnToResults?btn('К результатам','search-back','chevron'):'';
       const original=urlValue(collection.url) ? '<a class="outline-button" href="'+esc(collection.url)+'" target="_blank" rel="noopener noreferrer">Открыть источник</a>' : '';
       const playlistUrl=collection.type==='playlist'?collection.url:'';
+      const artist=collection.type==='artist';
       const actions=(list.length?btn('Слушать','play-search-collection','play',true):'')+(playlistUrl?playlistLikeButton(playlistUrl):'');
       page.innerHTML=head(collection.name||'Коллекция',[platforms[collection.platform],listSummary(list)].filter(Boolean).join(' · '),
-        list.length || playlistUrl?pageTools(back+actions+original):back+original,playlistUrl?playlistArtwork(playlistUrl):'')+
+        list.length || playlistUrl?pageTools(back+actions+original):back+original,playlistUrl?playlistArtwork(playlistUrl):artist?cover(collection).replace('class="cover"','class="cover playlist-heading-cover artist-photo"'):'')+
+        (artist?artistAbout(collection)+(list.length?'<h2 class="artist-tracks">Треки</h2>':''):'')+
         (collection.partial ? '<p class="page-status">Показаны доступные треки с этой страницы источника.</p>' : '')+
         (list.length?rows(list):searchBusy?'<p class="page-status" role="status">Загружаем треки…</p>':
           blank('Треки недоступны',search.status||'Попробуй поискать отдельную песню или открыть источник.','folder'));
@@ -3348,7 +3428,7 @@ function resetSearch(query) {
   clearTimeout(search.timer);
   search.timer=null;
   search.controller?.abort();
-  search.query=searchQuery(query);
+  search.query=searchQuery(profileAddress(query)||query);
   search.peopleQuery='';
   search.status=search.query ? 'Ищем музыку…' : '';
   search.results=blankCatalog();
@@ -3373,20 +3453,25 @@ async function showSearchEntity(entity,back=false,method='pushState') {
   go('search','',false,method);
   const {signal}=controller;
   const link=readLink(entity.url) || {platform:entity.platform,url:entity.url,type:entity.type};
-  let result=await resolveCollection(link,signal);
+  let result=link.url?await resolveCollection(link,signal):{tracks:[],name:''};
   if(signal.aborted)return;
   const title=entity.title || result.name;
   if(!result.tracks.length && entity.type==='artist' && title) {
-    const found=await searchCatalog(entity.platform,'tracks',title,signal).catch(blankCatalog);
-    if(signal.aborted)return;
-    const key=normalize(title);
-    result={...result,tracks:found.tracks.filter(track=>normalize(track.artist)===key || normalize(track.title).startsWith(key+' '))};
+    // Своей страницы нет или она пустая: собираем треки поиском по имени.
+    const key=artistKey(title);
+    for(const platform of new Set([entity.platform,'spotify','soundcloud'])) {
+      const found=await searchCatalog(platform,'tracks',title,signal).catch(blankCatalog);
+      if(signal.aborted)return;
+      result={...result,tracks:found.tracks.filter(track=>track.artist.split(/\s*,\s*/).some(name=>artistKey(name)===key) || artistKey(track.title).startsWith(key+' '))};
+      if(result.tracks.length)break;
+    }
   }
   searchBusy=false;
   search.tracks=result.tracks;
   search.collection={...search.collection,...result,name:title||result.name||'Коллекция'};
   search.status=search.tracks.length ? '' : 'Источник не вернул доступные треки.';
   updateSearch();
+  if(entity.type==='artist')loadArtistAbout(search.collection);
 }
 async function runSearch(query, fallback=false,playLinkedTrack=true) {
   resetSearch(query);
@@ -3484,6 +3569,8 @@ searchInput.addEventListener('input',()=>{
 });
 $('#search-form').addEventListener('submit',event=>{
   event.preventDefault();rememberQuery(searchInput.value);searchInput.blur();
+  const person=profileAddress(searchInput.value);
+  if(person){clearTimeout(search.timer);go(person===ownHandle?'profile':'user',person===ownHandle?'':person);return;}
   const q=searchQuery(searchInput.value);
   const changed=q!==search.query;
   const pending=search.timer!==null;
@@ -4352,7 +4439,8 @@ async function resolveCollection(link,signal) {
   const isSoundCloudSet = link.platform === 'soundcloud' && ['playlist','short'].includes(link.type);
   const embedded = isSoundCloudSet && !signal.aborted && (!fetched.length || response.partial) ? await soundCloudCollection(link,signal).catch(()=>[]) : [];
   const tracks = uniqueTracks(visibleTracks([...fetched,...embedded]));
-  return {tracks,name:response.name || '',partial:!!response.partial};
+  const {cover,about,followers,verified}=response;
+  return {tracks,name:response.name || '',partial:!!response.partial,cover,about,followers,verified};
 }
 function addLikes(list) {
   const likes=visibleTracks(data.likes);
@@ -4942,6 +5030,9 @@ document.addEventListener('click',async event => {
       search.shown+=30;renderPage();break;
     case 'search-retry':runSearch(searchInput.value);break;
     case 'library-more':libraryLimit+=200;libraryResults();break;
+    case 'fold-list':
+      if(view.name==='search'){search.shown=30;renderPage();}else {libraryLimit=200;libraryResults();}
+      window.scrollTo(0,0);break;
     case 'dns-copy':
       try {await navigator.clipboard.writeText(DNS_DOH);toast('Адрес DNS скопирован: '+DNS_DOH);}
       catch {modal('Адрес DNS','<textarea class="field" readonly>'+esc(DNS_DOH)+'</textarea>');}
@@ -5197,9 +5288,10 @@ document.addEventListener('click',async event => {
     case 'sheet-share':if(track)shareTrack(track);break;
     case 'track-author':if(track)openTrackAuthor(track.id.slice(6));break;
     case 'sheet-artist':
-      if(!track?.artist)break;
-      dialog.close();closeNow();
-      searchInput.value=track.artist;clearTimeout(search.timer);resetSearch(track.artist);go('search');runSearch(track.artist);
+      openArtist(track);break;
+    case 'artist-bio':
+      if(search.collection){search.collection.bioOpen=!search.collection.bioOpen;showArtistAbout(search.collection);
+        const about=$('#artist-about');if(!search.collection.bioOpen && about?.getBoundingClientRect().top<0)about.scrollIntoView({block:'start'});}
       break;
     case 'sheet-sound':dialog.close();closeNow();if($('#sound-panel').hidden)focusSound();break;
     case 'track-move':if(track)moveMenu(track);break;

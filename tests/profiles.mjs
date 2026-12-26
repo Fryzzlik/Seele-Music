@@ -30,6 +30,8 @@ const found=(await (await call('/api/people?q=@lexa')).json()).people;
 assert.deepEqual(found.map(p=>p.handle),['lexa_beats']);
 assert.deepEqual((await (await call('/api/people?q=даниил')).json()).people.map(p=>p.handle),['danii_25']);
 assert.equal((await (await call('/api/people?q=%25')).json()).people.length,0);
+for(const query of ['/user/lexa_beats','https://seele-music.cc/user/@lexa_beats/'])
+  assert.equal((await (await call('/api/people?q='+encodeURIComponent(query))).json()).people[0]?.handle,'lexa_beats');
 const friend=await (await call('/api/people/lexa_beats')).json();
 assert.equal(friend.nickname,'Лёха'); assert.equal(friend.self,false);
 assert.equal(friend.seeleFounder,false);

@@ -1,4 +1,4 @@
-import {playerReturn} from './routes.js?v=3';
+import {playerReturn} from './routes.js?v=4';
 import {bindWinterControl} from './winter.js?v=1';
 
 bindWinterControl(document);
@@ -404,7 +404,7 @@ if(list) {
   let people;
   const refresh=()=>people?.refresh();
   import('./people-admin.js').then(({bindPeopleSearch})=>{
-    people=bindPeopleSearch(list,{showLatest:true,extra:accountActions,open:person=>{location.href='/@'+person.handle;}});
+    people=bindPeopleSearch(list,{showLatest:true,extra:accountActions,open:person=>{location.href='/user/'+person.handle;}});
   }).catch(()=>message(status,'Не удалось загрузить список.',true));
   $('create-member')?.addEventListener('submit',async event=>{
     event.preventDefault();

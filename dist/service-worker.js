@@ -1,4 +1,4 @@
-import {playerRoute} from './routes.js?v=3';
+import {playerRoute} from './routes.js?v=4';
 
 const offlineCache='seele-connection-page-v1';
 const offlinePage='/offline.html';

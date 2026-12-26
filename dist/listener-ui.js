@@ -231,11 +231,11 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     const text=item=>'<span class="top-name"><b>'+escape(item.name||item.title)+'</b>'+(item.title && item.artist?'<small>'+escape(item.artist)+'</small>':'')+'</span>'+
       '<span class="top-time">'+(item.ms<60000?durationText(item.ms):periodText(item.ms))+'</span>';
     // Первое место — большая карточка с обложкой, остальные — строки под ней.
-    const card=(kind,title,items)=>'<section class="top-card top-'+kind+'"><h3>'+title+'</h3>'+(items.length?'<ol>'+items.map((item,index)=>
+    const card=(kind,title,items)=>'<section class="top-card top-'+kind+'"><div class="top-title"><h3>'+title+'</h3>'+(items.length>5?'<button type="button" class="text-button top-less" hidden>Свернуть</button>':'')+'</div>'+(items.length?'<ol>'+items.map((item,index)=>
       index?'<li'+(index>4?' hidden':'')+'><span class="top-place">'+(index+1)+'</span>'+text(item)+'</li>':
       '<li class="top-first"><span class="top-art" aria-hidden="true">'+picture(item)+(kind==='artists' || kind==='genres'?'<span class="top-round">'+(picture(item)||icon(kind==='genres'?'audio':'person'))+'</span>':picture(item)?'':icon('music'))+'</span>'+
       '<span class="top-place">1</span>'+text(item)+'</li>').join('')+'</ol>':'<p>Пока пусто</p>')+
-      (items.length>5?'<button type="button" class="outline-button top-more">Показать ещё</button>':'')+'</section>';
+      (items.length>5?'<button type="button" class="outline-button top-more" aria-expanded="false">Показать ещё</button>':'')+'</section>';
     box.innerHTML='<div class="top-head"><h2>Ты слушаешь больше всего</h2><button type="button" class="outline-button top-hide"></button></div><div class="top-body">'+(top.tracks.length?'<div class="top-cards">'+
       card('artists','Исполнители',top.artists)+card('tracks','Треки',top.tracks)+card('genres','Жанры',top.genres)+'</div>':
       '<p class="top-empty">Включи музыку, и здесь появятся твои главные исполнители, жанры и треки.</p>')+'</div>';
@@ -250,10 +250,19 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       draw(hidden);
       try {if(hidden)localStorage.setItem(key,'1');else localStorage.removeItem(key);} catch {}
     });
-    for(const button of box.querySelectorAll('.top-more'))button.addEventListener('click',()=>{
-      for(const item of button.previousElementSibling.children)item.hidden=false;
-      button.remove();
-    });
+    for(const button of box.querySelectorAll('.top-more')) {
+      const section=button.closest('.top-card'), less=section.querySelector('.top-less');
+      const unfold=open=>{
+        [...section.querySelector('ol').children].forEach((item,index)=>{item.hidden=!open && index>4;});
+        button.textContent=open?'Свернуть':'Показать ещё';
+        button.setAttribute('aria-expanded',String(open));
+        less.hidden=!open;
+        // Список стал короче: возвращаем к началу карточки, а не бросаем посреди страницы.
+        if(!open && section.getBoundingClientRect().top<0)section.scrollIntoView({block:'start'});
+      };
+      button.addEventListener('click',()=>unfold(less.hidden));
+      less.addEventListener('click',()=>{unfold(false);button.focus({preventScroll:true});});
+    }
     box.hidden=false;
   }
   async function profilePage() {

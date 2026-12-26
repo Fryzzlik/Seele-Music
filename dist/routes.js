@@ -27,7 +27,8 @@ export function playerRoute(path) {
     catch {return null;}
   }
   if(clean==='/library/release')return {name:'release'};
-  const profile=/^\/(@?)([a-z0-9_.~]+)$/i.exec(clean);
+  // Профиль: /user/ник. Прежние ссылки вида /ник и /@ник тоже работают.
+  const profile=/^\/(user\/@?|@?)([a-z0-9_.~]+)$/i.exec(clean);
   if(!profile)return null;
   const id=profile[2].toLowerCase();
   if(profile[1] && /^~[a-f0-9]{16}$/.test(id))return {name:'user',id};
@@ -43,10 +44,14 @@ export function playerPath(name,id='') {
   if((name==='artists' || name==='albums') && id)return '/library/'+name+'/'+encodeURIComponent(id);
   if(name==='release' && id)return '/library/release?'+new URLSearchParams({url:id});
   if((name==='user' || name==='profile') && id) {
-    id=id.toLowerCase();
-    return '/'+(reservedPaths.has(id) || !handleFormat.test(id)?'@':'')+encodeURIComponent(id);
+    return '/user/'+encodeURIComponent(id.toLowerCase());
   }
   return Object.hasOwn(sections,name)?sections[name]:null;
+}
+
+// Ник из адреса профиля, вставленного в поиск: /user/ник или полная ссылка на Seele.
+export function profileAddress(value) {
+  return /^(?:(?:https?:\/\/)?(?:www\.)?(?:seele-music\.cc|(?:seele|ongaku)\.vibe-code-project\.online))?\/user\/@?([a-z0-9_.~]+)\/?(?:[?#].*)?$/i.exec(String(value||'').trim())?.[1].toLowerCase()||'';
 }
 
 export function playerReturn(value) {

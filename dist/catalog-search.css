@@ -32,3 +32,23 @@
 .spotify-search-link { width: fit-content; margin: 5px 0 9px; }
 /* Телефон: у имени автора в плеере и в меню трека стрелка — видно, что оно открывает профиль. */
 @media(max-width:820px){:is(.now-meta,.sheet-title) .author-link::after{content:"";display:inline-block;width:.42em;height:.42em;margin:0 .15em .12em .4em;border:solid currentColor;border-width:1.5px 1.5px 0 0;border-radius:1px;transform:rotate(45deg);opacity:.7}.author-link:active{opacity:.6}}
+/* Страница артиста: круглое фото и биография */
+.artist-photo{border-radius:50%!important}
+.artist-photo img{border-radius:50%}
+.artist-about{max-width:820px;margin:4px 0 22px;padding:16px 18px;border-radius:20px;background:color-mix(in srgb,var(--text) 6%,transparent)}
+.artist-about h2,.artist-tracks{margin:0 0 8px;font-size:1.15rem}
+.artist-about h3{margin:18px 0 4px;font-size:1rem}
+.artist-about p{margin:0 0 10px;line-height:1.55;overflow-wrap:anywhere}
+.artist-about .page-copy{margin:0}
+.artist-own{white-space:pre-line}
+.artist-text.short{max-height:7.75em;overflow:hidden;-webkit-mask:linear-gradient(#000 55%,transparent);mask:linear-gradient(#000 55%,transparent)}
+.artist-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:8px}
+.artist-foot small{margin-inline-start:auto;color:var(--muted)}
+.artist-foot a{color:inherit}
+
+/* Телефон сам рисует синий прямоугольник на том, чего касаешься: вместо него имя просто мягко гаснет */
+html{-webkit-tap-highlight-color:transparent}
+.author-link{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transition:color .16s,opacity .16s}
+.author-link:active{opacity:.55}
+/* Длительность всегда справа, даже когда плашки «Далее» нет */
+.now-phone-line>span:last-child{grid-column:3}
