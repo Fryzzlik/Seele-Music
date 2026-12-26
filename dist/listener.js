@@ -209,6 +209,7 @@ export function createListenerSession({browserProfile,onProfile,onExpired}) {
       await flush();
       return request('/api/listening?year=1&offset='+-new Date().getTimezoneOffset()+(year?'&of='+year:''));
     },
+    personLikes:(key,offset=0)=>request('/api/people/'+encodeURIComponent(key)+'/likes?offset='+offset),
     personReview:(key,year)=>request('/api/people/'+encodeURIComponent(key)+'/review?year='+year),
     changeReview:changes=>request('/api/listening',{...changes,accountId:profile.accountId,offset:-new Date().getTimezoneOffset()}),
     async trackTime(track) {

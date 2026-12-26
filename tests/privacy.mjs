@@ -36,6 +36,11 @@ assert.equal((await json(boris('/api/people/anna_test'))).followerCount,2);
 assert.equal((await anna('/api/privacy',{followers:'nobody'})).status,400);
 assert.equal((await anna('/api/privacy',{})).status,400);
 
+// Чужие лайки видит только владелец сайта
+assert.equal((await boris('/api/people/anna_test/likes')).status,403);
+assert.equal((await anna('/api/people/anna_test/likes')).status,403);
+assert.deepEqual(await json(owner('/api/people/anna_test/likes')),{tracks:[],total:0,next:0});
+
 // Поиск можно закрыть, вторая настройка при этом не сбивается
 assert.deepEqual(await json(anna('/api/privacy',{searchable:false})),{followers:'me',searchable:false,leaderboard:true});
 assert.deepEqual(await handles(boris('/api/people?q=anna_test')),[]);

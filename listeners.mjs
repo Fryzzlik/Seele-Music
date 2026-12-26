@@ -632,6 +632,23 @@ async function personAccount(db,key,ownerId) {
   if(handlePattern.test(key))return (await listenerView(db).prepare('SELECT account_id FROM volna_listener_profiles WHERE handle=?').bind(key).first())?.account_id||null;
   return null;
 }
+// GET /api/people/<ник>/likes — лайки человека. Их видит только владелец сайта, менять их здесь нельзя.
+const personLikesPage=200;
+async function personLikes(request,url,db,account,ownerId) {
+  if(!account?.admin)return accessReply({error:'forbidden'},403);
+  if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
+  const id=await personAccount(db,decodeURIComponent(url.pathname.split('/').at(-2)||'').toLowerCase().replace(/^@/,''),ownerId);
+  if(!id)return accessReply({error:'not_found'},404);
+  const from=Number(url.searchParams.get('offset')), offset=Number.isSafeInteger(from) && from>0?from:0;
+  const view=listenerView(db);
+  const [rows,count]=await Promise.all([
+    view.prepare('SELECT track_json FROM volna_account_likes WHERE account_id=? AND track_json IS NOT NULL ORDER BY liked_at DESC,track_key LIMIT ? OFFSET ?')
+      .bind(id,personLikesPage,offset).all(),
+    view.prepare('SELECT count(*) AS total FROM volna_account_likes WHERE account_id=? AND track_json IS NOT NULL').bind(id).first()
+  ]);
+  const total=count?.total||0, next=offset+(rows.results||[]).length;
+  return accessReply({tracks:(rows.results||[]).map(row=>JSON.parse(row.track_json)),total,next:next>offset && next<total?next:0});
+}
 async function personProfile(request,url,db,account,ownerId) {
   if(request.method!=='GET' && request.method!=='POST')return accessReply({error:'method_not_allowed'},405);
   const update=request.method==='POST'?await accessInput(request,url):null;

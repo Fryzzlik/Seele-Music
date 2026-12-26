@@ -1,4 +1,4 @@
-import {prepareAvatar,prepareBanner} from './listener.js?v=18';
+import {prepareAvatar,prepareBanner} from './listener.js?v=19';
 import {cropImage} from './crop.js?v=2';
 import {createPremiumViews,activeLook,badge,founderLabel,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-201.js';
 import {blocksChanged,bindPrivacy} from './privacy-6.js';
@@ -369,6 +369,41 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     });
   }
 
+  // Лайки человека видит только владелец сайта. Загружаются по нажатию, частями.
+  const likesAdmin=()=>'<section class="listener-card person-likes"><div class="person-likes-head"><div><h2>Лайки</h2><p class="page-copy">Видишь только ты.</p></div>'+
+    '<button type="button" class="outline-button" aria-expanded="false">Показать</button></div><div class="person-likes-list" hidden></div>'+
+    '<p class="page-status" role="status" hidden></p><div class="more-results"><button type="button" class="outline-button person-likes-more" hidden>Показать ещё</button></div></section>';
+  function bindLikesAdmin(key) {
+    const box=page.querySelector('.person-likes'), toggle=box.querySelector('[aria-expanded]'), list=box.querySelector('.person-likes-list');
+    const message=box.querySelector('[role="status"]'), more=box.querySelector('.person-likes-more');
+    let tracks=[], next=0, loaded=false, open=false;
+    const draw=()=>{
+      toggle.textContent=open?'Скрыть':'Показать';
+      toggle.setAttribute('aria-expanded',String(open));
+      list.hidden=!open || !tracks.length;
+      more.hidden=!open || !next;
+      message.hidden=!open || !message.textContent;
+    };
+    async function load() {
+      toggle.disabled=more.disabled=true;
+      message.textContent=loaded?'':'Загружаем…';draw();
+      try {
+        const result=await session.personLikes(key,next);
+        if(!box.isConnected)return;
+        // Пока листали, человек мог поставить новый лайк: повторы не показываем.
+        const seen=new Set(tracks.map(track=>track.id));
+        tracks=[...tracks,...result.tracks.filter(track=>!seen.has(track.id))];
+        next=result.next;loaded=true;
+        list.innerHTML=rows(tracks,'person-likes');
+        box.querySelector('h2').textContent='Лайки'+' · '+result.total;
+        message.textContent=tracks.length?'':'Лайков пока нет.';
+      } catch {if(box.isConnected)message.textContent='Не удалось загрузить лайки. Попробуй ещё раз.';}
+      finally {toggle.disabled=more.disabled=false;draw();}
+    }
+    toggle.addEventListener('click',()=>{open=!open;if(open && !loaded)load();else draw();});
+    more.addEventListener('click',load);
+  }
+
   async function userPage(handle) {
     page.innerHTML='<p class="page-status" id="user-load" role="status">Загружаем профиль…</p>';
     const loading=page.querySelector('#user-load');
@@ -383,13 +418,14 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       const viewer=await session.getProfile().catch(()=>null);
       if(!active())return;
       page.innerHTML='<button type="button" class="text-button person-back" data-view="profile">'+icon('chevron')+'Мой профиль</button>'+profileShell(person,person.self)+
-        (viewer?.admin?badgeAdmin(person)+premiumViews.adminBlock(person):'');
+        (viewer?.admin?likesAdmin()+badgeAdmin(person)+premiumViews.adminBlock(person):'');
       fillShell(person,person.self);
       bindFollow(person);
       bindFollowers(person,false);
       bindPersonTools(person,()=>userPage(handle));
       premiumViews.bindAdmin(person.key||handle,()=>userPage(handle),person);
       bindBadgeAdmin(person,person.key,()=>userPage(handle));
+      if(viewer?.admin)bindLikesAdmin(person.key||handle);
       page.querySelector('#person-edit')?.addEventListener('click',()=>go('profile'));
     } catch(error) {
       if(active())loading.textContent=error.message==='not_found'?'Такого пользователя нет.':'Не удалось загрузить профиль.';

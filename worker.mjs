@@ -132,6 +132,7 @@ const seeleApp = {
         if(path==='/api/people')return await searchPeople(request,url,env.DB,env.VOLNA_OWNER_ID,account.id);
         if(path==='/api/privacy')return await privacySettings(request,url,env.DB,account,env.VOLNA_OWNER_ID);
         if(/^\/api\/people\/[^/]+\/followers$/.test(path))return await personFollowers(request,url,env.DB,account,env.VOLNA_OWNER_ID);
+        if(/^\/api\/people\/[^/]+\/likes$/.test(path))return await personLikes(request,url,env.DB,account,env.VOLNA_OWNER_ID);
         if(/^\/api\/people\/[^/]+\/review$/.test(path))return await personReview(request,url,env.DB,account,env.VOLNA_OWNER_ID);
         if(path.startsWith('/api/people/'))return await personProfile(request,url,env.DB,account,env.VOLNA_OWNER_ID);
         if(!readMethods.has(request.method))return accessReply({error:'method_not_allowed'},405);

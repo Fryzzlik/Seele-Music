@@ -98,4 +98,22 @@ assert.deepEqual((await (await call('/api/people?q=лёха')).json()).people.ma
 assert.equal((await call('/api/people/~0000000000000000')).status,404);
 const board=(await (await call('/api/leaderboard')).json()).leaders;
 assert.deepEqual(board.map(p=>p.key),['lexa_beats','danii_25']);
+// Лайки человека видит только владелец.
+{
+  await env.DB.prepare('INSERT OR IGNORE INTO volna_profiles (account_id,created_at) VALUES (?,?)').bind('m1',1).run();
+  const add=env.DB.prepare('INSERT INTO volna_account_likes (account_id,track_key,track_json,liked_at) VALUES (?,?,?,?)');
+  for(let i=0;i<230;i++)await add.bind('m1','k'+i,JSON.stringify({id:'youtube:'+i,title:'Трек '+i,platform:'youtube'}),1000+i).run();
+  await add.bind('m1','gone',null,5000).run();
+  const first=await (await call('/api/people/lexa_beats/likes')).json();
+  assert.equal(first.total,230);assert.equal(first.tracks.length,200);assert.equal(first.next,200);assert.equal(first.tracks[0].title,'Трек 229');
+  const last=await (await call('/api/people/lexa_beats/likes?offset=200')).json();
+  assert.equal(last.tracks.length,30);assert.equal(last.next,0);
+  assert.equal((await call('/api/people/nobody_here/likes')).status,404);
+  assert.equal((await call('/api/people/lexa_beats/likes',{accountId:me.accountId})).status,405);
+  for(const who of ['stranger-test',''])for(const path of ['/api/people/lexa_beats/likes','/api/people/~0123456789abcdef/likes']) {
+    const reply=await handler.fetch(new Request(origin+path,{headers:who?{'oai-authenticated-user-id':who}:{}}),env);
+    assert.ok([401,403].includes(reply.status),'чужие лайки закрыты: '+reply.status);
+    assert.ok(!(await reply.text()).includes('Трек'));
+  }
+}
 console.log('people by name ok');

@@ -341,3 +341,9 @@ h1 .mark-review[role=button]{cursor:pointer;-webkit-tap-highlight-color:transpar
 .top-title .top-less[hidden]{display:none}
 .top-card{scroll-margin-top:14px}
 .more-results{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
+
+/* Лайки человека, видны только владельцу */
+.person-likes-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.person-likes-head :is(h2,p){margin:0}
+.person-likes-list{margin-top:14px}
+.person-likes .more-results:not(:has(button:not([hidden]))){display:none}
