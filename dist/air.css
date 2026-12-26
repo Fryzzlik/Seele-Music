@@ -76,3 +76,9 @@ html{background:var(--bg);scrollbar-color:#585b62 var(--bg)}body{position:relati
 .new-playlist-cover{gap:10px;margin-bottom:14px}
 .new-playlist-cover>.cover{width:128px}
 .new-playlist-cover p:empty{display:none}
+/* «Сделать публичным»: цвет темы, чтобы было видно и на странице, и в меню */
+#page-view .page-tools .outline-button[data-accent]{background:rgba(var(--accent-rgb),.24);color:var(--text);font-weight:700}
+#page-view .page-tools .outline-button[data-accent]:hover{background:rgba(var(--accent-rgb),.36)}
+.sheet-row[data-accent]{margin-bottom:6px;background:rgba(var(--accent-rgb),.2)}
+.sheet-row[data-accent]:hover{background:rgba(var(--accent-rgb),.32)}
+@media(max-width:640px){#page-view .page-tools .outline-button[data-accent]{order:1;flex:1 1 100%;justify-content:center}}

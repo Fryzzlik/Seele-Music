@@ -982,14 +982,15 @@ function playlistMenuRows(playlist) {
   const id='data-playlist="'+esc(playlist.id)+'"';
   const tracks=visibleTracks(playlist.tracks), likes=new Set(visibleTracks(data.likes).map(trackKey));
   const allLiked=tracks.length>0 && tracks.every(track=>likes.has(trackKey(track)));
-  return (tracks.length?sheetRow('heart',allLiked?'Убрать лайки с треков':'Лайкнуть все','','toggle-collection-likes',id+' aria-pressed="'+allLiked+'"'):'')+
+  // Публикацию ставим первой и выделяем: среди остальных строк её не замечали.
+  return (offlineMode || playlist.published?'':sheetRow('link','Сделать публичным','Появится в поиске у всех','publish-playlist',id+' data-accent'))+
+    (tracks.length?sheetRow('heart',allLiked?'Убрать лайки с треков':'Лайкнуть все','','toggle-collection-likes',id+' aria-pressed="'+allLiked+'"'):'')+
     (!offlineMode && playlist.tracks.some(canDownload)?sheetRow('download','Скачать треки','Сохранить в «Мои файлы»','download-collection',id):'')+
     (tracks.length?sheetRow('list-music','Скопировать список','','copy-playlist',id):'')+
     sheetRow('palette','Изменить обложку','','edit-playlist-cover',id)+
-    (offlineMode?'':playlist.published?
+    (!offlineMode && playlist.published?
       sheetRow('folder','Открыть публикацию','','view-published-playlist',id)+sheetRow('link','Обновить публикацию','','publish-playlist',id)+
-        sheetRow('shield','Сделать приватным','Пропадёт из поиска и по ссылке','unpublish-playlist',id):
-      sheetRow('link','Сделать публичным','Появится в поиске у всех','publish-playlist',id))+
+        sheetRow('shield','Сделать приватным','Пропадёт из поиска и по ссылке','unpublish-playlist',id):'')+
     sheetRow('x','Удалить плейлист','','delete-playlist',id);
 }
 // Меню плейлиста по правой кнопке мыши (рядом с курсором) или по долгому нажатию пальцем (по центру).
@@ -1234,7 +1235,8 @@ function renderPage() {
   const playlist = data.playlists.find(p => p.id === view.playlist);
   const title = view.name === 'group' ? view.playlist : view.name === 'playlist' ? playlist?.name || 'Плейлист' : view.name === 'likes' ? 'Мои лайки' : 'История';
   const actions = view.name === 'likes' ? btn('Случайные из лайков','shuffle-likes','shuffle',true)+roomAllButton() :
-    view.name === 'playlist' && playlist ? btn('Слушать плейлист','play-local-collection','play',true)+roomAllButton() :
+    view.name === 'playlist' && playlist ? btn('Слушать плейлист','play-local-collection','play',true)+
+      (offlineMode || playlist.published?'':btn('Сделать публичным','publish-playlist','link',false,'data-accent data-playlist="'+esc(playlist.id)+'"'))+roomAllButton() :
     view.name === 'group' ? btn('Назад','back-library','folder') : '';
   const selector = Object.entries(platforms).map(([key,label]) => chip(esc(label),'library-filter',view.localSource === key,'data-value="' + key + '"')).join('');
   const short = data.playlists.map(p => '<button class="chip' + classActive(p.id === view.playlist) + '" data-view="playlist" data-id="' + esc(p.id) + '">' + esc(p.name) + '</button>').join('');
