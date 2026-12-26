@@ -4275,9 +4275,7 @@ function openImport() {
     '<label class="primary-button import-pick">'+icon('folder')+'<span>Выбрать архив</span><input type="file" id="import-file" multiple></label>'+
     '<p id="import-file-status" role="status" hidden></p></section>'+
     '<h3>По ссылке или списком</h3><p>Вставь ссылку на плейлист Spotify, SoundCloud или YouTube, профиль Spotify или SoundCloud, либо список треков. Для списка укажи по одному треку на строку.</p>' +
-    '<details class="import-help"><summary>Как перенести из SoundCloud, ВК и без архива Spotify</summary><p class="import-howto"><b>Всё из SoundCloud:</b> вставь ссылку на свои лайки — soundcloud.com/твой-ник/likes. Перенесутся все лайки. Плейлисты — ссылкой на каждый.</p>' +
-    '<p class="import-howto"><b>Spotify без ожидания:</b> в приложении Spotify на компьютере открой «Любимые треки» (или плейлист), нажми на любой трек, потом Ctrl+A и Ctrl+C, и вставь сюда.</p>' +
-    '<p class="import-howto"><b>Всё из ВК Музыки:</b> на компьютере открой vk.com/audio («Моя музыка») или нужный плейлист, пролистай список до конца, выдели треки мышкой и нажми Ctrl+C, потом вставь сюда. Seele найдёт эти песни и будет играть их через YouTube и SoundCloud.</p></details>' +
+    '<p class="import-howto"><b>Всё из SoundCloud:</b> вставь ссылку на свои лайки — soundcloud.com/твой-ник/likes. Перенесутся все лайки. Плейлисты — ссылкой на каждый.</p>' +
     '<form id="import-form"><label>Ссылка или список треков<textarea class="field" id="import-input" maxlength="400000" ' +
     'placeholder="https://open.spotify.com/playlist/…&#10;M83 - Midnight City&#10;ODESZA - A Moment Apart"></textarea></label>' +
     '<div class="import-target"><label>Куда добавить<select class="field" id="import-target"><option value="likes">В «Мои лайки»</option><option value="playlist">В новый плейлист</option></select></label>' +
