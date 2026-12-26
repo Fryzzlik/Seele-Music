@@ -3506,6 +3506,12 @@ async function renderCommunityPage() {
 }
 const communityCoverInput='<input class="field" name="cover" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp">';
 const invalidCommunityCover='Выбери изображение JPG, PNG или WebP до 12 МБ.';
+const wrongPlaylistCover='Выбери JPG, PNG или WebP до 12 МБ либо гифку до 10 МБ.';
+// Готовая картинка из файла: гифка целиком, фото — выбранная часть. undefined — человек передумал.
+async function pickedPlaylistCover(file) {
+  return isGif(file)?prepareGifCover(file):await prepareCommunityCover(file,image=>cropImage(dialog,image,{ratio:1,title:'Выбери часть фото',
+    note:'Двигай фото и приближай. На обложке останется то, что в квадрате.'}))||undefined;
+}
 // Окно обложки плейлиста: превью, выбор фото с кадрированием и сброс.
 // current — что показать сейчас, note — кто её увидит, save(картинка или null) сохраняет.
 function playlistCoverDialog({current,custom,note,save:saveCover}) {
@@ -3519,7 +3525,7 @@ function playlistCoverDialog({current,custom,note,save:saveCover}) {
   const change=async prepare=>{
     if(busy)return;
     busy=true;status.hidden=true;
-    let message='Выбери JPG, PNG или WebP до 12 МБ либо гифку до 10 МБ.';
+    let message=wrongPlaylistCover;
     try {
       const image=await prepare();
       if(image===undefined || !box.isConnected || !dialog.open)return;
@@ -3535,8 +3541,7 @@ function playlistCoverDialog({current,custom,note,save:saveCover}) {
   input.addEventListener('change',()=>{
     const file=input.files[0];
     input.value='';
-    if(file)change(async()=>isGif(file)?prepareGifCover(file):await prepareCommunityCover(file,image=>cropImage(dialog,image,{ratio:1,title:'Выбери часть фото',
-      note:'Двигай фото и приближай. На обложке останется то, что в квадрате.'}))||undefined);
+    if(file)change(()=>pickedPlaylistCover(file));
   });
 }
 async function editLikedPlaylistCover(url) {
@@ -3653,13 +3658,39 @@ const changingPlaylists=new Set();
 function publishLocalPlaylist(playlist) {
   if(changingPlaylists.has(playlist.id))return;
   const tracks=visibleTracks(playlist.tracks).filter(track=>['seele','youtube','soundcloud','spotify'].includes(track.platform));
-  modal('Опубликовать плейлист','<p>Плейлист появится в поиске у других пользователей Seele. В публикацию войдут треки, доступные онлайн.</p>'+
-    '<p role="status"></p><div class="form-actions">'+btn('Опубликовать','confirm-publish-playlist','link',true)+'</div>');
+  const cover=ownPlaylistCover(playlist);
+  modal('Опубликовать плейлист','<div class="playlist-cover-edit">'+
+    '<button type="button" class="cover" data-pick aria-label="Выбрать фото или гифку">'+icon('music')+(cover?'<img alt="" src="'+esc(cover)+'">':'')+'</button>'+
+    '<p class="page-copy">Плейлист появится в поиске у других пользователей Seele. В публикацию войдут треки, доступные онлайн.</p>'+
+    '<p role="status"></p><input type="file" accept="image/*" hidden>'+
+    '<div class="form-actions"><button type="button" class="outline-button" data-pick>Фото или гифка</button>'+btn('Опубликовать','confirm-publish-playlist','link',true)+'</div></div>');
+  // Обложку выбирают прямо здесь; сохраняется она вместе с публикацией.
+  const box=dialog.querySelector('.playlist-cover-edit'), input=box.querySelector('input'), preview=box.querySelector('.cover');
+  let chosen=null, chosenUrl='', picking=false;
+  for(const button of box.querySelectorAll('[data-pick]'))button.addEventListener('click',()=>input.click());
+  dialog.addEventListener('close',()=>URL.revokeObjectURL(chosenUrl),{once:true});
+  input.addEventListener('change',async()=>{
+    const file=input.files[0], status=box.querySelector('[role="status"]');
+    input.value='';
+    if(!file || picking || changingPlaylists.has(playlist.id))return;
+    picking=true;status.textContent='';
+    try {
+      const image=await pickedPlaylistCover(file);
+      if(!image || !box.isConnected || !dialog.open)return;
+      chosen=image;
+      URL.revokeObjectURL(chosenUrl);
+      chosenUrl=URL.createObjectURL(image);
+      preview.innerHTML=icon('music')+'<img alt="" src="'+esc(chosenUrl)+'">';
+    } catch {status.textContent=wrongPlaylistCover;}
+    finally {picking=false;}
+  });
   const current=dialog.querySelector('[data-action="confirm-publish-playlist"]');
   current.addEventListener('click',async()=>{
     const status=dialog.querySelector('[role="status"]');
     if(tracks.length>80){status.textContent='В публичном плейлисте может быть до 80 треков.';return;}
+    if(picking)return;
     current.disabled=true;
+    status.textContent='Сохраняем…';
     changingPlaylists.add(playlist.id);
     try {
       const id=playlist.publicId||crypto.randomUUID();
@@ -3668,10 +3699,16 @@ function publishLocalPlaylist(playlist) {
       playlist.published=true;
       save(data);
       await loadedPlaylistCovers;
-      const image=playlistCoverImages.get(ownCoverKey(playlist));
-      const shared=!image || await sharePlaylistCover(playlist,image).then(()=>true,()=>false);
+      const key=ownCoverKey(playlist);
+      if(chosen) {
+        await playlistCovers.set(key,chosen).catch(()=>{});
+        showPlaylistCover(key,chosen);
+        refreshNav();
+      }
+      const image=playlistCoverImages.get(key);
+      const shared=!image || await sharePlaylistCover(playlist,image).then(()=>true,error=>error.message==='cover_quota'?'full':false);
       if(current.isConnected && dialog.open) {dialog.close();go('published-playlist',id);}
-      toast(shared?'Плейлист опубликован':'Плейлист опубликован, но обложка не загрузилась. Обнови публикацию ещё раз.');
+      toast(shared==='full'?'Плейлист опубликован, но без новой обложки: место для них закончилось. Выбери файл поменьше.':shared?'Плейлист опубликован':'Плейлист опубликован, но обложка не загрузилась. Обнови публикацию ещё раз.');
     } catch {status.textContent='Не удалось опубликовать плейлист.';}
     finally {current.disabled=false;changingPlaylists.delete(playlist.id);}
   });
