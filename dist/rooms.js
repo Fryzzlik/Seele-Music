@@ -1,8 +1,8 @@
 // «Комнаты»: слушать музыку вместе и переписываться.
 // Сервер хранит общую очередь и решает, что играет и с какой секунды. Этот модуль показывает панель комнаты
 // и подстраивает плеер под комнату через hooks из app.js (сам звук он не трогает).
-import {icon, iconPaths, escape as esc} from './ui.js?v=46';
-import {createChat, hueOf, continues} from './chat-16.js';
+import {icon, iconPaths, escape as esc} from './ui.js?v=47';
+import {createChat, hueOf, continues} from './chat-17.js';
 import {badge} from './premium-ui-201.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 

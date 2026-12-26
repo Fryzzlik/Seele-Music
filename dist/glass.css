@@ -140,3 +140,15 @@
 .glass-cta-text{display:flex;flex-direction:column;gap:3px}
 .glass-cta-text b{font-size:1.1rem}
 .glass-cta-text small{opacity:.7;font-size:.82rem}
+
+/* Панель звука: своя прозрачность (--sound-alpha: 1 = непрозрачная, 0 = прозрачная).
+   Действует везде одинаково: в обычном виде, с Liquid Glass и с «Перекрасить весь Seele». */
+:root:root:root:root:root:root .sound-panel{background:color-mix(in srgb,var(--sound-base,rgb(20 22 25)) calc(var(--sound-alpha,.97) * 100%),transparent)!important}
+:root:root:root[data-paint="on"] .sound-panel{--sound-base:var(--panel)}
+.sound-clear{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px;align-items:center}
+.sound-panel .sound-clear{padding:0!important;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important}
+.sound-panel #crossfade{width:100%}
+/* Выбранная кнопка звука на стекле остаётся белой, иначе тёмная надпись на ней не читается */
+:root:root[data-glass="on"] .fx-chip:is(.on,.active,[aria-pressed="true"]){background:#f4f4f4!important;color:#111!important}
+.sound-clear output{font-variant-numeric:tabular-nums}
+.sound-clear .range{grid-column:1/-1;width:100%}

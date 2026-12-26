@@ -1,6 +1,6 @@
 // «Общение»: общий чат Seele и личные сообщения со сквозным шифрованием.
 // Общий чат — только текст. Личные сообщения шифруются здесь, в браузере (см. chat-crypto.js), сервер видит только шифр.
-import {icon, iconPaths, escape as esc} from './ui.js?v=46';
+import {icon, iconPaths, escape as esc} from './ui.js?v=47';
 import {createNotices} from './notify.js';
 import {createDeviceKeys, sealMessage, openMessage, safetyCode} from './chat-crypto-2.js';
 import {badge} from './premium-ui-201.js';

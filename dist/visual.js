@@ -48,35 +48,50 @@ function projectFrom(matrix,cx,cy,scale) {
     return [cx+(a*x+b*y+c*z)*zoom,cy+(d*x+e*y+f*z)*zoom,zoom,depth];
   };
 }
-function pointField(ctx,kind,project,{time,level,rgb,cx,cy,scale,step=1}) {
+// Точки ставим прямо в пиксели картинки. Раньше каждая точка была отдельным кругом, и на слабой
+// видеокарте тысячи кругов в кадре оставляли 2-3 кадра в секунду на весь сайт.
+let dots=null;
+function pointField(ctx,kind,matrix,{time,level,rgb,cx,cy,scale,zoom:grow,step=1,ratio}) {
+  const {width,height}=ctx.canvas;
   // На слабых устройствах рисуем каждую вторую точку (точки чуть крупнее, сфера выглядит так же).
   const all=pointModels[kind];
   const field=step>1?(lightModels[kind]||=all.filter((_,i)=>i%step===0)):all;
+  if(dots?.width!==width || dots.height!==height) {
+    const image=ctx.createImageData(width,height);
+    dots={width,height,image,alpha:image.data,whole:new Uint32Array(image.data.buffer)};
+  }
+  const {alpha,whole,image}=dots;
+  const [red,green,blue]=rgb.split(',').map(Number);
+  whole.fill((blue<<16|green<<8|red)>>>0);
   const shellRadius=sphereSizes[kind];
-  const groups=Array.from({length:12},()=>new Path2D());
-  const glow=ctx.createRadialGradient(cx,cy,0,cx,cy,145*scale);
-  glow.addColorStop(0,'rgba('+rgb+',.09)');
-  glow.addColorStop(1,'rgba('+rgb+',0)');
-  ctx.fillStyle=glow;
-  ctx.fillRect(cx-150*scale,cy-150*scale,300*scale,300*scale);
+  const [a,b,c,d,e,f,g,h,i]=matrix;
   for(const point of field) {
     // Displace along each point's own radial vector so there is no privileged side.
     const shape=shellRadius && time ? 1+.038*Math.sin(point.phase+time*1.13)+.018*Math.sin(point.bend-time*1.49) : 1;
     const ripple=!shellRadius && time ? 2.6*Math.sin(point.x*.038+point.y*.025+time*.89) : 0;
-    const [x,y,zoom,z]=project(point.x*shape,point.y*shape,point.z*shape+ripple);
+    const px=point.x*shape,py=point.y*shape,pz=point.z*shape+ripple;
+    const z=g*px+h*py+i*pz;
+    const zoom=grow*485/(485-z);
     const depthLight = shellRadius ? clamp(.56+.31*z/shellRadius,.19,.93) : clamp(.66+z/230,.30,1.0);
     const brightness=clamp(point.a*(depthLight+level*.35),0,1);
-    const band=Math.round(brightness*(groups.length-1));
-    if(!band)continue;
-    const radius=Math.max(.42,point.r*zoom*(.93+level*.19)*(step>1?1.25:1));
-    const path=groups[band];
-    path.moveTo(x+radius,y);
-    path.arc(x,y,radius,0,TAU);
+    if(brightness<.045)continue;
+    const x=(cx+(a*px+b*py+c*pz)*zoom)*ratio-.5,y=(cy+(d*px+e*py+f*pz)*zoom)*ratio-.5;
+    const radius=Math.max(.42,point.r*zoom*(.93+level*.19)*(step>1?1.25:1))*ratio;
+    const reach=radius+.5;
+    const left=Math.max(0,Math.ceil(x-reach)),right=Math.min(width-1,Math.floor(x+reach));
+    const top=Math.max(0,Math.ceil(y-reach)),bottom=Math.min(height-1,Math.floor(y+reach));
+    for(let row=top;row<=bottom;row++) {
+      const dy=row-y;
+      for(let column=left;column<=right;column++) {
+        const dx=column-x;
+        const cover=reach-Math.sqrt(dx*dx+dy*dy);
+        if(cover<=0)continue;
+        const at=(row*width+column)*4+3;
+        alpha[at]+=(255-alpha[at])*brightness*(cover<1?cover:1);
+      }
+    }
   }
-  for(let band=1;band<groups.length;band++) {
-    ctx.fillStyle='rgba('+rgb+','+(band/(groups.length-1))+')';
-    ctx.fill(groups[band]);
-  }
+  ctx.putImageData(image,0,0);
 }
 function trace(ctx,steps,makePoint,project) {
   ctx.beginPath();
@@ -128,11 +143,18 @@ export function startVisualizer({canvas,audio,data,visible,color}) {
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
   // Телефоны и слабые устройства: реже кадры, меньше точек и пикселей — визуализатор сильно грузил процессор.
   const light=matchMedia('(max-width: 700px)').matches || (navigator.deviceMemory||8)<=4 || (navigator.hardwareConcurrency||8)<=4;
-  const frameGap=light?50:33;
-  let last=0,pulse=1,orbs=[];
+  // Плавность подбираем сами: если устройство успевает, рисуем до 60 кадров, если нет, 30.
+  let frameGap=15,last=0,previous=0,average=16,pulse=1,orbs=[],glow='';
   function paint(now) {
     requestAnimationFrame(paint);
-    if(now-last<frameGap || document.hidden || !visible())return;
+    const passed=now-previous;
+    previous=now;
+    if(document.hidden || !visible())return;
+    if(passed<200)average+=(passed-average)*.03;
+    if(average>24)frameGap=31;else if(average<18)frameGap=15;
+    if(now-last<frameGap)return;
+    // Скорость «дыхания» одинаковая при любом числе кадров.
+    const ease=1-Math.pow(.81,Math.min(200,now-last)/(light?50:33));
     last=now;
     const animated=!reduce.matches && data.style.animate;
     const real=audio.bins(bins);
@@ -140,7 +162,7 @@ export function startVisualizer({canvas,audio,data,visible,color}) {
     if(real)for(let i=1;i<20;i++)bass+=bins[i];
     const level=bass/(19*255);
     const goal=audio.state.isPlaying && animated ? 1+(real?level*.19:.035*Math.sin(now*.004)) : 1;
-    pulse+=(goal-pulse)*.19;
+    pulse+=(goal-pulse)*ease;
     // --pulse ставим только самим «сферам», а не всей странице: иначе браузер пересчитывал стили всех элементов 30 раз в секунду.
     if(!orbs.length || !orbs[0].isConnected)orbs=[...document.querySelectorAll('.orb,.vibe-orb')];
     const value=pulse.toFixed(3);
@@ -154,17 +176,21 @@ export function startVisualizer({canvas,audio,data,visible,color}) {
       canvas.width=pixelWidth;
       canvas.height=pixelHeight;
     }
-    ctx.setTransform(ratio,0,0,ratio,0,0);
-    ctx.clearRect(0,0,w,h);
     const shell=Object.hasOwn(sphereSizes,data.visual);
     const scale=shell ? Math.min(w/270,h/254) : Math.min(w/355,h/225);
     const cx=w*.5,cy=h*.485;
     const pose=rotationMatrix(data.style.visualRotation[rotationDevice()]);
-    const project=projectFrom(pose,cx,cy,scale*(shell?Math.min(pulse,1.085):pulse));
-    const frame={time:animated?now*.001*data.style.speed/100:0,level,rgb:color(),cx,cy,scale,real,bins};
+    const zoom=scale*(shell?Math.min(pulse,1.085):pulse);
+    const frame={ratio,zoom,time:animated?now*.001*data.style.speed/100:0,level,rgb:color(),cx,cy,scale,real,bins};
     frame.step=light?2:1;
-    if(Object.hasOwn(pointModels,data.visual))pointField(ctx,data.visual,project,frame);
-    else drawStructure(ctx,data.visual,project,frame);
+    const points=Object.hasOwn(pointModels,data.visual);
+    // Мягкий свет за точками не меняется от кадра к кадру: это обычный фон, а не рисунок.
+    const halo=points?'radial-gradient(circle '+Math.round(145*scale)+'px at 50% 48.5%,rgba('+frame.rgb+',.09),transparent)':'';
+    if(glow!==halo)canvas.style.background=glow=halo;
+    if(points) {pointField(ctx,data.visual,pose,frame);return;}
+    ctx.setTransform(ratio,0,0,ratio,0,0);
+    ctx.clearRect(0,0,w,h);
+    drawStructure(ctx,data.visual,projectFrom(pose,cx,cy,zoom),frame);
   }
   requestAnimationFrame(paint);
 }

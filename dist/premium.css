@@ -324,7 +324,7 @@ h1 .profile-badges{--mark:max(28px,.82em);gap:.2em;margin-inline-start:0;transla
 :root[data-paint="on"][data-paint-backdrop="on"] .backdrop:before{background:radial-gradient(ellipse at 80% 20%,color-mix(in srgb,var(--accent) 42%,transparent),transparent 55%),
   radial-gradient(ellipse at 12% 75%,color-mix(in srgb,var(--accent2,var(--accent)) 28%,transparent),transparent 55%),var(--bg)!important;filter:none!important;opacity:1!important}
 :root[data-paint="on"][data-paint-backdrop="on"] .backdrop:after{background:linear-gradient(180deg,transparent 40%,color-mix(in srgb,var(--bg) 70%,transparent))!important}
-:root[data-paint="on"][data-paint-backdrop="on"] .screen-grain{opacity:.03}
+:root[data-paint="on"][data-paint-backdrop="on"] .screen-grain{opacity:.33}
 /* dock, top bar and player */
 :root[data-paint="on"] :is(.sidebar,.search-form,.top-shortcuts,.top-profile,.topbar .source-select,.topbar .top-profile){background:color-mix(in srgb,var(--paint-dock) calc(var(--surface-opacity,.9)*100%),transparent)!important;border-color:var(--line)!important}
 :root[data-paint="on"]:not([data-player-tint="on"]) .player{background:color-mix(in srgb,var(--paint-dock) calc(var(--surface-opacity,.9)*100%),transparent)!important;border-color:var(--line)!important}

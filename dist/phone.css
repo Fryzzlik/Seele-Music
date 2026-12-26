@@ -154,4 +154,14 @@
   .toast{bottom:calc(var(--mobile-dock-bottom) + var(--dock) + 10px)}
   :root[data-has-playback="yes"] .toast{bottom:calc(var(--mobile-dock-bottom) + var(--dock) + var(--phone-player-height) + 15px)}
 }
-
+/* Настройки звука прямо в нижнем плеере телефона. В развёрнутом плеере такая кнопка уже есть сверху. */
+.player .transport-buttons>.player-sound{display:none}
+@media(max-width:640px){
+  :root:not([data-player-expanded="yes"]) .player .transport-buttons>.player-sound{display:grid;width:32px;height:38px}
+  .player-sound.fx-on{color:var(--bright)}
+  :root[data-player-expanded="yes"] .player .transport-buttons>.player-sound{display:none}
+}
+/* Узкий телефон: метку источника прячем, чтобы названию песни хватило места */
+@media(max-width:380px){
+  :root:not([data-player-expanded="yes"]) .player #player-source{display:none}
+}

@@ -16,14 +16,14 @@ const glassUsual = 70;
 export const styleDefaults = {
   background:'forest',wallpaper:'',shade:57,blur:1,saturation:0,transparency:25,visualColor:'',
   accent:'',layout:'dock',density:'cozy',font:'onest',artwork:'halftone',
-  align:'left',scale:'normal',player:'glass',clock:'minimal',visualScale:100,dockTransparency:0,playerTransparency:0,glassDock:glassUsual,glassPlayer:glassUsual,glassBlur:22,
+  align:'left',scale:'normal',player:'glass',clock:'minimal',visualScale:100,dockTransparency:0,playerTransparency:0,glassDock:glassUsual,glassPlayer:glassUsual,glassBlur:22,soundTransparency:3,
   speed:100,animate:true,grain:true,greeting:true,mobileBackdrop:false,mixes:true,history:true,communityTracks:true,communityPlaylists:true,glass:false,presets:[],
-  playerColor:'',playerColor2:'',playerGlow:false,
+  playerColor:'',playerColor2:'',playerGlow:false,nowGlow:true,
   paintOn:false,paintBackdrop:true,paintBg:'#0d0b24',paintPanel:'#1a1640',paintDock:'#221c52',paintText:'#f3f0ff',paintAccent:'#8c7dff',paintAccent2:'#ff6ad5'
 };
 // dockTransparency / playerTransparency — бесплатные: 0% = как раньше, 100% = полностью прозрачные.
-const numeric = {shade:[18,92],blur:[0,22],saturation:[0,135],transparency:[0,90],visualScale:[60,150],speed:[20,180],dockTransparency:[0,100],playerTransparency:[0,100],glassDock:[0,100],glassPlayer:[0,100],glassBlur:[0,40]};
-const switches = ['animate','grain','greeting','mobileBackdrop','mixes','history','communityTracks','communityPlaylists','playerGlow','paintOn','paintBackdrop','glass'];
+const numeric = {shade:[18,92],blur:[0,22],saturation:[0,135],transparency:[0,90],visualScale:[60,150],speed:[20,180],dockTransparency:[0,100],playerTransparency:[0,100],glassDock:[0,100],glassPlayer:[0,100],glassBlur:[0,40],soundTransparency:[0,100]};
+const switches = ['animate','grain','greeting','mobileBackdrop','mixes','history','communityTracks','communityPlaylists','playerGlow','nowGlow','paintOn','paintBackdrop','glass'];
 export function checkedStyle(value, includePresets = true) {
   const raw = value && typeof value === 'object' ? value : {};
   const style = {...styleDefaults,visualRotation:visualRotations(raw.visualRotation)};
@@ -68,7 +68,7 @@ export function clearLook(style,key) {
   return {alpha:Math.min(1,(100-value)/(100-glassUsual)),fill:Math.max(0,1-value/glassUsual)};
 }
 export const scaleLabels = {shade:'Затемнение фона',blur:'Размытие фона',saturation:'Насыщенность фона',transparency:'Прозрачность панелей',visualScale:'Размер визуализатора',speed:'Скорость движения',
-  dockTransparency:'Прозрачность дока',playerTransparency:'Прозрачность плеера',glassDock:'Прозрачность дока',glassPlayer:'Прозрачность плеера',glassBlur:'Размытие стекла'};
+  dockTransparency:'Прозрачность дока',playerTransparency:'Прозрачность плеера',glassDock:'Прозрачность дока',glassPlayer:'Прозрачность плеера',glassBlur:'Размытие стекла',soundTransparency:'Прозрачность панели звука'};
 const layoutLabels = {layout:'Навигация',density:'Плотность интерфейса',font:'Шрифт',scale:'Размер текста',align:'Выравнивание обложки волны',artwork:'Обработка картинок',player:'Вид плеера',clock:'Часы в вайб-режиме'};
 // Premium: repaint the whole app. [name, background, panels, dock and player, text, accent, second accent]
 export const paintKeys=['paintBg','paintPanel','paintDock','paintText','paintAccent','paintAccent2'];
@@ -113,7 +113,7 @@ function playerControls(data,{esc,btn,sw,premium}) {
     sw('playerGlow','Свечение вокруг плеера')+
     '<div class="page-actions">'+btn('Обычный плеер','player-color-reset','rotate')+'</div>';
 }
-export function designControls(data,{esc,icon,chip,btn,themes,visualNames,premium=false,winterEnabled=true,only=null}) {
+export function designControls(data,{esc,icon,chip,btn,themes,visualNames,premium=false,winterEnabled=true,liteEnabled=false,only=null}) {
   const style = data.style;
   const options = (key,title=layoutLabels[key]) =>
     '<div class="studio-control"><h3>'+esc(title)+'</h3><div class="chips">'+
@@ -143,13 +143,16 @@ export function designControls(data,{esc,icon,chip,btn,themes,visualNames,premiu
   return orderPanels('<div class="studio-layout">' +
     panel('studio-ui','Интерфейс','settings','<div class="studio-columns">'+['layout','density','font','scale','align','artwork','player'].map(key=>options(key)).join('')+
       '<label class="studio-slider" for="radius"><span>Скругление</span><output id="radius-label">'+data.radius+' px</output><input class="range" id="radius" type="range" min="0" max="28" value="'+data.radius+
-      '" style="--range:'+data.radius/28*100+'%"></label></div>') +
+      '" style="--range:'+data.radius/28*100+'%"></label></div>'+
+      '<button type="button" class="studio-switch" data-action="lite-mode" role="switch" aria-checked="'+liteEnabled+'">'+
+      '<span>Облегчённый режим</span><span class="toggle'+(liteEnabled?' on':'')+'" aria-hidden="true"></span></button>'+
+      '<p class="studio-note">Если Seele тормозит: убирает размытие и лишние движения на этом устройстве.</p>') +
     // Liquid Glass — отдельный заметный блок первым в «Кастомизации» (бесплатно).
     panel('studio-glass','Liquid Glass','sparkles','<p class="studio-note">Стекло как на iPhone: весь Seele становится полупрозрачным, с размытием и бликами. Бесплатно.</p>'+
       '<button type="button" class="glass-cta'+(style.glass?' on':'')+'" data-action="style-toggle" data-value="glass" role="switch" aria-checked="'+style.glass+'">'+
       '<span class="glass-cta-text"><b>'+(style.glass?'Liquid Glass включён':'Включить Liquid Glass')+'</b><small>'+(style.glass?'Нажми, чтобы выключить':'Нажми, чтобы включить')+'</small></span>'+
       '<span class="toggle'+(style.glass?' on':'')+'" aria-hidden="true"></span></button>'+
-      '<div class="studio-columns studio-sliders">'+(style.glass?slider('glassBlur'):'')+slider(clear.dock)+slider(clear.player)+'</div>'+
+      '<div class="studio-columns studio-sliders">'+(style.glass?slider('glassBlur'):'')+slider(clear.dock)+slider(clear.player)+slider('soundTransparency')+'</div>'+
       (style.glass?'<p class="studio-note">0% — док и плеер непрозрачные, 100% — полностью прозрачные. Размытие видно, когда стекло прозрачное.</p><p class="studio-note">Насколько прозрачное стекло — ползунок «Прозрачность панелей» в разделе «Цвета и фон».</p>':'')) +
     panel('studio-winter','Сезонное оформление','sparkles',
       '<button type="button" class="studio-switch" data-action="winter-preference" role="switch" aria-checked="'+winterEnabled+'">'+
@@ -164,7 +167,7 @@ export function designControls(data,{esc,icon,chip,btn,themes,visualNames,premiu
       '<div class="page-actions">'+btn('Загрузить свою картинку ✦ Premium','wallpaper','folder',premium)+'</div>') +
     // «Цвет и фон» бесплатно; внутри платная только перекраска всего Seele (paintControls сам показывает замок).
     panel('studio-color','Цвет и фон','sliders','<div class="studio-quick">'+btn('Перекрасить весь Seele ✦ Premium','scroll-paint','sparkles',true)+'</div>'+
-      '<div class="studio-columns"><div>'+sw('grain','Плёночное зерно')+'</div><div>'+sw('mobileBackdrop','Зимний фон на телефоне')+'</div></div>' +
+      '<div class="studio-columns"><div>'+sw('grain','Плёночное зерно')+'</div><div>'+sw('nowGlow','Живой фон в открытом плеере')+'</div><div>'+sw('mobileBackdrop','Зимний фон на телефоне')+'</div></div>' +
       '<div class="studio-columns studio-sliders">'+['shade','blur','saturation','transparency'].map(slider).join('')+'</div>'+
       '<div class="studio-subsection" id="studio-paint-block"><h3 class="studio-subtitle">'+icon('sparkles')+'Перекрасить весь Seele ✦ Premium</h3>'+paintControls(data,{esc,btn,sw,premium})+'</div>') +
     panel('studio-player-color','Цвет плеера ✦ Premium','sparkles',playerControls(data,{esc,btn,sw,premium}),locked) +

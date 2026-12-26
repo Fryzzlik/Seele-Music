@@ -2,8 +2,9 @@ import catalog from './catalog.js?v=2';
 import {createLikesSync} from './likes-sync.js?v=29';
 import {tasteProfile,wavePlan,orderWave,waveModes,waveLanguage,trackLanguage,artistOf,matchesWave,waveMoodEvidence} from './taste.js?v=11';
 import {previewBpm} from './wave-tempo.js';
-import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets,clearKeys,clearLook} from './design-28.js';
-import {startVisualizer} from './visual.js?v=8';
+import {styleChoices,checkedStyle,looks,designControls,wallpaperFromFile,paintKeys,paintPresets,clearKeys,clearLook} from './design-29.js';
+import {startVisualizer} from './visual.js?v=9';
+import {liteMode,setLiteMode,watchSpeed} from './lite.js?v=1';
 import {bindVisualRotation,phoneViewport} from './drag.js?v=4';
 import {searchTypes,groupedTracks,recentQuery} from './phone.js?v=9';
 import {blankCatalog,entityLabels,combineSearch,searchCatalog,searchCatalogGroup,searchPlan,searchQuery} from './catalog-search.js?v=19';
@@ -22,7 +23,7 @@ import {settingsIndex,settingsSection} from './settings-menu-4.js';
 import {createLastSession} from './last-session.js?v=2';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
-import {createRooms} from './rooms-19.js';
+import {createRooms} from './rooms-20.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute} from './routes-4.js';
@@ -36,7 +37,7 @@ import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-209.js';
 import {afterSorting,bindTrackOrder,cancelSorting,moveTrack,orderFiles,saveFilesOrder,sortingTracks} from './track-order.js?v=2';
 import {playlistCoverStorage} from './playlist-covers.js?v=1';
-import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save as storeData, browserProfile, playlistLimit, trackLimit} from './ui.js?v=46';
+import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save as storeData, browserProfile, playlistLimit, trackLimit} from './ui.js?v=47';
 import {createPlaylistSync} from './playlist-sync.js?v=1';
 
 const $ = selector => document.querySelector(selector);
@@ -110,6 +111,65 @@ function softBackdrop(art) {
   };
   image.src=art;
 }
+// Живой фон: три мягких пятна из разных углов обложки медленно плавают по чёрному экрану.
+// Пятна рисуем один раз, дальше их только двигает видеокарта, поэтому телефон не греется.
+const glowSpots=[[0,.5],[.5,.45],[.25,0]];
+function glowSpot(image,[left,top]) {
+  const paint=(size,draw)=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=size;
+    const ctx=canvas.getContext('2d');
+    if(ctx){ctx.imageSmoothingQuality='high';draw(ctx,size,canvas);}
+    return canvas;
+  };
+  // Сжать до нескольких точек и растянуть обратно: то же размытие, но работает на любом телефоне.
+  let art=null;
+  if(image) {
+    const side=Math.min(image.naturalWidth,image.naturalHeight);
+    const x=(image.naturalWidth-side)/2+side*left, y=(image.naturalHeight-side)/2+side*top;
+    for(const size of [32,5,16,48])art=paint(size,(ctx,full)=>art?ctx.drawImage(art,0,0,full,full):ctx.drawImage(image,x,y,side/2,side/2,0,0,full,full));
+  }
+  return paint(128,(ctx,size)=>{
+    if(art) {
+      ctx.drawImage(art,0,0,size,size);
+      // Тёмные обложки делаем ярче, а светлым ставим потолок, чтобы белый текст читался.
+      ctx.globalCompositeOperation='lighter';
+      ctx.drawImage(art,0,0,size,size);
+      ctx.globalCompositeOperation='multiply';
+      ctx.fillStyle='rgb(190,190,190)';
+      ctx.fillRect(0,0,size,size);
+    } else {
+      ctx.fillStyle='rgb('+accentRGB()+')';
+      ctx.fillRect(0,0,size,size);
+    }
+    ctx.globalCompositeOperation='destination-in';
+    const fade=ctx.createRadialGradient(size/2,size/2,0,size/2,size/2,size/2);
+    for(const [at,alpha] of [[0,1],[.25,.85],[.5,.45],[.75,.12],[1,0]])fade.addColorStop(at,'rgba(0,0,0,'+alpha+')');
+    ctx.fillStyle=fade;
+    ctx.fillRect(0,0,size,size);
+  });
+}
+function liveBackdrop(art) {
+  const box=$('#now-glow'), on=data.style.nowGlow && !data.style.paintOn;
+  nowView.dataset.glow=on?'on':'off';
+  if(!on){box.replaceChildren();return false;}
+  const show=image=>{
+    if(nowView.dataset.glowArt!==art)return;
+    const layer=document.createElement('div');
+    layer.append(...glowSpots.map(spot=>glowSpot(image,spot)));
+    // Новый цвет проявляется поверх старого, старый потом убираем.
+    const old=[...box.children];
+    box.append(layer);
+    setTimeout(()=>old.forEach(item=>item.remove()),1200);
+  };
+  nowView.dataset.glowArt=art;
+  if(!art){show(null);return true;}
+  const image=new Image();
+  image.onload=()=>show(image.naturalWidth?image:null);
+  image.onerror=()=>show(null);
+  image.src=art;
+  return true;
+}
 function openNow() {
   if(!playback.current)return;
   nowView.hidden=false;
@@ -137,13 +197,14 @@ function refreshNow(state=audio.state) {
     nowKey=key;
     $('#now-cover').innerHTML=cover(track);
     const art=artUrl(track?.cover);
-    softBackdrop(art);
+    softBackdrop(liveBackdrop(art||'')?'':art);
     $('#now-title').textContent=track?.title||'';
     $('#now-artist').textContent=track?.artist||'';
   }
   const engaged=state.isPlaying || (state.buffering && audio.awaitingPlayback());
   setIcon($('#now-play span'),engaged?'pause':'play');
   $('#now-play').setAttribute('aria-label',engaged?'Пауза':'Воспроизвести');
+  nowView.dataset.playing=engaged?'yes':'no';
   $('#now-like').classList.toggle('active',likeIndex(track)>=0);
   $('#now-dislike').hidden=!playback.wave;
   $('#now-shuffle').classList.toggle('active',data.shuffle||playback.likedShuffle);
@@ -306,13 +367,13 @@ const listenerViews=createListenerViews({yearReview,page,session:listener,art:ar
   }});
 audio.settings(data);
 const soundFx=createEffects({
-  apply:fx=>{audio.effects(fx);$('#sound-button')?.classList.toggle('fx-on',!!soundFx?.active());},
+  apply:fx=>{audio.effects(fx);soundButtons().forEach(button=>button.classList.toggle('fx-on',!!soundFx?.active()));},
   currentKey:()=>playback.current?trackKey(playback.current):'',
   toast:message=>toast(message),
 });
 soundFx.mount($('#fx-panel'));
 audio.effects(soundFx.get());
-$('#sound-button')?.classList.toggle('fx-on',!!soundFx.active());
+soundButtons().forEach(button=>button.classList.toggle('fx-on',!!soundFx.active()));
 
 const providerBadges = {youtube:'YT',soundcloud:'SC',spotify:'Spotify',seele:'Seele'};
 const playScopes = {wave:[],page:[]};
@@ -1289,7 +1350,7 @@ function renderSettings() {
   };
   page.innerHTML='<button type="button" class="text-button settings-back" data-view="settings">'+icon('chevron')+'Настройки</button>'+head(section.title,section.note)+
     '<div class="settings-stack" data-section="'+section.id+'" data-premium="'+premiumActive+'">'+(bodies[section.id]?.()??
-    designControls(data,{esc,icon,chip,btn,themes,visualNames,premium:premiumActive,winterEnabled:winterPreference(),only:section.panels}))+'</div>';
+    designControls(data,{esc,icon,chip,btn,themes,visualNames,premium:premiumActive,winterEnabled:winterPreference(),liteEnabled:liteMode(),only:section.panels}))+'</div>';
   // Одна карточка на странице: её заголовок повторял бы заголовок раздела.
   const cards=page.querySelectorAll('.settings-stack .setting');
   if(cards.length===1)cards[0].querySelector(':scope>h2')?.remove();
@@ -1455,6 +1516,13 @@ function theme() {
   };
   for (const [property,value] of Object.entries(props)) {
     if (value !== undefined) root.style.setProperty('--'+property,String(value));else root.style.removeProperty('--'+property);
+  }
+  root.style.setProperty('--sound-alpha',String((100-style.soundTransparency)/100));
+  // Один и тот же ползунок стоит в настройках и в самой панели звука: держим их одинаковыми.
+  for (const input of document.querySelectorAll('[data-style-range="soundTransparency"]')) {
+    input.value=style.soundTransparency;
+    range(input,style.soundTransparency);
+    input.previousElementSibling.textContent=style.soundTransparency+'%';
   }
   for (const key of ['layout','density','font','artwork','align','player']) root.dataset[key]=style[key];
   // На телефоне всегда док снизу: «Меню слева» там не помещается (сохранённый выбор не трогаем).
@@ -4477,7 +4545,7 @@ function showVibe() {
   if (dialog.open) dialog.close();
   const el = $('#vibe-view');
   $('#sound-panel').hidden = true;
-  $('#sound-button').classList.remove('active');
+  markSound(false);
   el.hidden = false;
   const clock = data.style.clock === 'seconds' ? new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit',second:'2-digit'}) : pretty;
   const update = () => $('#vibe-clock').textContent = clock.format(new Date());
@@ -4598,14 +4666,18 @@ function lockPlayer(next) {
   stopPlayback();
   location.replace(next);
 }
+// Кнопок звука две: в плеере на компьютере и в нижнем плеере на телефоне.
+function soundButtons() { return [...document.querySelectorAll('#sound-button,#phone-sound')]; }
+function markSound(open) {
+  soundButtons().forEach(button=>{button.classList.toggle('active',open);button.setAttribute('aria-expanded',String(open));});
+}
 function focusSound() {
   const panel=$('#sound-panel');
   const open=panel.hidden;
   panel.hidden=!open;
-  $('#sound-button').classList.toggle('active',open);
-  $('#sound-button').setAttribute('aria-expanded',String(open));
+  markSound(open);
   if(open) panel.querySelector('.mobile-close').focus();
-  else $('#sound-button').focus();
+  else soundButtons().find(button=>button.offsetParent)?.focus({preventScroll:true});
 }
 function updateDesign(previous) {
   theme();save(data);
@@ -5046,6 +5118,13 @@ document.addEventListener('click',async event => {
       if(group==='background')showChosenBackground(true);
       updateDesign(control);break;
     case 'style-toggle':data.style[value]=!data.style[value];updateDesign(control);break;
+    case 'lite-mode': {
+      const enabled=!liteMode();
+      setLiteMode(enabled);
+      control.setAttribute('aria-checked',String(enabled));
+      control.querySelector('.toggle')?.classList.toggle('on',enabled);
+      break;
+    }
     case 'winter-preference': {
       const enabled=!winterPreference();
       setWinterPreference(enabled);
@@ -5493,6 +5572,7 @@ function visualVisible() {
   return performance.now()>=visualPause;
 }
 startVisualizer({canvas:$("#visualizer"),audio,data,visible:visualVisible,color:visualRGB});
+watchSpeed(()=>toast('Включили облегчённый режим, чтобы Seele не тормозил. Выключить: Настройки, «Облегчённый режим».'));
 if(!offlineMode) {
   likesSync.start();
   watchWinterTheme();

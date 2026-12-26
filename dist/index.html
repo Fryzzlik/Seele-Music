@@ -12,11 +12,11 @@
   <link rel="icon" type="image/png" href="/assets/icon-192-round.png?v=4">
   <link rel="stylesheet" href="./fonts.css">
   <link rel="stylesheet" href="./style.css?v=15">
-  <link rel="stylesheet" href="./air.css?v=18">
-  <link rel="stylesheet" href="./phone.css?v=19">
+  <link rel="stylesheet" href="./air.css?v=19">
+  <link rel="stylesheet" href="./phone.css?v=20">
   <link rel="stylesheet" href="./catalog-search.css?v=14">
   <link rel="stylesheet" href="./listener.css?v=35">
-  <link rel="stylesheet" href="./premium.css?v=24">
+  <link rel="stylesheet" href="./premium.css?v=25">
   <link rel="stylesheet" href="./people-admin.css">
   <link rel="stylesheet" href="./transport-220.css">
   <link rel="stylesheet" href="./motion.css?v=6">
@@ -25,12 +25,13 @@
   <script type="module" src="./pwa.js?v=2"></script>
   <link rel="stylesheet" href="./language.css">
   <link rel="stylesheet" href="./refresh.css?v=17">
-  <link rel="stylesheet" href="./now-217.css">
-<link rel="stylesheet" href="./glass.css?v=10">
+  <link rel="stylesheet" href="./now-218.css">
+<link rel="stylesheet" href="./glass.css?v=11">
   <link rel="stylesheet" href="./winter-celebration.css?v=6">
   <link rel="stylesheet" href="./rooms-14.css">
   <link rel="stylesheet" href="./custom.css?v=2">
-  <script type="module" src="./app-275.js"></script>
+  <link rel="stylesheet" href="./lite.css?v=1">
+  <script type="module" src="./app-276.js"></script>
 </head>
 <body>
 <div id="backdrop" class="backdrop" aria-hidden="true"><div class="winter-snow"></div></div><div class="screen-grain" aria-hidden="true"></div>
@@ -76,6 +77,9 @@
           <div class="sound-title"><h3>Атмосфера</h3><span data-i="audio" class="section-icon"></span></div>
           <div id="mixer"></div>
         </section>
+        <section class="sound-section">
+          <label class="studio-slider sound-clear" for="sound-clear"><span>Прозрачность панели звука</span><output>3%</output><input id="sound-clear" class="range" type="range" data-style-range="soundTransparency" min="0" max="100" value="3"></label>
+        </section>
         <button class="vibe-card" data-action="vibe"><span class="vibe-card-icon" data-i="sparkles"></span><span><b>Вайб-режим</b><small>Музыка на весь экран</small></span><span data-i="chevron-right" class="vibe-chevron"></span></button>
       </aside>
     </div>
@@ -107,6 +111,7 @@
       <button class="play-main" id="play-main" data-action="play-toggle" aria-label="Воспроизвести" title="Пробел"><span data-i="play"></span></button>
       <button class="icon-button transport-skip" data-action="next" aria-label="Следующий трек" title="Следующий трек"><span data-i="next"></span></button>
       <button class="icon-button player-lyrics" data-action="lyrics" aria-label="Текст песни" title="Текст песни" aria-haspopup="dialog"><span data-i="lyrics"></span></button>
+      <button class="icon-button player-sound" id="phone-sound" data-action="sound" aria-label="Настройки звука" title="Настройки звука" aria-expanded="false"><span data-i="sliders"></span></button>
       <button class="icon-button" id="repeat" data-action="repeat" aria-label="Повтор" title="Повтор"><span data-i="repeat"></span></button>
     </div>
     <div class="seek-line"><span id="played-time">0:00</span><div class="seek-wrap"><div id="seek-wave" class="seek-wave" aria-hidden="true"></div><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Перемотка"></div><span id="duration-time">0:00</span></div>
@@ -136,6 +141,7 @@
 </div>
 <div id="now-view" class="now-view" role="dialog" aria-label="Сейчас играет" hidden>
   <div class="now-backdrop" id="now-backdrop" aria-hidden="true"></div>
+  <div class="now-glow" id="now-glow" aria-hidden="true"></div>
   <div class="now-top">
     <button class="icon-button now-close" data-action="close-now" aria-label="Свернуть плеер"><span data-i="chevron"></span></button>
     <button class="now-pill" data-action="now-lyrics" aria-label="Переключить обложку и текст">
