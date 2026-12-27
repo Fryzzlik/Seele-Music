@@ -1886,10 +1886,12 @@ function refreshPlayer(state = audio.state) {
     $('#repeat').classList.toggle('active',repeating);
     $('#shuffle').setAttribute('aria-pressed',shuffling);
     $('#repeat').setAttribute('aria-pressed',repeating);
-    $('#volume').value = data.volume;
-    range($('#volume'));
-    setIcon($('#mute span'),data.volume ? 'volume' : 'mute');
-    $('#mute').setAttribute('aria-label',data.volume ? 'Выключить звук' : 'Включить звук');
+    // Громкость есть внизу и в большом плеере: оба ползунка показывают одно и то же.
+    for(const slider of [$('#volume'),$('#now-volume')]){slider.value=data.volume;range(slider);}
+    for(const mute of [$('#mute'),$('#now-mute')]) {
+      setIcon(mute.querySelector('span'),data.volume ? 'volume' : 'mute');
+      mute.setAttribute('aria-label',data.volume ? 'Выключить звук' : 'Включить звук');
+    }
     setIcon($('#vibe-view .play-main span'),engaged ? 'pause' : 'play');
   }
   $('#played-time').textContent = timeText(shown.time);
@@ -5496,7 +5498,7 @@ document.addEventListener('input',event => {
       seekGesture||={input:el,epoch:audio.state.epoch,track:playback.current?.id};
       refreshPlayer();
     } else seekCurrent(value/1000*seekableDuration());
-  } else if (el.id === 'volume') setVolume(value);
+  } else if (el.id === 'volume' || el.id === 'now-volume') setVolume(value);
   else if (el.id === 'crossfade') {
     data.crossfade=value;
     audio.settings(data);
