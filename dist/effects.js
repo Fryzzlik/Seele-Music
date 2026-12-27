@@ -99,8 +99,7 @@ export function createEffects({apply, currentKey, toast}) {
       '<div class="fx-bands">' + fx.bands.map((value, i) => '<label class="fx-band"><output>' + (value > 0 ? '+' : '') + value +
         '</output><input type="range" min="-12" max="12" step="1" value="' + value + '" data-fx-input="band" data-band="' + i + '" aria-label="' +
         FX_LABELS[i] + ' Гц"><span>' + FX_LABELS[i] + '</span></label>').join('') + '</div>' +
-      '<label class="fx-bar"><input type="range" min="-12" max="12" step="1" value="' + fx.gain + '" data-fx-input="gain" aria-label="Усиление" style="--fill:' +
-        ((fx.gain + 12) / 24 * 100) + '%"><span class="fx-bar-text"><b>Усиление</b><span>' + (fx.gain > 0 ? '+' : '') + fx.gain + ' дБ</span></span></label>' +
+      '<label class="fx-bar" style="--fill:' + ((fx.gain + 12) / 24 * 100) + '%"><input type="range" min="-12" max="12" step="1" value="' + fx.gain + '" data-fx-input="gain" aria-label="Усиление"><span class="fx-bar-text"><b>Усиление</b><span>' + (fx.gain > 0 ? '+' : '') + fx.gain + ' дБ</span></span></label>' +
       '<h3 class="fx-heading">Пространство</h3>' +
       '<button type="button" class="fx-row" data-fx="rotate" style="--fill:' + (fx.rotate / 2 * 100) + '%"><b>Звук по кругу</b><span>' + ROTATE[fx.rotate] + '</span></button>' +
       '<button type="button" class="fx-row" data-fx="echo" style="--fill:' + (fx.echo / 2 * 100) + '%"><b>Эхо</b><span>' + ECHO[fx.echo] + '</span></button>' +
@@ -148,7 +147,7 @@ export function createEffects({apply, currentKey, toast}) {
     const label = input.dataset.fxInput === 'band' ? input.previousElementSibling : input.dataset.fxInput === 'gain'
       ? input.nextElementSibling.lastElementChild : input.previousElementSibling;
     if (label) label.textContent = input.dataset.fxInput === 'speed' ? '×' + fx.speed.toFixed(2) : (value > 0 ? '+' : '') + value + (input.dataset.fxInput === 'gain' ? ' дБ' : '');
-    if (input.dataset.fxInput === 'gain') input.style.setProperty('--fill', ((value + 12) / 24 * 100) + '%');
+    if (input.dataset.fxInput === 'gain') input.parentElement.style.setProperty('--fill', ((value + 12) / 24 * 100) + '%');
   }
   function onChange(event) {
     if (event.target.closest('[data-fx-input]') && root?.contains(event.target)) commit(fx);

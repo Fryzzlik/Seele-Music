@@ -2,7 +2,7 @@
 // Общий чат — только текст. Личные сообщения шифруются здесь, в браузере (см. chat-crypto.js), сервер видит только шифр.
 import {icon, iconPaths, escape as esc} from './ui.js?v=50';
 import {createNotices} from './notify.js';
-import {createDeviceKeys, sealMessage, openMessage, safetyCode} from './chat-crypto-2.js';
+import {createDeviceKeys, sealMessage, openMessage, sealGroup, openGroup, groupSecret, safetyCode} from './chat-crypto-3.js';
 import {badge} from './premium-ui-203.js';
 
 Object.assign(iconPaths, {
@@ -10,6 +10,8 @@ Object.assign(iconPaths, {
   'bell-off':'<path d="M6 10v6l-2 2h14M8.5 5.1A6 6 0 0 1 18 10v4"/><path d="M10 21h4M3 3l18 18"/>',
   'block':'<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>',
   'trash':'<path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/>',
+  'users':'<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 7 0 0 1 14 0v1M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.4A7 7 0 0 1 22 20"/>',
+  'headphones':'<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="6.5" rx="2"/><rect x="16.5" y="14" width="4.5" height="6.5" rx="2"/>',
   'archive':'<path d="M4 9h16v11H4ZM3 4h18v5H3Zm7 9h4"/>',
 });
 const timeOf = at => { try { return new Date(at).toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'}); } catch { return ''; } };
@@ -26,7 +28,17 @@ const errors = {
   bad_message: 'Сообщение не отправлено',
   wait_request: 'Запрос отправлен. Подожди, пока человек его примет.',
   too_many_requests: 'Слишком много новых запросов за день. Попробуй завтра.',
+  group_name: 'Напиши название группы',
+  many_groups: 'У тебя слишком много групп',
+  no_group: 'Ты больше не состоишь в этой группе',
+  not_group_owner: 'Это может только создатель группы',
 };
+const isGroup = id => String(id || '').startsWith('group:');
+// Приглашение в комнату — обычное сообщение такого вида. Старые версии Seele покажут его текстом, а код можно ввести вручную.
+const invitePattern = /^🎧 (.{1,60}) · ([A-Z2-9]{4})-([A-Z2-9]{4})$/u;
+const inviteOf = text => { const found = invitePattern.exec(text || ''); return found ? {name: found[1], code: (found[2] + found[3]).toLowerCase()} : null; };
+const inviteText = room => '🎧 ' + (String(room.name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Seele') + ' · ' + room.code.toUpperCase().replace(/^(.{4})/, '$1-');
+const groupEvents = {created: 'создаёт группу', added: 'добавляет в группу', joined: 'вступает в группу', kicked: 'убирает из группы', renamed: 'меняет название группы на', left: 'выходит из группы'};
 
 // Ключи устройства лежат в IndexedDB браузера. Закрытый ключ нельзя прочитать даже коду сайта.
 function keyStore() {
@@ -71,7 +83,10 @@ export const hueOf = name => { let sum = 7; for (const letter of String(name || 
 // Подряд идущие сообщения одного человека (в пределах пяти минут) склеиваются в одну группу.
 export const continues = (before, entry) => !!before && !before.system && before.from === entry.from && Math.abs(new Date(entry.at) - new Date(before.at)) < 300000;
 
-export function createChat({toast, changed, visible}) {
+export function createChat({toast, changed, visible, room = () => null, join = () => {}}) {
+  // groups — состав открытых групп, pane — страница внутри группы ('info'), pick — выбор людей для новой или своей группы.
+  const groups = {}, intents = new Map(), invited = new Set();
+  let pane = '', pick = null, awaiting = null;
   let socket = null, retry = 0, retryTimer = 0, pingTimer = 0, started = false;
   let me = '', admin = false, banned = false, online = 0, connected = false;
   let global = [], globalUnread = 0, menu = '';
@@ -249,10 +264,32 @@ export function createChat({toast, changed, visible}) {
         if (open?.id === message.with) send({type: 'history', with: open.id});
         break;
       case 'keys': keyRequests.get(message.ref)?.(message.keys); keyRequests.delete(message.ref); break;
+      case 'group': {
+        const group = message.group;
+        groups[group.id] = group;
+        if (open?.id === group.id) open.name = group.name;
+        if (threads[group.id]) Object.assign(threads[group.id], {name: group.name, people: group.people.filter(person => !person.pending).length});
+        changed();
+        break;
+      }
+      case 'group-ready':
+        pick = null; folder = ''; search('');
+        openDirect({id: message.id, name: message.name});
+        if (message.refused) toast('Не всех получилось добавить');
+        else if (message.asked) toast('Группа создана. Незнакомым отправлен запрос.');
+        break;
+      case 'group-called':
+        pick = null; pane = 'info'; search('');
+        toast(message.refused ? 'Не всех получилось добавить' : message.asked ? 'Запрос отправлен. Человек появится в группе, когда согласится.' : 'Люди добавлены в группу');
+        changed();
+        break;
       case 'resolved': {
-        const person = message.person;
+        const person = message.person, intent = intents.get(message.key);
+        intents.delete(message.key);
         if (message.self) toast('Это ты');
         else if (!person) toast('Этот человек ещё не заходил в «Общение» после обновления. Написать ему лично можно будет, когда он зайдёт.');
+        else if (intent === 'invite') invite(person);
+        else if (intent === 'pick' && pick) { pick.ids.set(person.id, person); search(''); }
         else { openDirect(person); changed(); }
         break;
       }
@@ -263,13 +300,16 @@ export function createChat({toast, changed, visible}) {
         global = global.map(entry => entry.from === id ? {...entry, ...fresh, key: key || entry.key} : entry);
         if (threads[id]) Object.assign(threads[id], fresh);
         if (open?.id === id) Object.assign(open, fresh);
+        history = history.map(entry => entry.name && entry.from === id ? {...entry, ...fresh, key: key || entry.key} : entry);
+        for (const group of Object.values(groups)) for (const one of group.people) if (one.id === id) Object.assign(one, fresh);
         changed();
         break;
       }
       case 'cleared':
         // Чат удалили на другом своём устройстве.
         delete threads[message.id];
-        if (open?.id === message.id) { open = null; history = []; code = ''; }
+        delete groups[message.id];
+        if (open?.id === message.id) { open = null; history = []; code = ''; pane = ''; pick = null; }
         changed();
         break;
       case 'threads':
@@ -288,6 +328,22 @@ export function createChat({toast, changed, visible}) {
         loadingHistory = false;
         changed();
         findWaiting(message.messages || [], list);
+        break;
+      }
+      case 'gm': {
+        const entry = message.message, group = entry.to;
+        if (open?.id === group) {
+          history.push(await decrypt(entry));
+          if (history.length > 120) history.splice(0, history.length - 120);
+        }
+        threads[group] = message.thread;
+        if (entry.from !== me && message.thread.unread) {
+          if (open?.id === group && visible('direct') && notices.watching()) { threads[group].unread = 0; send({type: 'read', with: group}); }
+          else if (!entry.system && !message.thread.muted && !blocked.includes(entry.from)) {
+            if (notices.watching()) toast((message.thread.name || 'Группа') + ' · ' + entry.name); else notices.show({id: group, name: message.thread.name}, 'Новое сообщение');
+          }
+        }
+        changed();
         break;
       }
       case 'dm': {
@@ -323,7 +379,7 @@ export function createChat({toast, changed, visible}) {
     const found = keys && await requestKeys([me]);
     if (!found) return;
     const lacking = (found[me] || []).filter(device => device.device !== keys.device &&
-      entries.some((entry, index) => readable[index].text !== null && !entry.boxes?.[device.device]));
+      entries.some((entry, index) => { const boxes = entry.boxes || entry.wraps; return boxes && readable[index].text !== null && !boxes[device.device]; }));
     if (lacking.map(item => item.device).join() === waiting.map(item => item.device).join()) return;
     waiting = lacking;
     changed();
@@ -340,8 +396,11 @@ export function createChat({toast, changed, visible}) {
         let items = [], size = 0;
         const push = () => { if (items.length && !send({type: 'share', with: other, pub: keys.pub, items})) complete = false; items = []; size = 0; };
         for (const entry of entries) {
-          const missing = targets.filter(device => !entry.boxes?.[device.device]);
-          const text = missing.length ? await openMessage(entry, keys) : null;
+          const boxes = entry.boxes || entry.wraps;
+          if (!boxes) continue;
+          const missing = targets.filter(device => !boxes[device.device]);
+          // В группах каждому устройству передаётся не текст, а ключ сообщения.
+          const text = missing.length ? await (entry.wraps ? groupSecret : openMessage)(entry, keys) : null;
           if (text === null) continue;
           const item = {id: entry.id, at: entry.at, boxes: await sealMessage(text, keys, missing, entry.from, entry.to)};
           const length = JSON.stringify(item).length;
@@ -358,7 +417,9 @@ export function createChat({toast, changed, visible}) {
   }
   async function decrypt(entry) {
     await keysReady;
-    const text = keys ? await openMessage(entry, keys) : null;
+    if (entry.system) return entry;
+    const text = keys ? await (entry.wraps ? openGroup : openMessage)(entry, keys) : null;
+    if (entry.wraps) return {id: entry.id, from: entry.from, at: entry.at, text, name: entry.name, avatar: entry.avatar, key: entry.key, marks: entry.marks};
     return {id: entry.id, from: entry.from, at: entry.at, text, pub: entry.pub};
   }
   const requestKeys = ids => ask({type: 'keys', ids});
@@ -370,16 +431,35 @@ export function createChat({toast, changed, visible}) {
       setTimeout(() => { if (keyRequests.has(ref)) { keyRequests.delete(ref); resolve(null); } }, 8000);
     });
   }
-  async function sendDirect(text) {
-    if (!open || !keys) return false;
-    const found = await requestKeys([open.id, me]);
+  async function sendTo(target, text) {
+    if (!target || !keys) return false;
+    if (isGroup(target.id)) {
+      const all = await ask({type: 'keys', group: target.id});
+      if (!all) { toast('Нет связи'); check(); return false; }
+      const sealed = await sealGroup(text, keys, [{device: keys.device, pub: keys.pub}, ...Object.values(all).flat()], me, target.id);
+      lastDirect = {to: target.id, text};
+      return send({type: 'gm', to: target.id, device: keys.device, pub: keys.pub, ...sealed});
+    }
+    const found = await requestKeys([target.id, me]);
     if (!found) { toast('Нет связи'); check(); return false; }
-    const theirs = found[open.id] || [];
+    const theirs = found[target.id] || [];
     if (!theirs.length) { toast('Собеседник ещё не заходил в Seele после обновления. Личное сообщение можно будет отправить, когда он зайдёт.'); return false; }
     const mine = [{device: keys.device, pub: keys.pub}, ...(found[me] || [])];
-    const boxes = await sealMessage(text, keys, [...theirs, ...mine], me, open.id);
-    lastDirect = {to: open.id, text};
-    return send({type: 'dm', to: open.id, device: keys.device, pub: keys.pub, boxes, person: {name: open.name, avatar: open.avatar || null}});
+    const boxes = await sealMessage(text, keys, [...theirs, ...mine], me, target.id);
+    lastDirect = {to: target.id, text};
+    return send({type: 'dm', to: target.id, device: keys.device, pub: keys.pub, boxes, person: {name: target.name, avatar: target.avatar || null}});
+  }
+  // Зовёт человека или группу в комнату, где ты сейчас. target: {id, name, avatar}.
+  async function invite(target, where = room()) {
+    if (!where?.code || !target?.id) return;
+    const mark = target.id + '|' + where.code;
+    if (invited.has(mark)) return;
+    invited.add(mark);
+    changed();
+    let sent = false;
+    try { sent = await sendTo(target, inviteText(where)); } catch {}
+    if (sent) toast('Приглашение отправлено'); else { invited.delete(mark); if (!keys) toast('Нет связи'); }
+    changed();
   }
   async function showCode() {
     if (!open) return;
@@ -393,10 +473,13 @@ export function createChat({toast, changed, visible}) {
   function openDirect(person) {
     if (!person?.id || person.id === me) return;
     open = {id: person.id, name: person.name || threads[person.id]?.name || '', avatar: person.avatar || threads[person.id]?.avatar || null, marks: person.marks};
-    history = []; loadingHistory = true; code = ''; waiting = []; rowMenu = sure = ''; talkMenu = false;
+    const asked = isGroup(person.id) && threads[person.id]?.request;
+    pane = ''; pick = null;
+    history = []; loadingHistory = !asked; code = ''; waiting = []; rowMenu = sure = ''; talkMenu = false;
     if (threads[person.id]) threads[person.id].unread = 0;
     notices.clear(person.id);
-    send({type: 'history', with: person.id});
+    if (!asked) send({type: 'history', with: person.id});
+    if (isGroup(person.id) && !asked) send({type: 'group-info', id: person.id});
     changed();
   }
 
@@ -657,6 +740,8 @@ export function createChat({toast, changed, visible}) {
   }
   const slideView = () => slide ? ' data-slide="' + slide.way + '" data-slide-what="' + slide.what + '" style="--passed:-' + Math.round(performance.now() - slide.at) + 'ms"' : '';
   function directView() {
+    if (pick) { moveTo('pick', open ? 5 : 2.5); return pickView(); }
+    if (open && pane === 'info' && groups[open.id]) { moveTo('info', 4); return groupInfoView(groups[open.id]); }
     if (open) { moveTo('talk:' + open.id, 3); return conversationView(); }
     const all = Object.entries(threads).sort((a, b) => b[1].at - a[1].at);
     const archive = all.filter(([, thread]) => thread.archived && !thread.request), requests = all.filter(([, thread]) => thread.request);
@@ -674,7 +759,7 @@ export function createChat({toast, changed, visible}) {
     const folders = folder || query.trim() ? '' : (archive.length && (!prefs.archiveHidden || pulled) ? folderRow('archive', 'archive', 'Архив', names(archive), unread, true) :
       archive.length ? '<div class="room-pull" aria-hidden="true"><i>' + icon('chevron') + '</i><span><b>Потяни, чтобы открыть архив</b><b>Отпусти, чтобы открыть архив</b></span></div>' : '');
     const rows = list.map(([id, thread]) => '<div class="room-row"' + (thread.request ? '>' : ' data-swipe="' + esc(id) + '">' + under('archive', thread.archived ? 'Вернуть из архива' : 'В архив')) + '<button type="button" class="room-thread' + (thread.unread && !quiet(thread) ? ' fresh' : '') + '" data-hold="' + esc(id) + '" data-chat="open" data-id="' + esc(id) + '" data-name="' + esc(thread.name) + '" data-avatar="' + esc(thread.avatar || '') + '">' +
-      avatar(thread) + '<span><b><span>' + esc(thread.name || 'Слушатель') + '</span>' + badge(thread) + (thread.muted ? icon('bell-off') : '') + '</b>' + (blocked.includes(id) ? '<small>Заблокирован</small>' : '') + '</span>' +
+      face(id, thread) + '<span><b><span>' + esc(thread.name || 'Слушатель') + '</span>' + badge(thread) + (thread.muted ? icon('bell-off') : '') + '</b>' + (thread.group ? '<small>' + (thread.request ? '<span>Тебя зовёт в группу</span> ' + esc(thread.by || '') : '<span>Участников:</span> ' + Number(thread.people || 1)) + '</small>' : '') + (blocked.includes(id) ? '<small>Заблокирован</small>' : '') + '</span>' +
       '<i class="room-when"><time>' + whenOf(thread.at) + '</time>' + (thread.unread ? '<i class="room-count' + (quiet(thread) ? ' muted' : '') + '">' + thread.unread + '</i>' : '') + '</i></button>' +
       (rowMenu === id && !thread.request ? popup(flagButtons(id, thread)) : '') + '</div>').join('');
     const people = found.map(person => '<div class="room-thread room-found">' +
@@ -695,44 +780,121 @@ export function createChat({toast, changed, visible}) {
       icon('person') + 'Переписок пока нет. Найди человека по нику выше или нажми «Написать» у участника комнаты.';
     return head('Личные сообщения', '<span>Защищены сквозным шифрованием</span>', switcher) +
       '<div class="room-dm-top"><label class="room-search">' + icon('search') + '<input name="people-search" type="search" placeholder="Ник или @юзернейм" autocomplete="off" aria-label="Найти человека" value="' + esc(query) + '"></label>' + tabs + '</div>' + hint + results +
-      (query.trim() ? '' : '<div class="room-threads" data-room-threads>' + folders + (rows || archive.length && (!prefs.archiveHidden || pulled) && '<i></i>' || '<p class="room-empty">' + empty + '</p>') + '</div>') +
+      (query.trim() ? '' : '<div class="room-threads" data-room-threads>' + (folder ? '' : '<button type="button" class="room-new-group" data-chat="group-new">' + icon('users') + '<span>Создать группу</span></button>') + folders + (rows || archive.length && (!prefs.archiveHidden || pulled) && '<i></i>' || '<p class="room-empty">' + empty + '</p>') + '</div>') +
       (undo ? undoBar() : '');
+  }
+  // У группы вместо буквы — значок с людьми.
+  const face = (id, person) => isGroup(id) ? '<span class="room-avatar room-group-face" style="--hue:' + hueOf(person?.name) + '">' + icon('users') + '</span>' : avatar(person);
+  const closeButton = '<button class="icon-button soft" data-room="close" aria-label="Закрыть">' + icon('x') + '</button>';
+  const backButton = action => '<button class="icon-button soft" data-chat="' + action + '" aria-label="Назад">' + icon('chevron') + '</button>';
+  const searchField = (hint = 'Ник или @юзернейм') => '<label class="room-search">' + icon('search') + '<input name="people-search" type="search" placeholder="' + hint + '" autocomplete="off" aria-label="Найти человека" value="' + esc(query) + '"></label>';
+  // Свои переписки, подходящие под поиск, и люди, найденные по нику.
+  function matches(withGroups) {
+    const text = query.trim().toLowerCase().replace(/^@/, '');
+    const own = Object.entries(threads).filter(([id, thread]) => !thread.request && !thread.pending && (withGroups || !isGroup(id)) && !blocked.includes(id) && (!text || String(thread.name || '').toLowerCase().includes(text)))
+      .sort((a, b) => b[1].at - a[1].at);
+    const names = new Set(own.map(([, thread]) => thread.name));
+    return {own, others: text ? found.filter(person => !names.has(person.nickname)) : []};
+  }
+  const nobody = () => '<p class="room-empty">' + (query.trim() ? searching ? 'Ищем…' : 'Никого не нашли' : icon('person') + 'Найди человека по нику выше') + '</p>';
+  // Кого позвать в комнату.
+  function inviteView(where) {
+    const {own, others} = matches(true);
+    const row = (look, name, note, action, done) => '<div class="room-thread room-found">' + look + '<span><b><span>' + esc(name) + '</span></b>' + (note ? '<small>' + note + '</small>' : '') + '</span>' +
+      (done ? '<span class="room-done">' + icon('check') + '<span>Отправлено</span></span>' : '<button type="button" class="room-secondary small" ' + action + '>Позвать</button>') + '</div>';
+    const list = own.map(([id, thread]) => row(face(id, thread), thread.name || 'Слушатель', isGroup(id) ? 'Группа' : '', 'data-chat="invite" data-id="' + esc(id) + '"', invited.has(id + '|' + where.code))).join('') +
+      others.map(person => row(avatar({name: person.nickname, avatar: person.avatar}), person.nickname, person.handle ? '@' + esc(person.handle) : '', 'data-chat="invite-key" data-key="' + esc(person.key) + '"', false)).join('');
+    return '<header class="room-head"><button class="icon-button soft" data-room="invite-close" aria-label="Назад">' + icon('chevron') + '</button><div><h2 class="room-dm-title">Позвать в комнату</h2><p>' + esc(where.name || '') + '</p></div>' + closeButton + '</header>' +
+      searchField() + '<div class="room-threads">' + (list || nobody()) + '</div>' +
+      '<button type="button" class="room-secondary" data-room="invite-link">' + icon('link') + 'Скопировать ссылку</button>';
+  }
+  // Выбор людей: для новой группы или чтобы добавить в свою.
+  function pickView() {
+    const members = new Set((pick.group ? groups[pick.group]?.people || [] : []).map(person => person.id));
+    const {own, others} = matches(false);
+    const row = (look, name, note, attrs, on) => '<button type="button" class="room-thread room-pick" ' + attrs + ' aria-pressed="' + on + '">' + look + '<span><b><span>' + esc(name) + '</span></b>' + (note ? '<small>' + note + '</small>' : '') + '</span><i class="room-check">' + (on ? icon('check') : '') + '</i></button>';
+    const chosen = [...pick.ids.values()].filter(person => !own.some(([id]) => id === person.id));
+    const list = chosen.map(person => row(avatar(person), person.name || 'Слушатель', '', 'data-chat="pick" data-id="' + esc(person.id) + '"', true)).join('') +
+      own.filter(([id]) => !members.has(id)).map(([id, thread]) => row(avatar(thread), thread.name || 'Слушатель', '', 'data-chat="pick" data-id="' + esc(id) + '"', pick.ids.has(id))).join('') +
+      others.map(person => row(avatar({name: person.nickname, avatar: person.avatar}), person.nickname, person.handle ? '@' + esc(person.handle) : '', 'data-chat="pick-key" data-key="' + esc(person.key) + '"', false)).join('');
+    return '<header class="room-head">' + backButton('pick-close') + '<div><h2 class="room-dm-title">' + (pick.group ? 'Добавить людей' : 'Новая группа') + '</h2></div>' + closeButton + '</header>' +
+      '<form id="room-group-form" class="room-group-form" data-room-form="group">' + (pick.group ? '' : '<label class="room-field"><span>Название группы</span><input name="group-name" maxlength="40" placeholder="Например, свои люди" autocomplete="off"></label>') + '</form>' +
+      searchField() + '<div class="room-threads">' + (list || nobody()) + '</div>' +
+      '<button type="submit" form="room-group-form" class="room-primary">' + (pick.group ? 'Добавить' : 'Создать группу') + (pick.ids.size ? ' · ' + pick.ids.size : '') + '</button>';
+  }
+  function groupInfoView(group) {
+    const owner = group.owner === me;
+    const people = [...group.people].sort((a, b) => (a.pending ? 1 : 0) - (b.pending ? 1 : 0) || (b.id === group.owner ? 1 : 0) - (a.id === group.owner ? 1 : 0));
+    return '<header class="room-head room-talk-head">' + backButton('group-back') + face(group.id, group) + '<div><h2 class="room-dm-title">' + esc(group.name) + '</h2><p><span>Участников:</span> ' + group.people.filter(person => !person.pending).length + '</p></div>' + closeButton + '</header>' +
+      (owner ? '<form class="room-inline room-group-form" data-room-form="group-title"><input name="group-title" maxlength="40" value="' + esc(group.name) + '" autocomplete="off" aria-label="Название группы"><button type="submit" class="room-secondary">Сохранить</button></form>' : '') +
+      '<button type="button" class="room-secondary" data-chat="group-add">' + icon('user-plus') + 'Добавить людей</button>' +
+      '<div class="room-people-list room-group-people">' + people.map(person => '<div class="room-person">' + avatar(person) + '<span><b>' + esc(person.name) + badge(person) + (person.id === me ? ' <span>(вы)</span>' : '') + '</b><small>' +
+        (person.pending ? 'Ещё не ответил на приглашение' : person.id === group.owner ? 'Создатель' : 'Участник') + '</small></span>' +
+        (person.key && person.id !== me ? '<button type="button" class="room-secondary small" data-view="user" data-id="' + esc(person.key) + '">Профиль</button>' : '') +
+        (owner && person.id !== me ? '<button type="button" class="room-danger small" data-chat="group-kick" data-id="' + esc(person.id) + '" data-name="' + esc(person.name) + '">Удалить</button>' : '') + '</div>').join('') + '</div>' +
+      '<button type="button" class="room-danger" data-chat="group-leave" data-id="' + esc(group.id) + '">Выйти из группы</button>';
+  }
+  // Карточка приглашения вместо обычного текста.
+  const inviteCard = (call, mine) => '<button type="button" class="room-call" data-chat="join" data-code="' + esc(call.code) + '">' + icon('headphones') + '<span><b>' + esc(call.name) + '</b><small>' +
+    (mine ? 'Приглашение отправлено' : 'Зовёт слушать вместе') + '</small></span>' + (mine ? '' : '<i>Войти</i>') + '</button>';
+  function groupLines() {
+    let day = '', before = null;
+    return history.filter(entry => !blocked.includes(entry.from)).map(entry => {
+      const date = dayTitle(entry.at), divider = date !== day ? '<p class="room-day">' + esc(date) + '</p>' : '';
+      day = date;
+      if (entry.system) {
+        before = null;
+        return divider + '<div class="room-system"><b>' + esc(entry.name) + '</b> ' + (groupEvents[entry.system] || '') + (entry.extra ? ' <b>' + esc(entry.extra) + '</b>' : '') + '</div>';
+      }
+      const mine = entry.from === me, joined = !divider && continues(before, entry), call = inviteOf(entry.text);
+      before = entry;
+      const profile = entry.key ? ' data-view="user" data-id="' + esc(entry.key) + '"' : ' disabled';
+      return divider + '<div class="room-message' + (mine ? ' mine' : '') + (joined ? ' joined' : '') + '">' + (mine ? '' : '<button type="button" class="room-face"' + profile + ' aria-label="Открыть профиль">' + avatar(entry) + '</button>') + '<div><div class="room-say' + (call ? ' call' : '') + '">' +
+        (mine || joined ? '' : '<p class="room-message-meta"><button type="button" class="room-name"' + profile + ' style="--hue:' + hueOf(entry.name) + '">' + esc(entry.name) + '</button>' + badge(entry) + '</p>') + (call ? inviteCard(call, mine) : '') +
+        '<p class="room-text">' + (call ? '' : entry.text === null ? '<em>Пришло до входа на этом устройстве</em>' : esc(entry.text)) + '<span class="room-foot"><time>' + timeOf(entry.at) + '</time></span></p></div></div></div>';
+    }).join('');
   }
   const blockButton = id => '<button type="button"' + (blocked.includes(id) ? '' : ' class="danger"') + ' data-chat="block" data-id="' + esc(id) + '">' + icon('block') + '<span>' + (blocked.includes(id) ? 'Разблокировать' : 'Заблокировать') + '</span></button>';
   const flagButtons = (id, thread, extra = '') => '<button type="button" data-chat="mute" data-id="' + esc(id) + '">' + icon(thread.muted ? 'bell' : 'bell-off') + '<span>' + (thread.muted ? 'Включить звук' : 'Заглушить') + '</span></button>' +
-    '<button type="button" data-chat="archive" data-id="' + esc(id) + '">' + icon('archive') + '<span>' + (thread.archived ? 'Вернуть из архива' : 'В архив') + '</span></button>' + extra + blockButton(id) +
-    '<button type="button" class="danger" data-chat="clear" data-id="' + esc(id) + '">' + icon('trash') + '<span>' + (sure === id ? 'Точно удалить чат?' : 'Удалить чат') + '</span></button>';
+    '<button type="button" data-chat="archive" data-id="' + esc(id) + '">' + icon('archive') + '<span>' + (thread.archived ? 'Вернуть из архива' : 'В архив') + '</span></button>' + extra + (isGroup(id) ? '<button type="button" class="danger" data-chat="group-leave" data-id="' + esc(id) + '">' + icon('x') + '<span>Выйти из группы</span></button>' : blockButton(id) +
+    '<button type="button" class="danger" data-chat="clear" data-id="' + esc(id) + '">' + icon('trash') + '<span>' + (sure === id ? 'Точно удалить чат?' : 'Удалить чат') + '</span></button>');
   function conversationView() {
-    const thread = threads[open.id];
+    const thread = threads[open.id], group = isGroup(open.id);
     const isBlocked = blocked.includes(open.id);
     let day = '', before = null;
-    const lines = history.map(entry => {
+    const lines = group ? groupLines() : history.map(entry => {
       const mine = entry.from === me;
       const date = dayTitle(entry.at);
       const divider = date !== day ? '<p class="room-day">' + esc(date) + '</p>' : '';
       day = date;
       const joined = !divider && continues(before, entry);
       before = entry;
+      const call = inviteOf(entry.text);
+      if (call) return divider + '<div class="room-bubble call' + (mine ? ' mine' : '') + (joined ? ' joined' : '') + '">' + inviteCard(call, mine) + '<p><time>' + timeOf(entry.at) + '</time></p></div>';
       return divider + '<div class="room-bubble' + (mine ? ' mine' : '') + (joined ? ' joined' : '') + '"><p>' +
         (entry.text === null ? '<em>Пришло до входа на этом устройстве</em>' : esc(entry.text)) + '<time>' + timeOf(entry.at) + '</time></p></div>';
     }).join('');
     const actions = !talkMenu ? '' : '<div class="room-menu room-talk-menu" style="--passed:-' + Math.round(performance.now() - menuAt) + 'ms">' +
-      (thread && !thread.request ? flagButtons(open.id, thread, '<button type="button" data-chat="code">' + icon('shield') + '<span>Код безопасности</span></button>') : '<button type="button" data-chat="code">' + icon('shield') + '<span>Код безопасности</span></button>' + blockButton(open.id)) + '</div>';
-    return '<header class="room-head room-talk-head"><button class="icon-button soft" data-chat="back" aria-label="Назад">' + icon('chevron') + '</button>' + avatar(open) +
-      '<div><h2 class="room-dm-title">' + esc(open.name || 'Слушатель') + badge(thread || open) + '</h2><p>' + icon('shield') + '<span>Сквозное шифрование</span></p></div>' +
-      '<button class="icon-button soft" data-chat="talk-menu" aria-expanded="' + talkMenu + '" aria-label="Ещё" title="Ещё">' + icon('more') + '</button>' +
+      (group ? thread ? flagButtons(open.id, thread, '<button type="button" data-chat="group-open">' + icon('users') + '<span>Участники</span></button>') : '' :
+        thread && !thread.request ? flagButtons(open.id, thread, '<button type="button" data-chat="code">' + icon('shield') + '<span>Код безопасности</span></button>') : '<button type="button" data-chat="code">' + icon('shield') + '<span>Код безопасности</span></button>' + blockButton(open.id)) + '</div>';
+    return '<header class="room-head room-talk-head"><button class="icon-button soft" data-chat="back" aria-label="Назад">' + icon('chevron') + '</button>' +
+      (group && !thread?.request ? '<button type="button" class="room-group-open" data-chat="group-open" title="Участники">' + face(open.id, open) + '<span><b class="room-dm-title">' + esc(open.name || 'Группа') + '</b><small><span>Участников:</span> ' + Number(groups[open.id]?.people.filter(person => !person.pending).length || thread?.people || 1) + '</small></span></button>' :
+        face(open.id, open) + '<div><h2 class="room-dm-title">' + esc(open.name || 'Слушатель') + badge(thread || open) + '</h2><p>' + (group ? '' : icon('shield') + '<span>Зашифровано</span>') + '</p></div>') +
+      (isBlocked || thread?.request || thread?.pending ? '' : '<button class="icon-button soft" data-chat="call" aria-label="Слушать вместе" title="Слушать вместе">' + icon(room() && invited.has(open.id + '|' + room().code) ? 'check' : 'headphones') + '</button>') +
+      (group && thread?.request ? '' : '<button class="icon-button soft" data-chat="talk-menu" aria-expanded="' + talkMenu + '" aria-label="Ещё" title="Ещё">' + icon('more') + '</button>') +
       '<button class="icon-button soft" data-room="close" aria-label="Закрыть">' + icon('x') + '</button>' + actions + '</header>' +
       (code ? '<p class="room-code"><span>Сравни этот код с собеседником (например, при встрече). Если коды совпадают, никто не подменил ключи шифрования.</span><b>' + esc(code) + '</b><button type="button" class="room-secondary small" data-chat="code">Скрыть</button></p>' : '') +
       (waiting.length ? '<div class="room-note"><p>' + (waiting.some(device => !device.phone) ? 'Ты вошёл в аккаунт на другом компьютере или в браузере, и старые сообщения там не читаются. Открыть их там?' : 'Ты вошёл в аккаунт на другом телефоне, и старые сообщения там не читаются. Открыть их там?') +
         '</p><p>Если это был не ты, не нажимай и смени пароль.</p><button type="button" class="room-secondary small" data-chat="share"' + (sharing ? ' disabled' : '') + '>' + (sharing ? 'Открываем…' : 'Открыть переписку там') + '</button></div>' : '') +
       (history.some(entry => entry.text === null) ? '<p class="room-note">Чтобы прочитать старые сообщения здесь, открой эту переписку на устройстве, где они видны, и нажми «Открыть переписку там».</p>' : '') +
-      '<div class="room-chat room-dm" data-room-scroll>' + (loadingHistory ? '<p class="room-empty">Загружаем…</p>' : lines || '<p class="room-empty">Напиши первое сообщение. Его увидите только вы двое.</p>') + '</div>' +
+      '<div class="room-chat room-dm" data-room-scroll>' + (loadingHistory ? '<p class="room-empty">Загружаем…</p>' : lines || group && '<p class="room-empty">' + icon('users') + (thread?.request ? 'Прими приглашение, чтобы читать и писать в группе' : 'Сообщений пока нет. Напиши первым!') + '</p>' || '<p class="room-empty">Напиши первое сообщение. Его увидите только вы двое.</p>') + '</div>' +
       (keys && !keys.stored ? '<p class="room-note">Браузер не сохраняет ключи (приватный режим): после закрытия вкладки эту переписку здесь будет не прочитать.</p>' : '') +
       (isBlocked ? '<p class="room-note">Ты заблокировал этого человека</p>' :
+        group && thread?.request ? '<div class="room-ask"><p><b>' + esc(thread.by || '') + '</b> <span>зовёт тебя в эту группу. Участники увидят твой ник и твои сообщения.</span></p><div><button type="button" class="room-secondary" data-chat="decline">Отклонить</button><button type="button" class="room-primary" data-chat="accept">Вступить</button></div></div>' :
         thread?.request ? '<div class="room-ask"><p>Этот человек хочет тебе написать. Пока не примешь запрос, он сможет прислать не больше трёх сообщений.</p><div><button type="button" class="room-secondary" data-chat="decline">Отклонить</button><button type="button" class="room-primary" data-chat="accept">Принять</button></div></div>' :
         thread?.pending && thread.count >= 3 ? '<p class="room-note">Запрос отправлен. Писать дальше можно будет, когда человек его примет.</p>' :
         (thread?.pending ? '<p class="room-note">Запрос отправлен. Пока его не приняли, можно прислать не больше трёх сообщений.</p>' : '') +
-        '<form class="room-compose" data-room-form="dm"><input name="dm-message" maxlength="2000" placeholder="Личное сообщение" autocomplete="off" aria-label="Личное сообщение">' +
+        '<form class="room-compose" data-room-form="dm"><input name="dm-message" maxlength="2000" placeholder="' + (group ? 'Сообщение' : 'Личное сообщение') + '" autocomplete="off" aria-label="' + (group ? 'Сообщение' : 'Личное сообщение') + '">' +
         '<button type="submit" class="icon-button" aria-label="Отправить">' + icon('send') + '</button></form>');
   }
 
@@ -746,8 +908,12 @@ export function createChat({toast, changed, visible}) {
     busy: () => busy,
     // Тот же список на том же месте: после перерисовки прокрутку сохраняем.
     steady: () => !slide,
-    left() { busy = false; pulled = false; rowMenu = ''; folder = open ? folder : ''; },
-    globalView, directView, openDirect, search,
+    left() { busy = false; pulled = false; rowMenu = ''; folder = open ? folder : ''; awaiting = null; if (query) { query = ''; found = []; } },
+    globalView, directView, openDirect, search, inviteView,
+    // Кого позвать, как только создастся комната (нажали наушники в переписке, а комнаты ещё нет).
+    awaiting: () => awaiting,
+    forgetAwaiting() { awaiting = null; },
+    deliver(where) { const target = awaiting; awaiting = null; if (target) invite(target, where); },
     profileChanged() { send({type: 'profile'}); },
     seen(section) {
       if (section === 'global') globalUnread = 0;
@@ -770,6 +936,37 @@ export function createChat({toast, changed, visible}) {
           if (!send({type: 'resolve', key})) toast('Нет связи');
           return 'stay';
         }
+        case 'invite-key': case 'pick-key': {
+          const key = target.dataset.key;
+          intents.set(key, action === 'pick-key' ? 'pick' : 'invite');
+          if (!send({type: 'resolve', key})) toast('Нет связи');
+          return 'stay';
+        }
+        case 'invite': invite({id, name: threads[id]?.name || '', avatar: threads[id]?.avatar || null}); return 'stay';
+        case 'join': join(target.dataset.code); return 'stay';
+        case 'call': {
+          const where = room();
+          if (where && !invited.has(open.id + '|' + where.code)) { invite({...open}); return 'stay'; }
+          if (!where) awaiting = {...open};
+          return 'room';
+        }
+        case 'group-new': pick = {ids: new Map()}; rowMenu = ''; search(''); return 'stay';
+        case 'group-add': pick = {group: open.id, ids: new Map()}; search(''); return 'stay';
+        case 'pick-close': pick = null; search(''); return 'stay';
+        case 'pick':
+          if (pick.ids.has(id)) pick.ids.delete(id); else pick.ids.set(id, {id, name: threads[id]?.name || '', avatar: threads[id]?.avatar || null});
+          changed(); return 'stay';
+        case 'group-open':
+          pane = 'info'; send({type: 'group-info', id: open.id});
+          changed(); return 'stay';
+        case 'group-back': pane = ''; changed(); return 'stay';
+        case 'group-kick':
+          if (window.confirm('Удалить из группы?' + '\n' + person.name) && !send({type: 'group-kick', id: open.id, who: id})) toast('Нет связи');
+          return 'stay';
+        case 'group-leave':
+          rowMenu = ''; changed();
+          if (window.confirm('Выйти из группы?' + '\n' + (threads[id]?.name || '')) && !send({type: 'group-leave', id})) toast('Нет связи');
+          return 'stay';
         case 'open': openDirect(person); return 'stay';
         case 'folder': folder = id; rowMenu = ''; changed(); return 'stay';
         case 'archive-hide': {
@@ -797,11 +994,17 @@ export function createChat({toast, changed, visible}) {
           rowMenu = '';
           if (!send({type: 'flag', id, muted: value})) { toast('Нет связи'); return 'stay'; }
           if (threads[id]) threads[id].muted = value;
-          toast(value ? 'Уведомления от этого человека выключены' : 'Уведомления от этого человека включены');
+          toast(isGroup(id) ? value ? 'Уведомления группы выключены' : 'Уведомления группы включены' : value ? 'Уведомления от этого человека выключены' : 'Уведомления от этого человека включены');
           changed(); return 'stay';
         }
         case 'accept': case 'decline':
           if (!send({type: action, id: open.id})) { toast('Нет связи'); return 'stay'; }
+          if (isGroup(open.id)) {
+            const target = {id: open.id, name: open.name};
+            delete threads[open.id].request;
+            if (action === 'accept') { folder = ''; openDirect(target); } else { delete threads[open.id]; open = null; history = []; changed(); }
+            return 'stay';
+          }
           if (action === 'accept') { delete threads[open.id].request; folder = ''; } else { delete threads[open.id]; open = null; history = []; }
           changed(); return 'stay';
         case 'notify':
@@ -810,7 +1013,7 @@ export function createChat({toast, changed, visible}) {
           else notices.enable().then(state => { if (state === 'on') toast('Уведомления включены'); });
           return 'stay';
         case 'notify-hide': notices.hideHint(); return 'stay';
-        case 'back': open = null; history = []; code = ''; send({type: 'threads'}); changed(); return 'stay';
+        case 'back': open = null; history = []; code = ''; pane = ''; send({type: 'threads'}); changed(); return 'stay';
         case 'delete': send({type: 'delete', id}); return 'stay';
         case 'ban':
           if (window.confirm('Закрыть доступ к общему чату?' + '\n' + person.name)) send({type: 'ban', id});
@@ -841,12 +1044,23 @@ export function createChat({toast, changed, visible}) {
         if (connected) { const last = outbox.at(-1); send({type: 'say', text: last.text, cid: last.cid}); clearTimeout(outboxTimer); outboxTimer = setTimeout(() => { if (outbox.length) drop(); }, 8000); }
         else { retry = 0; connect(); }
         changed();
+      } else if (kind === 'group-title') {
+        const name = form.querySelector('[name="group-title"]').value.trim();
+        if (!name) { toast(errors.group_name); return; }
+        toast(send({type: 'group-name', id: open.id, name}) ? 'Сохранено' : 'Нет связи');
+      } else if (kind === 'group') {
+        if (!pick) return;
+        const name = form.querySelector('[name="group-name"]')?.value.trim();
+        if (!pick.group && !name) { toast(errors.group_name); form.querySelector('[name="group-name"]').focus(); return; }
+        if (!pick.ids.size) { toast('Выбери хотя бы одного человека'); return; }
+        const ids = [...pick.ids.keys()];
+        if (!send(pick.group ? {type: 'group-add', id: pick.group, ids} : {type: 'group-new', name, ids})) toast('Нет связи');
       } else if (kind === 'dm') {
         const input = form.querySelector('[name="dm-message"]');
         const text = input.value.trim();
         if (!text) return;
         input.disabled = true;
-        try { if (await sendDirect(text)) input.value = ''; } finally { input.disabled = false; input.focus(); }
+        try { if (await sendTo(open, text)) input.value = ''; } finally { input.disabled = false; input.focus(); }
       }
     },
   };

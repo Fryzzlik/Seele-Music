@@ -2,7 +2,7 @@
 // Сервер хранит общую очередь и решает, что играет и с какой секунды. Этот модуль показывает панель комнаты
 // и подстраивает плеер под комнату через hooks из app.js (сам звук он не трогает).
 import {icon, iconPaths, escape as esc} from './ui.js?v=50';
-import {createChat, hueOf, continues} from './chat-24.js';
+import {createChat, hueOf, continues} from './chat-25.js';
 import {badge} from './premium-ui-203.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 
@@ -53,7 +53,10 @@ export function createRooms(hooks) {
   document.body.append(scrim, panel);
   // Разделы панели: комната, общий чат Seele и личные сообщения.
   let section = 'direct';
-  const talk = createChat({toast: hooks.toast, changed: () => render(), visible: which => !panel.hidden && section === which});
+  const talk = createChat({toast: hooks.toast, changed: () => render(), visible: which => !panel.hidden && section === which,
+    room: () => room ? {code: room.code, name: room.name} : null, join: next => joinInvited(next)});
+  // inviting — открыт список «Позвать в комнату», created — код только что созданной здесь комнаты.
+  let inviting = false, created = '';
   talk.bind(panel);
   // Пока окно держат пальцем, его не перерисовываем: иначе жест оборвётся.
   const swipe = bindSheetSwipe(panel, {scrim, bar: '.room-head,.room-sections', close: () => close(), settled: () => render()});
@@ -133,6 +136,7 @@ export function createRooms(hooks) {
         const before = room;
         room = message.room;
         if (!before) hooks.changed?.();
+        if (created && created === room.code) { created = ''; talk.deliver({code: room.code, name: room.name}); }
         remember();
         sync(false, before);
         render();
@@ -253,6 +257,17 @@ export function createRooms(hooks) {
     section = 'room';
     open();
   }
+  // Вход по карточке-приглашению из переписки.
+  async function joinInvited(next) {
+    if (!codePattern.test(next)) return;
+    if (next === code) { section = 'room'; render(); return; }
+    try {
+      const response = await fetch('/api/rooms?code=' + encodeURIComponent(next), {credentials: 'same-origin'});
+      if (response.status === 404 || response.status === 403) { hooks.toast('Комната больше не существует'); return; }
+      if (!response.ok) throw new Error('failed');
+      join(next);
+    } catch { hooks.toast('Не удалось открыть комнату'); }
+  }
   function leave(message = '', quiet = false) {
     const wasFollowing = following;
     code = ''; write(ROOM_KEY, '');
@@ -261,7 +276,7 @@ export function createRooms(hooks) {
     try { ws?.close(1000, 'leave'); } catch {}
     const had = !!room;
     room = null; chat = []; following = false; startedKey = ''; unread = 0; connected = false;
-    shownLink = false;
+    shownLink = inviting = false;
     if (had) hooks.changed?.();
     if (wasFollowing && hooks.isPlaying() && !quiet) hooks.pause();
     if (message) hooks.toast(message);
@@ -284,6 +299,7 @@ export function createRooms(hooks) {
         headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name, perms, track})});
       const body = await response.json().catch(() => ({}));
       if (!response.ok || !codePattern.test(body.code || '')) throw new Error(body.error || 'failed');
+      created = body.code;
       join(body.code);
       if (track) startedKey = ''; // плеер подхватит трек из комнаты с той же секунды
     } catch {
@@ -356,7 +372,7 @@ export function createRooms(hooks) {
   function open() { place(); panel.hidden = scrim.hidden = false; document.documentElement.classList.add('room-open'); if (tab === 'chat') unread = 0; render(); }
   function close() {
     if (panel.contains(document.activeElement)) document.activeElement.blur();
-    panel.hidden = scrim.hidden = true; talk.left(); picker = false; document.documentElement.classList.remove('room-open'); render();
+    panel.hidden = scrim.hidden = true; talk.left(); picker = inviting = false; document.documentElement.classList.remove('room-open'); render();
   }
   // Нажали на пустое место мимо панели: закрываем. Кнопки, треки, плеер и окна сайта работают как обычно, панель при этом остаётся.
   // Нажатие должно и начаться снаружи: иначе панель закрывалась бы, когда выделяешь текст и отпускаешь мышь за её краем.
@@ -383,6 +399,7 @@ export function createRooms(hooks) {
     return '<header class="room-head"><div><h2>Слушать вместе</h2><p>Комнаты: общая очередь, чат и музыка одновременно у всех</p></div>' +
       '<button class="icon-button soft" data-room="close" aria-label="Закрыть">' + icon('x') + '</button></header>' +
       '<form class="room-create" data-room-form="create"><h3>Новая комната</h3>' +
+      (talk.awaiting() ? '<p class="room-await">' + icon('headphones') + '<span><span>Приглашение сразу получит</span> <b>' + esc(talk.awaiting().name || '') + '</b></span></p>' : '') +
       (current && current.platform !== 'file' ? '<div class="room-now">' + glow(current) + cover(current) + '<span><small>Первый трек</small><b>' + esc(current.title || '') + '</b><em>' + esc(current.artist || '') + '</em></span></div>' : '') +
       '<label class="room-field"><span>Название комнаты</span><input name="room-name" maxlength="60" placeholder="Например, для двоих" autocomplete="off"></label>' +
       '<details class="room-perms"><summary><span>Что могут гости</span>' + icon('chevron') + '</summary>' +
@@ -408,6 +425,7 @@ export function createRooms(hooks) {
     if (!room) return '<header class="room-head"><div><h2>Комната</h2><p>' + (connected ? 'Загружаем…' : 'Подключаемся…') + '</p></div>' +
       '<button class="icon-button soft" data-room="close" aria-label="Закрыть">' + icon('x') + '</button></header>' +
       '<div class="room-actions"><button type="button" class="room-danger" data-room="leave">Выйти из комнаты</button></div>';
+    if (inviting) return talk.inviteView({code: room.code, name: room.name});
     const entry = item();
     const host = room.people.find(person => person.host);
     const online = room.people.filter(person => person.online);
@@ -535,7 +553,7 @@ export function createRooms(hooks) {
     const stick = !chatBox || chatBox.scrollTop + chatBox.clientHeight >= chatBox.scrollHeight - 40;
     const focused = document.activeElement?.closest?.('#room-panel') ? document.activeElement.name : '';
     const drafts = {};
-    for (const field of panel.querySelectorAll('[name="room-message"],[name="global-message"],[name="dm-message"],[name="room-link"],[name="room-name"]')) drafts[field.name] = field.value;
+    for (const field of panel.querySelectorAll('[name="room-message"],[name="global-message"],[name="dm-message"],[name="room-link"],[name="room-name"],[name="group-name"],[name="group-title"]')) drafts[field.name] = field.value;
     // Переключатели и раскрытый список прав тоже не должны сбрасываться, когда приходит чужое сообщение.
     const checks = [...panel.querySelectorAll('[name^="perm-"]')].map(field => [field.name, field.checked]);
     const unfolded = !!panel.querySelector('details.room-perms')?.open;
@@ -595,7 +613,8 @@ export function createRooms(hooks) {
     if (viewLink && panel.contains(viewLink)) { if (innerWidth <= 760) setTimeout(close, 0); return; }
     const chatTarget = event.target.closest('[data-chat]');
     if (chatTarget && panel.contains(chatTarget)) {
-      if (talk.click(chatTarget) === 'direct') { section = 'direct'; render(); }
+      const next = talk.click(chatTarget);
+      if (next === 'direct' || next === 'room') { section = next; settings = false; render(); }
       return;
     }
     const target = event.target.closest('[data-room]');
@@ -603,7 +622,7 @@ export function createRooms(hooks) {
     const action = target.dataset.room, key = target.dataset.key;
     switch (action) {
       case 'close': close(); break;
-      case 'section': section = target.dataset.section; settings = false; render(); break;
+      case 'section': section = target.dataset.section; settings = inviting = false; talk.forgetAwaiting(); talk.search(''); render(); break;
       case 'dm': section = 'direct'; talk.openDirect({id: target.dataset.id, name: target.dataset.name, avatar: target.dataset.avatar || null}); render(); break;
       case 'tab': tab = target.dataset.tab; picker = false; if (tab === 'chat') unread = 0; render();
         if (tab === 'chat') panel.querySelector('[name="room-message"]')?.focus(); break;
@@ -628,7 +647,9 @@ export function createRooms(hooks) {
         if (playlist && addTracks(playlist.tracks)) { picker = false; render(); }
         break;
       }
-      case 'invite': invite(); break;
+      case 'invite': inviting = true; talk.search(''); render(); break;
+      case 'invite-close': inviting = false; talk.search(''); render(); break;
+      case 'invite-link': invite(); break;
       case 'copy-code': copyCode(); break;
       case 'leave': leave('Ты вышел из комнаты'); break;
       case 'end':
@@ -651,7 +672,7 @@ export function createRooms(hooks) {
     if (!form) return;
     event.preventDefault();
     const kind = form.dataset.roomForm;
-    if (kind === 'global' || kind === 'dm') { talk.submit(kind, form); return; }
+    if (['global', 'dm', 'group', 'group-title'].includes(kind)) { talk.submit(kind, form); return; }
     if (kind === 'create') create(form);
     else if (kind === 'join') {
       const found = readCode(form.querySelector('[name="room-link"]').value);

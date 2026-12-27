@@ -504,3 +504,39 @@ button.person-followers:hover{color:var(--text)}
   :is(.room-message:hover,.room-message:focus-within) .room-message-tool{opacity:.7}
 }
 @media (prefers-reduced-motion:reduce){.room-menu{animation:none!important}}
+
+/* Группы и приглашения в комнату */
+.room-group-face svg{width:52%;height:52%}
+.room-new-group{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:8px;border-radius:16px;font-weight:700;text-align:left;flex:none}
+.room-new-group svg{box-sizing:content-box;width:20px;height:20px;padding:13px;border-radius:50%;background:var(--raised)}
+.room-new-group:hover{background:color-mix(in srgb,var(--raised) 60%,transparent)}
+.room-group-open{display:flex;align-items:center;gap:10px;flex:1;min-width:0;text-align:left;border-radius:14px}
+.room-group-open .room-avatar{flex:none;width:40px;height:40px}
+.room-group-open>span:last-child{display:flex;flex-direction:column;min-width:0}
+.room-group-open b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.room-group-open small{color:var(--muted);font-size:.75rem}
+.room-group-form:empty{display:none}
+.room-inline.room-group-form input{flex:1;min-width:0}
+.room-group-people{flex:1;min-height:0;overflow:auto}
+.room-check{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:color-mix(in srgb,var(--text) 12%,transparent)}
+.room-check svg{width:16px;height:16px}
+.room-pick[aria-pressed=true] .room-check{background:var(--text);color:var(--bg)}
+.room-found>.room-done{display:inline-flex!important;flex-direction:row!important;flex:none!important;align-items:center;gap:6px;color:var(--muted);font-size:.8125rem;font-weight:600}
+.room-done svg{width:16px;height:16px}
+.room-call{display:flex;align-items:center;gap:12px;width:100%;min-width:210px;padding:11px 12px;border-radius:14px;background:color-mix(in srgb,var(--text) 8%,transparent);text-align:left}
+.room-call:hover{background:color-mix(in srgb,var(--text) 13%,transparent)}
+.room-call>svg{flex:none;width:24px;height:24px}
+.room-call>span{flex:1;min-width:0;display:flex;flex-direction:column}
+.room-call b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.room-call small{color:var(--muted);font-size:.8125rem}
+.room-call i{flex:none;padding:7px 13px;border-radius:99px;background:var(--text);color:var(--bg);font-style:normal;font-size:.8125rem;font-weight:700}
+.room-bubble.call,.room-say.call{padding:6px 6px 5px}
+.room-bubble.call p,.room-say.call .room-text{padding:0 7px}
+.room-say.call .room-message-meta{padding:2px 7px 4px}
+.room-await{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:.875rem}
+.room-await svg{flex:none;width:20px;height:20px}
+.room-await b{color:var(--text)}
+.room-face:disabled,.room-name:disabled{opacity:1;cursor:default}
+.room-bubble .room-call,.room-say .room-call{padding:6px 7px;background:none}
+.room-system+.room-system{margin-top:-7px}
+.room-inner>[form=room-group-form],.room-inner>[data-room=invite-link]{position:sticky;bottom:0;flex:none;margin-top:auto}

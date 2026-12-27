@@ -60,6 +60,26 @@ export async function openMessage(message, own) {
   } catch { return null; }
 }
 
+/** Шифрует сообщение для группы: текст — одним случайным ключом, сам ключ — отдельно для каждого устройства. */
+export async function sealGroup(text, own, devices, from, group) {
+  const secret = crypto.getRandomValues(new Uint8Array(32)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await crypto.subtle.importKey('raw', secret, 'AES-GCM', false, ['encrypt']);
+  const ct = await crypto.subtle.encrypt({name: 'AES-GCM', iv, additionalData: extra(from, group)}, key, encoder.encode(JSON.stringify({t: String(text)})));
+  return {iv: toBase64(iv), ct: toBase64(ct), wraps: await sealMessage(toBase64(secret), own, devices, from, group)};
+}
+/** Ключ сообщения группы для этого устройства (нужен и чтобы передать его своему новому устройству). */
+export const groupSecret = (message, own) => openMessage({...message, boxes: message?.wraps}, own);
+export async function openGroup(message, own) {
+  const secret = await groupSecret(message, own);
+  if (!secret) return null;
+  try {
+    const key = await crypto.subtle.importKey('raw', fromBase64(secret), 'AES-GCM', false, ['decrypt']);
+    const plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv: fromBase64(message.iv), additionalData: extra(message.from, message.to)}, key, fromBase64(message.ct));
+    const value = JSON.parse(decoder.decode(plain));
+    return typeof value?.t === 'string' ? value.t : null;
+  } catch { return null; }
+}
+
 /** Код безопасности: одинаковый у обоих собеседников, если сервер не подменил ключи. */
 export async function safetyCode(pubs) {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode([...pubs].sort().join('|'))));

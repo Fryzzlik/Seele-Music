@@ -17,10 +17,15 @@ const chatText=value=>String(value??'').normalize('NFC').replace(/[\u0000-\u0008
 // Незнакомец может прислать не больше трёх сообщений, пока его запрос не приняли, и не больше 20 новых запросов в сутки.
 const chatRequestMessages=3, chatRequestsPerDay=20, chatPushLimit=6;
 const chatNotices={
-  ru:{message:'Новое сообщение',request:'Хочет тебе написать'},
-  en:{message:'New message',request:'Wants to message you'},
-  de:{message:'Neue Nachricht',request:'Möchte dir schreiben'}
+  ru:{message:'Новое сообщение',request:'Хочет тебе написать',group:'Зовёт тебя в группу'},
+  en:{message:'New message',request:'Wants to message you',group:'Invites you to a group'},
+  de:{message:'Neue Nachricht',request:'Möchte dir schreiben',group:'Lädt dich in eine Gruppe ein'}
 };
+// Группы: до 30 человек. Сообщение шифруется один раз случайным ключом, а сам ключ — отдельно для каждого устройства
+// участников (wraps). Сервер, как и в личных сообщениях, видит только шифр, состав группы и её название.
+const chatGroupLimit=30, chatGroupsPerPerson=50;
+const chatGroupPattern=/^group:[0-9a-f]{16}$/;
+const chatGroupName=value=>chatText(value).replace(/\s+/g,' ').slice(0,40).trim();
 
 export class ChatHub {
   constructor(state,env) {
@@ -81,7 +86,7 @@ export class ChatHub {
     return new Response(null,{status:101,webSocket:client});
   }
   async accept(server,member) {
-    if(!member?.id || typeof member.name!=='string')return {status:400,text:'Bad member'};
+    if(!member?.id || typeof member.name!=='string' || chatGroupPattern.test(member.id))return {status:400,text:'Bad member'};
     this.sweep();
     if(this.sockets().length>=2000)return {status:429,text:'Busy'};
     this.state.acceptWebSocket(server);
@@ -113,7 +118,7 @@ export class ChatHub {
   }
   async threadsOf(id) {
     const threads=(await this.storage.get('threads:'+id))||{};
-    await this.freshFaces(Object.keys(threads));
+    await this.freshFaces(Object.keys(threads).filter(other=>!chatGroupPattern.test(other)));
     return Object.fromEntries(Object.entries(threads).map(([other,thread])=>[other,this.face(thread,other)]));
   }
   async threadsFor(id) {
@@ -168,15 +173,15 @@ export class ChatHub {
     if(left.length!==list.length)await this.storage.put('push:'+id,left);
   }
   // Уведомление шлём, только если человек сейчас не смотрит на Seele ни на одном устройстве.
-  async notify(to,member,request) {
+  async notify(to,member,request,group=null) {
     if(this.socketsOf(to).some(socket=>this.info(socket)?.active && this.alive(socket)))return;
     const list=(await this.storage.get('push:'+to))||[];
-    if(!list.length || this.limited(to+'|'+member.id,'push',10,60000))return;
+    if(!list.length || this.limited(to+'|'+(group?.id||member.id),'push',10,60000))return;
     const keys=await this.pushKeys();
     await Promise.all(list.map(async entry=>{
       const words=chatNotices[entry.lang]||chatNotices.ru;
       try {
-        const result=await pushSend(keys,entry,{title:member.name,body:request?words.request:words.message,id:member.id},this.env?.fetch||fetch);
+        const result=await pushSend(keys,entry,group?{title:group.name,body:member.name+': '+(request?words.group:words.message),id:group.id}:{title:member.name,body:request?words.request:words.message,id:member.id},this.env?.fetch||fetch);
         if(result==='gone')await this.forgetPush(to,entry.endpoint);
       } catch {}
     }));
@@ -219,6 +224,216 @@ export class ChatHub {
     await this.storage.put(key,threads);
     return next;
   }
+  // ---------- группы ----------
+  // Группа, в которой человек состоит (pending — его позвали, но он ещё не согласился).
+  async groupOf(id,member,pending=false) {
+    if(typeof id!=='string' || !chatGroupPattern.test(id))return null;
+    const group=await this.storage.get(id);
+    const own=group && Object.hasOwn(group.members,member)?group.members[member]:null;
+    return own && (pending || !own.pending)?group:null;
+  }
+  groupPeople(group) {return Object.keys(group.members).filter(id=>!group.members[id].pending);}
+  async groupCard(group) {
+    const ids=Object.keys(group.members);
+    await this.freshFaces(ids);
+    return {type:'group',group:{id:group.id,name:group.name,owner:group.owner,people:ids.map(id=>{
+      const {name,avatar=null,pending}=group.members[id];
+      return {...this.face({name,avatar},id),id,...(pending?{pending:true}:{})};
+    })}};
+  }
+  async tellGroup(group) {
+    const card=await this.groupCard(group);
+    for(const id of this.groupPeople(group))for(const own of this.socketsOf(id))this.send(own,card);
+  }
+  async touchGroup(id,group,at,add,state={}) {
+    const key='threads:'+id, threads=(await this.storage.get(key))||{}, before=threads[group.id];
+    const next=threads[group.id]={name:group.name,avatar:null,group:true,people:this.groupPeople(group).length,at:at||before?.at||Date.now(),unread:(before?.unread||0)+(add?1:0)};
+    if(state.read)next.unread=0;
+    if(before?.muted)next.muted=true;
+    if(before?.archived && (before.muted || !add))next.archived=true;
+    if(state.request)Object.assign(next,{request:true,by:state.by});
+    await this.storage.put(key,threads);
+    return next;
+  }
+  async forgetGroup(id,groupId) {
+    const threads=(await this.storage.get('threads:'+id))||{};
+    if(!threads[groupId])return;
+    delete threads[groupId];
+    await this.storage.put('threads:'+id,threads);
+    for(const own of this.socketsOf(id))this.send(own,{type:'cleared',id:groupId});
+    await this.refreshThreads(id);
+  }
+  // Кладёт сообщение в группу и раздаёт участникам. Каждому уходят ключи только для его собственных устройств.
+  async postGroup(group,entry,author=null) {
+    const past=(await this.storage.get('glog:'+group.id))||[];
+    // Два события в одну миллисекунду не должны поменяться местами.
+    entry.at=Math.max(entry.at,(Number(past.at(-1)?.slice(-32,-17))||0)+1);
+    const key='gm:'+group.id+':'+String(entry.at).padStart(15,'0')+':'+entry.id;
+    await this.storage.put(key,entry);
+    const log=[...past,key];
+    if(log.length>chatDirectLimit)await this.storage.delete(log.splice(0,log.length-chatDirectLimit));
+    await this.storage.put('glog:'+group.id,log);
+    await this.freshFaces([entry.from]);
+    for(const id of this.groupPeople(group)) {
+      const mine=id===entry.from, thread=await this.touchGroup(id,group,entry.at,!mine && !entry.system,{read:mine});
+      const own=this.socketsOf(id);
+      if(own.length) {
+        const message=await this.groupEntry(entry,id);
+        for(const other of own)this.send(other,{type:'gm',message,thread});
+      }
+      if(author && !mine && !thread.muted && !(await this.hasBlocked(id,entry.from)))await this.notify(id,author,false,group);
+    }
+  }
+  async groupEntry(entry,id) {
+    const shown=this.face(entry,entry.from);
+    if(!entry.wraps)return shown;
+    const own=((await this.storage.get('keys:'+id))||[]).map(key=>key.device);
+    return {...shown,wraps:Object.fromEntries(Object.entries(entry.wraps).filter(([device])=>own.includes(device)))};
+  }
+  systemEntry(group,member,system,extra='') {
+    return {id:chatKey(),from:member.id,name:member.name,avatar:member.avatar||null,to:group.id,at:Date.now(),system,extra};
+  }
+  // Зовёт людей. Знакомых добавляем сразу, незнакомые сначала получают запрос, как и с личными сообщениями.
+  async callToGroup(group,member,ids) {
+    const known=(await this.storage.get('threads:'+member.id))||{}, added=[], asked=[];
+    let refused=0;
+    const wanted=[...new Set(Array.isArray(ids)?ids:[])].filter(id=>typeof id==='string' && chatMemberPattern.test(id) && !chatGroupPattern.test(id) && !Object.hasOwn(group.members,id)).slice(0,chatGroupLimit);
+    await this.freshFaces(wanted);
+    for(const id of wanted) {
+      if(Object.keys(group.members).length>=chatGroupLimit){refused++;continue;}
+      const face=this.face({name:known[id]?.name||this.info(this.socketsOf(id)[0]||{})?.member?.name||'',avatar:known[id]?.avatar||null},id);
+      // Ни имени в базе, ни переписки: такого человека нет.
+      if(!face.name || await this.hasBlocked(id,member.id) || await this.hasBlocked(member.id,id)){refused++;continue;}
+      const knock=await this.knock(member.id,id);
+      if(knock!=='ok' && knock!=='request'){refused++;continue;}
+      group.members[id]={name:face.name,avatar:face.avatar||null,at:Date.now(),...(knock==='request'?{pending:true}:{})};
+      (knock==='ok'?added:asked).push(id);
+    }
+    return {added,asked,refused};
+  }
+  async welcome(group,member,{added,asked}) {
+    for(const id of added)await this.postGroup(group,this.systemEntry(group,member,'added',group.members[id].name));
+    for(const id of asked)await this.touchGroup(id,group,Date.now(),true,{request:true,by:member.name});
+    for(const id of [...added,...asked]) {
+      await this.refreshThreads(id);
+      await this.notify(id,member,true,group);
+    }
+    await this.tellGroup(group);
+  }
+  async groupMessage(socket,member,message,now) {
+    const deny=error=>this.send(socket,{type:'error',error,dm:message.to});
+    switch(message.type) {
+      case 'group-new': {
+        const name=chatGroupName(message.name);
+        if(!name)return deny('group_name');
+        if(this.limited(member.id,'group',10,3600000))return deny('slow_down');
+        const threads=(await this.storage.get('threads:'+member.id))||{};
+        if(Object.values(threads).filter(thread=>thread.group).length>=chatGroupsPerPerson)return deny('many_groups');
+        const group={id:'group:'+chatKey(),name,owner:member.id,at:now,members:{[member.id]:{name:member.name,avatar:member.avatar||null,at:now}}};
+        const called=await this.callToGroup(group,member,message.ids);
+        await this.storage.put(group.id,group);
+        await this.postGroup(group,this.systemEntry(group,member,'created'));
+        await this.welcome(group,member,called);
+        await this.refreshThreads(member.id);
+        this.send(socket,{type:'group-ready',id:group.id,name,refused:called.refused,asked:called.asked.length});
+        return;
+      }
+      case 'group-info': {
+        const group=await this.groupOf(message.id,member.id);
+        if(group)this.send(socket,await this.groupCard(group));
+        return;
+      }
+      case 'group-add': {
+        const group=await this.groupOf(message.id,member.id);
+        if(!group)return deny('no_group');
+        if(this.limited(member.id,'group-add',20,600000))return deny('slow_down');
+        const called=await this.callToGroup(group,member,message.ids);
+        if(called.added.length || called.asked.length) {
+          await this.storage.put(group.id,group);
+          await this.welcome(group,member,called);
+        }
+        this.send(socket,{type:'group-called',id:group.id,added:called.added.length,asked:called.asked.length,refused:called.refused});
+        return;
+      }
+      case 'group-answer': {
+        // Согласие или отказ вступить.
+        const group=await this.groupOf(message.id,member.id,true);
+        if(!group){await this.forgetGroup(member.id,message.id);return deny('no_group');}
+        if(!group.members[member.id].pending)return;
+        if(message.join===true) {
+          group.members[member.id]={name:member.name,avatar:member.avatar||null,at:now};
+          await this.storage.put(group.id,group);
+          await this.touchGroup(member.id,group,now,false,{read:true});
+          await this.postGroup(group,this.systemEntry(group,member,'joined'));
+          await this.refreshThreads(member.id);
+        } else {
+          delete group.members[member.id];
+          await this.storage.put(group.id,group);
+          await this.forgetGroup(member.id,group.id);
+        }
+        await this.tellGroup(group);
+        return;
+      }
+      case 'group-kick': {
+        const group=await this.groupOf(message.id,member.id), who=message.who;
+        if(!group || group.owner!==member.id || who===member.id || typeof who!=='string' || !Object.hasOwn(group.members,who))return deny('not_group_owner');
+        const gone=group.members[who];
+        delete group.members[who];
+        await this.storage.put(group.id,group);
+        await this.forgetGroup(who,group.id);
+        if(!gone.pending)await this.postGroup(group,this.systemEntry(group,member,'kicked',gone.name));
+        await this.tellGroup(group);
+        return;
+      }
+      case 'group-name': {
+        const group=await this.groupOf(message.id,member.id), name=chatGroupName(message.name);
+        if(!group || group.owner!==member.id)return deny('not_group_owner');
+        if(!name)return deny('group_name');
+        if(name===group.name)return;
+        if(this.limited(member.id,'group-name',10,600000))return deny('slow_down');
+        group.name=name;
+        await this.storage.put(group.id,group);
+        await this.postGroup(group,this.systemEntry(group,member,'renamed',name));
+        await this.tellGroup(group);
+        return;
+      }
+      case 'group-leave': {
+        const group=await this.groupOf(message.id,member.id);
+        if(!group){await this.forgetGroup(member.id,message.id);return;}
+        delete group.members[member.id];
+        await this.forgetGroup(member.id,group.id);
+        const left=this.groupPeople(group);
+        if(!left.length) {
+          // Ушёл последний: стираем группу со всеми сообщениями и приглашениями.
+          for(const id of Object.keys(group.members))await this.forgetGroup(id,group.id);
+          const log=(await this.storage.get('glog:'+group.id))||[];
+          await this.storage.delete([...log,'glog:'+group.id,group.id].slice(0,128));
+          return;
+        }
+        if(group.owner===member.id)group.owner=left.sort((a,b)=>group.members[a].at-group.members[b].at)[0];
+        await this.storage.put(group.id,group);
+        await this.postGroup(group,this.systemEntry(group,member,'left'));
+        await this.tellGroup(group);
+        return;
+      }
+      case 'gm': {
+        const group=await this.groupOf(message.to,member.id);
+        if(!group)return deny('no_group');
+        if(!chatDevicePattern.test(message.device||'') || !chatBase64.test(message.pub||''))return deny('bad_message');
+        if(!/^[A-Za-z0-9+/=]{12,40}$/.test(message.iv||'') || !/^[A-Za-z0-9+/=]{16,20000}$/.test(message.ct||''))return deny('bad_message');
+        const wraps={};
+        for(const [device,box] of Object.entries(message.wraps||{}).slice(0,chatGroupLimit*chatDeviceLimit)) {
+          if(chatDevicePattern.test(device) && typeof box?.iv==='string' && typeof box.ct==='string' &&
+            /^[A-Za-z0-9+/=]{12,40}$/.test(box.iv) && /^[A-Za-z0-9+/=]{16,200}$/.test(box.ct))wraps[device]={iv:box.iv,ct:box.ct};
+        }
+        if(!Object.keys(wraps).length)return deny('bad_message');
+        if(this.limited(member.id,'dm',20,20000))return deny('slow_down');
+        await this.postGroup(group,{id:chatKey(),from:member.id,name:member.name,avatar:member.avatar||null,key:member.key||undefined,to:group.id,at:now,
+          device:message.device,pub:message.pub,iv:message.iv,ct:message.ct,wraps},member);
+        return;
+      }
+    }
+  }
   async webSocketMessage(socket,raw) {
     if(typeof raw!=='string' || raw.length>200000)return;
     let message;
@@ -227,6 +442,7 @@ export class ChatHub {
     if(!info || !message || typeof message!=='object')return;
     const member=info.member, now=Date.now();
     const deny=error=>this.send(socket,{type:'error',error});
+    if(message.type==='gm' || String(message.type).startsWith('group-'))return this.groupMessage(socket,member,message,now);
     switch(message.type) {
       case 'say': {
         // cid — номер отправки: по нему клиент узнаёт, что сообщение дошло, а повтор после обрыва не создаёт копию.
@@ -280,6 +496,12 @@ export class ChatHub {
         return;
       }
       case 'keys': {
+        if(message.group!==undefined) {
+          const group=await this.groupOf(message.group,member.id), keys={};
+          if(group)for(const id of this.groupPeople(group))keys[id]=(await this.storage.get('keys:'+id))||[];
+          this.send(socket,{type:'keys',keys:group?keys:null,ref:message.ref});
+          return;
+        }
         const ids=(Array.isArray(message.ids)?message.ids:[]).filter(id=>typeof id==='string' && chatMemberPattern.test(id)).slice(0,4);
         const keys={};
         for(const id of ids)keys[id]=(await this.storage.get('keys:'+id))||[];
@@ -289,7 +511,7 @@ export class ChatHub {
       case 'dm': {
         const to=message.to;
         const deny=error=>this.send(socket,{type:'error',error,dm:to});
-        if(typeof to!=='string' || !chatMemberPattern.test(to) || to===member.id)return deny('bad_message');
+        if(typeof to!=='string' || !chatMemberPattern.test(to) || chatGroupPattern.test(to) || to===member.id)return deny('bad_message');
         if(!chatDevicePattern.test(message.device||'') || !chatBase64.test(message.pub||''))return deny('bad_message');
         const boxes={};
         for(const [device,box] of Object.entries(message.boxes||{}).slice(0,chatDeviceLimit*2)) {
@@ -324,6 +546,7 @@ export class ChatHub {
       case 'decline': {
         const other=message.id;
         if(typeof other!=='string' || !chatMemberPattern.test(other))return;
+        if(chatGroupPattern.test(other))return this.groupMessage(socket,member,{type:'group-answer',id:other,join:message.type==='accept'},now);
         const threads=(await this.storage.get('threads:'+member.id))||{};
         if(!threads[other]?.request)return;
         if(message.type==='accept')await this.approve(member.id,other);
@@ -353,7 +576,7 @@ export class ChatHub {
         const other=message.id;
         if(typeof other!=='string' || !chatMemberPattern.test(other))return;
         const threads=(await this.storage.get('threads:'+member.id))||{};
-        if(!Object.hasOwn(threads,other) || threads[other].request)return;
+        if(!Object.hasOwn(threads,other) || threads[other].request || chatGroupPattern.test(other))return;
         const known=!threads[other].pending;
         delete threads[other];
         await this.storage.put('threads:'+member.id,threads);
@@ -392,6 +615,18 @@ export class ChatHub {
       case 'history': {
         const other=message.with;
         if(typeof other!=='string' || !chatMemberPattern.test(other))return;
+        if(chatGroupPattern.test(other)) {
+          const group=await this.groupOf(other,member.id);
+          if(!group)return;
+          const since=group.members[member.id].at, list=[...(await this.storage.list({prefix:'gm:'+other+':',reverse:true,limit:chatDirectLimit})).values()].reverse().filter(entry=>entry.at>=since);
+          if(message.peek!==true) {
+            const threads=(await this.storage.get('threads:'+member.id))||{};
+            if(threads[other]?.unread){threads[other].unread=0;await this.storage.put('threads:'+member.id,threads);}
+          }
+          await this.freshFaces(list.map(entry=>entry.from));
+          this.send(socket,{type:'history',with:other,messages:await Promise.all(list.map(entry=>this.groupEntry(entry,member.id))),ref:message.ref});
+          return;
+        }
         const found=await this.storage.list({prefix:'dm:'+chatPair(member.id,other)+':',reverse:true,limit:chatDirectLimit});
         // peek — фоновое чтение для передачи переписки своему новому устройству: непрочитанное не сбрасываем.
         if(message.peek!==true) {
@@ -411,17 +646,20 @@ export class ChatHub {
         const own=(await this.storage.get('keys:'+member.id))||[];
         if(!own.some(entry=>entry.pub===message.pub))return;
         const devices=new Set(own.map(entry=>entry.device));
+        const group=chatGroupPattern.test(other);
+        if(group && !(await this.groupOf(other,member.id)))return;
         let added=0;
         for(const item of message.items.slice(0,chatDirectLimit)) {
           if(!/^[0-9a-f]{16}$/.test(item?.id||'') || !Number.isSafeInteger(item.at))continue;
-          const key='dm:'+chatPair(member.id,other)+':'+String(item.at).padStart(15,'0')+':'+item.id;
+          const key=(group?'gm:'+other:'dm:'+chatPair(member.id,other))+':'+String(item.at).padStart(15,'0')+':'+item.id;
           const entry=await this.storage.get(key);
-          if(!entry)continue;
+          const boxes=entry?.[group?'wraps':'boxes'];
+          if(!boxes)continue;
           let changed=false;
           for(const [device,box] of Object.entries(item.boxes||{}).slice(0,chatDeviceLimit)) {
-            if(!devices.has(device) || entry.boxes[device] || typeof box?.iv!=='string' || typeof box.ct!=='string')continue;
+            if(!devices.has(device) || boxes[device] || typeof box?.iv!=='string' || typeof box.ct!=='string')continue;
             if(!/^[A-Za-z0-9+/=]{12,40}$/.test(box.iv) || !/^[A-Za-z0-9+/=]{16,8000}$/.test(box.ct))continue;
-            entry.boxes[device]={iv:box.iv,ct:box.ct,pub:message.pub};
+            boxes[device]={iv:box.iv,ct:box.ct,pub:message.pub};
             changed=true;
           }
           if(changed){await this.storage.put(key,entry);added++;}

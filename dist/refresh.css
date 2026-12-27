@@ -120,9 +120,8 @@ html{scrollbar-color:rgba(var(--accent-rgb),.35) transparent}
 .fx-band input::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:4px;border-radius:50%;background:#bdbdbd;box-shadow:0 1px 4px #0008}
 .fx-band input::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:#bdbdbd}
 .fx-bar{position:relative;display:block;height:40px;margin:10px 0 18px;border-radius:12px;background:#ffffff10;overflow:hidden}
-.fx-bar input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:2}
+.fx-bar input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:2;touch-action:pan-y}
 .fx-bar::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--fill,50%);background:#ffffff40;border-radius:12px}
-.fx-bar:has(input){--fill:50%}
 .fx-bar-text{position:absolute;inset:0;display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-size:.9rem;pointer-events:none}
 .fx-bar-text b{font-weight:700}
 .fx-row{position:relative;display:flex;justify-content:space-between;align-items:center;width:100%;height:40px;padding:0 14px;margin:0 0 8px;border:0;border-radius:12px;background:#ffffff10;color:var(--text);font:inherit;font-size:.9rem;cursor:pointer;overflow:hidden;isolation:isolate}
