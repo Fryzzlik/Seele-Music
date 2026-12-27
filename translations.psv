@@ -231,7 +231,7 @@ Spotify, SoundCloud или YouTube|Spotify, SoundCloud or YouTube|Spotify, Sound
 Вставь ссылку на плейлист Spotify, SoundCloud или YouTube. Треки добавятся в «Мои лайки» одним действием.|Paste a Spotify, SoundCloud or YouTube playlist link to add its tracks to your likes in one step.|Füge einen Spotify-, SoundCloud- oder YouTube-Playlistlink ein, um die Titel gesammelt zu deinen Favoriten hinzuzufügen.
 Ссылка на плейлист|Playlist link|Playlistlink
 Нужна ссылка на плейлист или коллекцию Spotify, SoundCloud или YouTube.|Enter a playlist or collection link from Spotify, SoundCloud or YouTube.|Gib einen Link zu einer Playlist oder Sammlung auf Spotify, SoundCloud oder YouTube ein.
-По этой ссылке список недоступен. Треки можно вставить текстом через «Импорт».|The list is unavailable at this link. You can paste the tracks as text using Import.|Die Liste ist unter diesem Link nicht verfügbar. Über Import kannst du die Titel als Text einfügen.
+По этой ссылке список недоступен. Треки можно вставить текстом: Медиатека, «Перенести музыку».|The list is unavailable at this link. You can paste the tracks as text: Library, “Transfer music”.|Die Liste ist über diesen Link nicht verfügbar. Du kannst die Titel als Text einfügen: Bibliothek, „Musik übertragen“.
 доступных треков ·|available tracks ·|verfügbare Titel ·
 уже в лайках|already liked|bereits Favoriten
 Источник мог выдать часть плейлиста.|The source may have returned only part of the playlist.|Die Quelle hat möglicherweise nur einen Teil der Playlist geliefert.
@@ -1690,3 +1690,6 @@ Premium навсегда|Premium forever|Premium für immer
 Скачать Seele 5.2.8 для Windows|Download Seele 5.2.8 for Windows|Seele 5.2.8 für Windows herunterladen
 Если Seele тормозит: меньше размытия и движения|If Seele is slow: less blur and motion|Wenn Seele ruckelt: weniger Unschärfe und Bewegung
 Кнопка Google не загрузилась. Обнови страницу или задай пароль через «Забыл пароль?».|The Google button did not load. Refresh the page or set a password with “Forgot password?”.|Die Google-Taste wurde nicht geladen. Lade die Seite neu oder lege über „Passwort vergessen?“ ein Passwort fest.
+Входи по логину, почте или телефону. Кнопки ВК, Google, Mail.ru, Одноклассников, X и вход по отпечатку в этом окне не работают.|Sign in with your login, email or phone. The VK, Google, Mail.ru, Odnoklassniki and X buttons and fingerprint sign-in do not work in this window.|Melde dich mit Login, E-Mail oder Telefon an. Die Tasten VK, Google, Mail.ru, Odnoklassniki und X sowie die Anmeldung per Fingerabdruck funktionieren in diesem Fenster nicht.
+Перенести музыку|Transfer music|Musik übertragen
+Из Яндекс Музыки, Spotify, SoundCloud и YouTube|From Yandex Music, Spotify, SoundCloud and YouTube|Aus Yandex Music, Spotify, SoundCloud und YouTube

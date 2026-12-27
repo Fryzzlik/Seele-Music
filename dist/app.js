@@ -20,7 +20,7 @@ import {playWinterChime} from './winter-sound.js?v=1';
 import {bindCredentialSettings} from './credentials.js';
 import {bindAccountSwitcher} from './accounts.js';
 import {bindPrivacy} from './privacy-8.js';
-import {settingsIndex,settingsSection} from './settings-menu-6.js';
+import {settingsIndex,settingsSection} from './settings-menu-7.js';
 import {createLastSession} from './last-session.js?v=2';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
@@ -1220,7 +1220,7 @@ function pageMenuRows() {
   if(view.name==='files')return (localFiles.length?sheetRow('shuffle','Перемешать','','shuffle-files'):'')+
     (offlineMode?'':sheetRow('audio','Опубликовать трек','','upload-own-track'))+autoRow+
     (!downloadBatch && localFiles.some(isDownloaded)?sheetRow('x','Удалить все скачанные','Свои файлы останутся','remove-downloads'):'');
-  if(view.name==='library')return sheetRow('plus','Новый плейлист','','new-playlist')+sheetRow('list-music','Импорт','','import')+
+  if(view.name==='library')return sheetRow('plus','Новый плейлист','','new-playlist')+sheetRow('download','Перенести музыку','','import')+
     (offlineMode?'':sheetRow('audio','Опубликовать трек','','upload-own-track')+sheetRow('folder','Мои публикации','','my-uploads'));
   const playlist=view.name==='playlist' && data.playlists.find(item=>item.id===view.playlist);
   if(playlist)return playlistMenuRows(playlist);
@@ -1228,7 +1228,7 @@ function pageMenuRows() {
   return sheetRow('shuffle','Перемешать список','','reorder-likes')+
     (!offlineMode && data.likes.some(canDownload)?sheetRow('download','Скачать треки','Сохранить в «Мои файлы»','download-collection'):'')+autoRow+
     sheetRow('plus','Новый плейлист','','new-playlist')+sheetRow('heart','Лайкнуть по ссылке','','bulk')+
-    sheetRow('list-music','Импорт','','import')+sheetRow('person','Аккаунт','','account');
+    sheetRow('download','Перенести музыку','','import')+sheetRow('person','Аккаунт','','account');
 }
 function pageMenu() {
   const title={search:search.collection?.name||'Коллекция','published-playlist':communityPagePlaylist?.title,'published-track':communityPageTracks[0]?.title,files:'Мои файлы',library:'Медиатека',playlist:data.playlists.find(item=>item.id===view.playlist)?.name}[view.name]||'Мои лайки';
@@ -1237,6 +1237,11 @@ function pageMenu() {
     const row=event.target.closest('.sheet-row');
     if(row && row.dataset.action!=='toggle-auto-download')dialog.close();
   });
+}
+// Перенос из других сервисов на виду: в меню «Ещё» его не находили.
+function transferBanner() {
+  return '<button type="button" class="transfer-banner" data-action="import"><span class="transfer-glyph">'+icon('download')+'</span>'+
+    '<span class="pick-text"><b>Перенести музыку</b><small>Из Яндекс Музыки, Spotify, SoundCloud и YouTube</small></span>'+icon('chevron-right')+'</button>';
 }
 function renderLibrary() {
   librarySelection=[];
@@ -1248,7 +1253,7 @@ function renderLibrary() {
     iconAction('sort','По алфавиту','library-sort','aria-pressed="'+view.librarySort+'"')+
     iconAction('search','Поиск в медиатеке','library-query','aria-expanded="'+view.libraryFilter+'"')+
     iconAction('plus','Добавить в медиатеку','library-add')+'</div>';
-  page.innerHTML=desktop+phone+'<div class="chips library-tabs">'+tabs+'</div>'+
+  page.innerHTML=desktop+phone+transferBanner()+'<div class="chips library-tabs">'+tabs+'</div>'+
     (view.libraryFilter ? '<input id="phone-library-query" class="field phone-library-query" type="search" placeholder="Плейлист, альбом или артист" aria-label="Поиск в медиатеке" value="'+esc(view.localQuery)+'">' : '')+'<div id="library-cards"></div>';
   $('#phone-library-query')?.addEventListener('input',event=>{view.localQuery=event.target.value;renderLibraryCards();});
   renderLibraryCards();
@@ -1408,6 +1413,7 @@ function renderPage() {
   const downloadAction=!offlineMode && (view.name==='likes' || downloadable?.some(canDownload))
     ? iconAction('download','Скачать треки','download-collection') : '';
   page.innerHTML = head(title,librarySummary(),view.name==='likes' || playlist?pageTools(actions+downloadAction):actions,view.name==='playlist' && playlist?ownPlaylistArtwork(playlist):'') +
+    (view.name==='likes' && data.likes.length<30?transferBanner():'') +
     ((view.name === 'likes' || view.name === 'playlist' && data.playlists.length>1) && short ? '<div class="page-filters playlist-strip">' + short + '</div>' : '') +
     '<div class="page-filters library-bar"><input class="field" id="library-input" type="search" placeholder="Поиск в библиотеке" aria-label="Поиск в библиотеке" value="' +
     esc(view.localQuery) + '"><div class="source-filter">' + selector + '</div></div>'+'<div id="library-results"></div>';
@@ -4368,16 +4374,17 @@ function queueDialog() {
   modal('Очередь',list.length ? rows(list,'queue') : blank('Очередь пуста','Добавь треки из поиска или библиотеки.'));
 }
 function openImport() {
-  modal('Импорт музыки','<section class="import-main"><h3>Всё из Spotify сразу</h3><p>Все лайки и все плейлисты. Spotify Premium не нужен.</p><ol>'+
+  modal('Перенести музыку','<section class="import-main"><h3>Всё из Яндекс Музыки</h3><p>Лайки и свои плейлисты. Войти нужно на сайте Яндекса: пароль Seele не видит, а вход стирается сразу после переноса.</p>'+
+    (yandexBridge() && !offlineMode?
+      '<button type="button" class="primary-button" id="yandex-start">'+icon('music')+'<span>Войти в Яндекс Музыку</span></button><p id="yandex-status" role="status" hidden></p>'+
+      '<p class="import-app-note">Входи по логину, почте или телефону. Кнопки ВК, Google, Mail.ru, Одноклассников, X и вход по отпечатку в этом окне не работают.</p>':
+      yandexNeedsApp())+'</section>'+
+    '<section class="import-main"><h3>Всё из Spotify сразу</h3><p>Все лайки и все плейлисты. Spotify Premium не нужен.</p><ol>'+
     '<li>Открой <a href="https://www.spotify.com/account/privacy/" target="_blank" rel="noopener noreferrer">страницу приватности Spotify</a> и запроси «Данные аккаунта».</li>'+
     '<li>Подтверди запрос в письме от Spotify. Архив придёт на почту через несколько дней.</li>'+
     '<li>Выбери этот архив здесь, распаковывать его не нужно.</li></ol>'+
     '<label class="primary-button import-pick">'+icon('folder')+'<span>Выбрать архив</span><input type="file" id="import-file" multiple></label>'+
     '<p id="import-file-status" role="status" hidden></p></section>'+
-    '<section class="import-main"><h3>Всё из Яндекс Музыки</h3><p>Лайки и свои плейлисты. Войти нужно на сайте Яндекса: пароль Seele не видит, а вход стирается сразу после переноса.</p>'+
-    (yandexBridge() && !offlineMode?
-      '<button type="button" class="primary-button" id="yandex-start">'+icon('music')+'<span>Войти в Яндекс Музыку</span></button><p id="yandex-status" role="status" hidden></p>':
-      yandexNeedsApp())+'</section>'+
     '<h3>По ссылке или списком</h3><p>Вставь ссылку на плейлист Spotify, SoundCloud или YouTube, профиль Spotify или SoundCloud, либо список треков. Для списка укажи по одному треку на строку.</p>' +
     '<p class="import-howto"><b>Всё из SoundCloud:</b> вставь ссылку на свои лайки — soundcloud.com/твой-ник/likes. Перенесутся все лайки. Плейлисты — ссылкой на каждый.</p>' +
     '<form id="import-form"><label>Ссылка или список треков<textarea class="field" id="import-input" maxlength="400000" ' +
@@ -4767,7 +4774,7 @@ function openBulk() {
     const result=await resolveCollection(link,signal);
     if(signal.aborted || !dialog.open)return;
     if(!result.tracks.length) {
-      message.textContent='По этой ссылке список недоступен. Треки можно вставить текстом через «Импорт».';
+      message.textContent='По этой ссылке список недоступен. Треки можно вставить текстом: Медиатека, «Перенести музыку».';
       return;
     }
     bulkResult=result;
@@ -5257,7 +5264,7 @@ document.addEventListener('click',async event => {
       renderLibrary();$('#phone-library-query')?.focus();break;
     case 'library-add':
       modal('Добавить в медиатеку','<div class="dialog-list">'+btn('Новый плейлист','new-playlist','plus')+
-        btn('Лайкнуть по ссылке','bulk','heart')+btn('Импортировать музыку','import','download')+
+        btn('Лайкнуть по ссылке','bulk','heart')+btn('Перенести музыку','import','download')+
         (!offlineMode?btn('Опубликовать трек','upload-own-track','audio')+btn('Мои публикации','my-uploads','folder'):'')+'</div>');break;
     case 'library-group':{
       if(group==='albums' || group==='artists')openLibraryGroup(group,value);
