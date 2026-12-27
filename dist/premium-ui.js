@@ -174,17 +174,17 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
     const {month,year}=state.prices;
     const monthly=money(Math.round(year.amount/12),year.currency);
     const preview={...profile,premium:true,style:activeLook(profile)||defaultStyle};
-    const active=state.active;
+    const active=state.active, subscribed=active&&(state.renews||state.ending);
     const status=active?
       '<div class="premium-status">'+icon('heart')+'<div><b>Premium активен</b><span>'+
-        (state.source==='admin'?'Подарок до '+dateText(state.until):(state.renews?'Продлится ':'Действует до ')+dateText(state.until))+'</span></div>'+
+        (state.source==='admin'?'Подарок до '+dateText(state.until):(state.ending?'Подписка отменена, списаний больше не будет. ':'')+(state.renews?'Продлится ':'Действует до ')+dateText(state.until))+'</span></div>'+
         (state.manageable?'<button class="outline-button" type="button" id="premium-manage">Управлять подпиской</button>':'')+
         '<button class="primary-button" type="button" id="premium-customize">'+icon('sparkles')+'Настроить профиль</button></div>':'';
     const plan=(key,title,price,period,extra)=>'<article class="premium-plan'+(key==='year'?' best':'')+'">'+
       (key==='year'?'<span class="premium-saving">на '+year.saving+'% выгоднее</span>':'')+
       '<h3>'+title+'</h3><p class="premium-price"><b>'+price+'</b><span>'+period+'</span></p>'+extra+
-      '<button class="'+(key==='year'?'primary-button':'outline-button')+' premium-buy" type="button" data-plan="'+key+'"'+(state.ready&&!(active&&state.renews)?'':' disabled')+'>'+
-      (active&&state.renews?'Уже оформлено':active?'Продлить':'Оформить')+'</button></article>';
+      '<button class="'+(key==='year'?'primary-button':'outline-button')+' premium-buy" type="button" data-plan="'+key+'"'+(state.ready&&!subscribed?'':' disabled')+'>'+
+      (subscribed?'Уже оформлено':active?'Продлить':'Оформить')+'</button></article>';
     page.innerHTML='<section class="premium-hero"'+colorVars(preview.style)+'>'+effectLayer('sparkles')+
       '<div class="premium-hero-text">'+gem+'<h1>Seele Premium</h1><p>Сделай профиль заметным: цвета и эффекты как в Nitro, значок возле ника и эксклюзивные темы плеера.</p></div>'+
       '<div class="premium-hero-card">'+miniCard(preview)+'</div></section>'+status+

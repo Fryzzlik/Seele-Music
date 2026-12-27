@@ -12,7 +12,9 @@ async function premiumState(db,accountId) {
   const now=Date.now(), bulkOnly=bulkUntil>now && individualUntil+premiumGrace<=now;
   return {active:bulkUntil>now || individualUntil+premiumGrace>now,until:Math.max(individualUntil,bulkUntil),
     plan:bulkOnly?'gift':row?.plan||null,source:bulkOnly?'admin':row?.source||null,
-    renews:row?.status==='active'||row?.status==='trialing',manageable:!!row?.stripe_subscription};
+    renews:row?.status==='active'||row?.status==='trialing',
+    // Отменена, но оплаченный срок ещё идёт: списаний больше не будет.
+    ending:row?.status==='ending' && individualUntil+premiumGrace>now,manageable:!!row?.stripe_subscription};
 }
 // account ids with active Premium, for badges in lists
 async function premiumSet(db,accountIds) {
@@ -53,7 +55,7 @@ async function premiumCheckout(request,url,env,account) {
   if(!plan)return accessReply({error:'invalid_plan'},400);
   if(!premiumConfig(env).ready)return accessReply({error:'payments_not_configured'},503);
   const state=await premiumState(env.DB,account.id);
-  if(state.active && state.renews)return accessReply({error:'already_subscribed'},422);
+  if(state.active && (state.renews || state.ending))return accessReply({error:'already_subscribed'},422);
   const row=await Promise.resolve().then(()=>env.DB.prepare('SELECT stripe_customer FROM volna_premium WHERE account_id=?').bind(account.id).first()).catch(()=>null);
   const form={
     mode:'subscription',
@@ -116,8 +118,10 @@ const subscriptionPlan=subscription=>subscription?.items?.data?.[0]?.price?.recu
 // Номер аккаунта выглядит как member:…, поэтому двоеточие разрешено.
 async function saveSubscription(db,accountId,subscription,customer) {
   if(!accountId || !/^[A-Za-z0-9_:-]{1,80}$/.test(accountId))return;
-  const status=String(subscription?.status||'');
-  const live=['active','trialing','past_due'].includes(status);
+  const end=subscriptionEnd(subscription);
+  const cancelled=subscription?.cancel_at_period_end===true || (subscription?.cancel_at>0 && 1000*subscription.cancel_at<=end+86400000);
+  const status=cancelled && ['active','trialing'].includes(subscription?.status)?'ending':String(subscription?.status||'');
+  const live=['active','trialing','past_due','ending'].includes(status);
   const until=live?subscriptionEnd(subscription):(status==='canceled'||status==='unpaid'||status==='incomplete_expired'
     ?Math.min(Date.now(),subscriptionEnd(subscription)||Date.now())-premiumGrace:subscriptionEnd(subscription));
   await db.prepare(

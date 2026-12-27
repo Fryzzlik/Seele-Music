@@ -152,6 +152,18 @@ assert.equal((await (await call('/api/people/bulk_fixture')).json()).premium,fal
   // Отмена в конце срока: доступ остаётся; когда срок вышел, Premium выключается.
   await hook({id:'evt_m3',type:'customer.subscription.updated',data:{object:{...sub,cancel_at_period_end:true}}});
   assert.equal(await premium(),true);
+  const own=async()=>{
+    const token=await handler.fetch(new Request(origin+'/api/premium',{headers:{'oai-authenticated-user-id':'owner-test'}}),env);return token.json();};
+  assert.equal(row().status,'ending','отмена запомнилась');
+  assert.equal((await (await call('/api/premium/list')).json()).people.find(p=>p.handle==='buyer').renews,false);
+  await hook({id:'evt_m3b',type:'customer.subscription.updated',data:{object:{...sub,cancel_at_period_end:false,cancel_at:null}}});
+  assert.equal(row().status,'active','передумал и вернул подписку');
+  await hook({id:'evt_m3c',type:'customer.subscription.updated',data:{object:{...sub,cancel_at:periodEnd}}});
+  assert.equal(row().status,'ending');
+  // То же на своём аккаунте: срок виден, вторую подписку поверх оплаченной не оформить.
+  await hook({id:'evt_o1',type:'customer.subscription.updated',data:{object:{...sub,id:'sub_1',customer:'cus_1',metadata:{account_id:'owner-test'},cancel_at_period_end:true}}});
+  const mine=await own();assert.deepEqual([mine.active,mine.renews,mine.ending,mine.manageable],[true,false,true,true]);
+  assert.equal((await call('/api/premium/checkout',{accountId:me.accountId,plan:'month'})).status,422);
   await hook({id:'evt_m4',type:'customer.subscription.deleted',data:{object:{...sub,status:'canceled'}}});
   assert.equal(await premium(),false);
   await hook({id:'evt_m5',type:'checkout.session.completed',data:{object:{mode:'subscription',subscription:'sub_2',customer:'cus_2',client_reference_id:buyer}}});
