@@ -1141,6 +1141,7 @@ function playlistMenuRows(playlist) {
   const allLiked=tracks.length>0 && tracks.every(track=>likes.has(trackKey(track)));
   // Публикацию ставим первой: среди остальных строк её не замечали.
   return (offlineMode || playlist.published?'':sheetRow('link','Сделать публичным','Появится в поиске у всех','publish-playlist',id))+
+    sheetRow('plus','Добавить из лайков','','playlist-from-likes',id)+
     (tracks.length?sheetRow('heart',allLiked?'Убрать лайки с треков':'Лайкнуть все','','toggle-collection-likes',id+' aria-pressed="'+allLiked+'"'):'')+
     (!offlineMode && playlist.tracks.some(canDownload)?sheetRow('download','Скачать треки','Сохранить в «Мои файлы»','download-collection',id):'')+
     (tracks.length?sheetRow('list-music','Скопировать список','','copy-playlist',id):'')+
@@ -1332,10 +1333,14 @@ document.addEventListener('error',event=>{
 const peopleCache=new Map();
 async function peopleInSearch(query) {
   query=(query||'').trim();
-  if(query.length<2 || readLink(query) || search.collection || query!==search.peopleQuery || data.source==='seele')return;
+  if(query.length<2 || readLink(query) || search.collection || query!==search.peopleQuery)return;
   let pending=peopleCache.get(query);
   if(!pending) {
-    pending=listener.searchPeople(query).then(result=>result.people||[],()=>[]);
+    pending=listener.searchPeople(query).then(result=>result.people||[],()=>{
+      // Сбой не запоминаем: следующая попытка спросит заново.
+      peopleCache.delete(query);
+      return [];
+    });
     peopleCache.set(query,pending);
     if(peopleCache.size>40)peopleCache.delete(peopleCache.keys().next().value);
   }
@@ -1394,7 +1399,7 @@ function renderPage() {
   const playlist = data.playlists.find(p => p.id === view.playlist);
   const title = view.name === 'group' ? view.playlist : view.name === 'playlist' ? playlist?.name || 'Плейлист' : view.name === 'likes' ? 'Мои лайки' : 'История';
   const actions = view.name === 'likes' ? btn('Случайные из лайков','shuffle-likes','shuffle',true)+roomAllButton() :
-    view.name === 'playlist' && playlist ? btn('Слушать плейлист','play-local-collection','play',true)+
+    view.name === 'playlist' && playlist ? btn('Слушать плейлист','play-local-collection','play',true)+btn('Добавить из лайков','playlist-from-likes','heart',false,'data-playlist="'+esc(playlist.id)+'"')+
       (offlineMode || playlist.published?'':btn('Сделать публичным','publish-playlist','link',false,'data-accent data-playlist="'+esc(playlist.id)+'"'))+roomAllButton() :
     view.name === 'group' ? btn('Назад','back-library','folder') : '';
   const selector = Object.entries(platforms).map(([key,label]) => chip(esc(label),'library-filter',view.localSource === key,'data-value="' + key + '"')).join('');
@@ -3520,6 +3525,8 @@ async function runSearch(query, fallback=false,playLinkedTrack=true) {
   }
   search.linkOpen='';
   search.peopleQuery=q;
+  // Людей показываем сразу, не дожидаясь ответа музыкального источника.
+  peopleInSearch(q);
   const source=fallback?'all':data.source,type=search.type;
   if(source==='spotify') {
     try {
@@ -4270,6 +4277,65 @@ function playlistSheet(tracks,title,bulk=false) {
   dialog.querySelector('[data-action="playlist-create-with-tracks"]').addEventListener('click',()=>{
     newPlaylist(incoming,bulk?title:'');
   });
+}
+// Песни из лайков в плейлист: можно отметить нужные или взять сразу все. Те, что уже в плейлисте, не показываем.
+function pickLikes(playlist) {
+  const likes=visibleTracks(data.likes), list=missingPlaylistTracks(likes,playlist.tracks);
+  if(!list.length){toast(likes.length?'Все лайки уже в этом плейлисте.':'В «Моих лайках» пока нет треков.');return;}
+  const free=trackLimit-playlist.tracks.length;
+  if(free<=0){toast('Плейлист заполнен.');return;}
+  const picked=new Set();
+  let shown=60, found=list;
+  modal('Добавить из лайков','<form id="likes-pick"><p class="playlist-picker-track">'+esc(playlist.name)+'</p>'+
+    '<input class="field" type="search" placeholder="Поиск в лайках" aria-label="Поиск в лайках">'+
+    '<label class="pick-row pick-all"><input type="checkbox" data-all><b></b></label><div class="pick-list"></div>'+
+    '<div class="form-actions"><button type="button" class="outline-button" data-action="close-dialog">Отмена</button>'+
+    '<button type="submit" class="primary-button" disabled>'+icon('plus')+'<span></span></button></div></form>');
+  const form=$('#likes-pick'), search=form.querySelector('[type="search"]'), all=form.querySelector('[data-all]');
+  const box=form.querySelector('.pick-list'), submit=form.querySelector('[type="submit"]');
+  const count=()=>{
+    const chosen=found.filter(track=>picked.has(track)).length;
+    all.checked=found.length>0 && chosen===found.length;
+    all.indeterminate=chosen>0 && chosen<found.length;
+    all.disabled=!found.length;
+    submit.disabled=!picked.size;
+    submit.querySelector('span').textContent=picked.size?'Добавить: '+picked.size:'Добавить';
+  };
+  const draw=()=>{
+    all.nextElementSibling.textContent=search.value.trim()?'Выбрать найденные: '+found.length:'Выбрать все лайки: '+found.length;
+    box.innerHTML=found.length?found.slice(0,shown).map((track,index)=>'<label class="pick-row"><input type="checkbox" value="'+index+'"'+(picked.has(track)?' checked':'')+'>'+
+      cover(track)+'<span class="pick-text"><b>'+esc(track.title)+'</b><small>'+esc(track.artist||'')+'</small></span></label>').join('')+
+      (found.length>shown?'<button type="button" class="text-button" data-more>Показать ещё</button>':''):'<p class="page-status">Ничего не найдено</p>';
+    count();
+  };
+  search.addEventListener('input',()=>{
+    const words=normalize(search.value).split(' ').filter(Boolean);
+    found=words.length?list.filter(track=>{const text=normalize((track.artist||'')+' '+track.title);return words.every(word=>text.includes(word));}):list;
+    shown=60;box.scrollTop=0;draw();
+  });
+  box.addEventListener('click',event=>{if(event.target.closest('[data-more]')){shown+=200;draw();}});
+  form.addEventListener('change',event=>{
+    if(event.target===all) {
+      for(const track of found)if(all.checked)picked.add(track);else picked.delete(track);
+      draw();
+    } else if(event.target.closest('.pick-list')) {
+      const track=found[event.target.value];
+      if(event.target.checked)picked.add(track);else picked.delete(track);
+      count();
+    }
+  });
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    const target=data.playlists.find(item=>item.id===playlist.id);
+    if(!target || !picked.size)return;
+    // Порядок как в лайках. За время выбора плейлист мог измениться на другом устройстве, поэтому сверяем ещё раз.
+    const additions=missingPlaylistTracks(list.filter(track=>picked.has(track)),target.tracks).slice(0,Math.max(0,trackLimit-target.tracks.length));
+    if(JSON.stringify(data).length+JSON.stringify(additions).length>4400000){toast('Не хватает места в памяти браузера. Выбери меньше песен.');return;}
+    target.tracks.push(...additions.map(track=>({...track})));
+    save(data);dialog.close();renderCurrentPage();
+    toast('Добавлено: '+additions.length+' · '+target.name+(additions.length<picked.size?' · Плейлист заполнен.':''));
+  });
+  draw();
 }
 function sleepSheet() {
   modal('Таймер сна','<p>'+esc(sleepLabel())+'</p><div class="dialog-list">'+
@@ -5319,6 +5385,11 @@ document.addEventListener('click',async event => {
     case 'view-published-playlist': {
       const current=menuPlaylist(control);
       if(current?.publicId)go('published-playlist',current.publicId);
+      break;
+    }
+    case 'playlist-from-likes': {
+      const current=menuPlaylist(control);
+      if(current)pickLikes(current);
       break;
     }
     case 'publish-playlist': {
