@@ -24,7 +24,7 @@ import {settingsIndex,settingsSection} from './settings-menu-7.js';
 import {createLastSession} from './last-session.js?v=2';
 import {createEffects} from './effects.js?v=4';
 import {createDevices} from './devices.js?v=2';
-import {createRooms} from './rooms-28.js';
+import {createRooms} from './rooms-29.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 import {loadBiography} from './artist-bio.js?v=1';
 import {readSpotifyFiles} from './spotify-import.js?v=1';

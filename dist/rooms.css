@@ -211,10 +211,12 @@ button.room-track-main:disabled{opacity:1;cursor:default}
   background:var(--raised);box-shadow:0 2px 10px rgba(0,0,0,.18);transform:translateX(calc(var(--at,0) * (100% + 4px)))}
 .room-sections button,.room-sections button[aria-selected=true]{background:none;transition:color .25s ease}
 .room-sections::before{will-change:transform}
-.room-sections[data-move]::before{animation:room-pill .26s cubic-bezier(.32,.72,.24,1)}
+.room-sections[data-move]::before{animation:room-pill .3s cubic-bezier(.32,.72,.24,1) var(--passed,0s) backwards}
 @keyframes room-pill{from{transform:translateX(calc(var(--from,0) * (100% + 4px)))}}
-.room-inner[data-enter=right]>:not(.room-sections),.room-inner[data-enter=left]>:not(.room-sections){animation:room-fade .18s ease-out}
-@keyframes room-fade{from{opacity:0}}
+.room-inner[data-enter=right]>:not(.room-sections),.room-inner[data-enter=left]>:not(.room-sections){animation:room-dm-slide .3s cubic-bezier(.32,.72,.24,1) var(--passed,0s) backwards}
+.room-inner[data-enter]{overflow-x:hidden}
+.room-inner[data-enter=right]{--shift:36px}
+.room-inner[data-enter=left]{--shift:-36px}
 @media (prefers-reduced-motion:reduce){
   .room-sections[data-move]::before,.room-inner[data-enter]>:not(.room-sections){animation:none}
 }

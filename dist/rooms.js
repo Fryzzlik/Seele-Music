@@ -532,7 +532,7 @@ export function createRooms(hooks) {
   // Плавный переход между разделами: подсветка вкладки переезжает, а содержимое въезжает с нужной стороны.
   const sectionOrder = ['direct', 'global', 'room'];
   const sectionIcons = {room: 'audio', global: 'room', direct: 'person'};
-  let shownSection = null;
+  let shownSection = null, shownLevel = 0, move = null;
   function sectionsView(from = null) {
     const part = (id, label, count) => '<button type="button" role="tab" data-room="section" data-section="' + id + '" aria-selected="' + (section === id) + '">' + icon(sectionIcons[id]) + '<span>' + label + '</span>' +
       (count && section !== id ? '<i class="room-count">' + (count > 9 ? '9+' : count) + '</i>' : '') + '</button>';
@@ -565,9 +565,16 @@ export function createRooms(hooks) {
     if (section !== 'room') talk.seen(section);
     const body = section === 'global' ? talk.globalView() : section === 'direct' ? talk.directView() :
       pending && !code ? pendingView() : code ? (settings && room && isHost() ? settingsView() : roomView()) : startView();
-    const before = shownSection === null || shownSection === section ? null : sectionOrder.indexOf(shownSection);
+    // Переход помнит время начала: если окно посреди него перерисуется (пришло сообщение), движение продолжится, а не оборвётся.
+    const level = section !== 'room' ? 0 : inviting && room ? 2 : settings || picker ? 1 : 0;
+    const changedSection = shownSection !== null && shownSection !== section;
+    if (changedSection) move = {at: performance.now(), from: sectionOrder.indexOf(shownSection), way: sectionOrder.indexOf(section) > sectionOrder.indexOf(shownSection) ? 'right' : 'left'};
+    else if (shownSection === section && section === 'room' && level !== shownLevel) move = {at: performance.now(), from: null, way: level > shownLevel ? 'right' : 'left'};
     shownSection = section;
-    const enter = before === null ? '' : ' data-enter="' + (sectionOrder.indexOf(section) > before ? 'right' : 'left') + '"';
+    shownLevel = level;
+    if (move && performance.now() - move.at >= 300) move = null;
+    const before = move ? move.from : null;
+    const enter = move ? ' data-enter="' + move.way + '" style="--passed:-' + Math.round(performance.now() - move.at) + 'ms"' : '';
     // Уже загруженные картинки переносим в новую разметку: созданные заново моргали на один кадр.
     for (const image of panel.querySelectorAll('img')) if (image.complete && image.naturalWidth) {
       const key = image.outerHTML, same = pictures.get(key) || [];
@@ -583,7 +590,7 @@ export function createRooms(hooks) {
     }
     for (const [name, value] of Object.entries(drafts)) { const field = panel.querySelector('[name="' + name + '"]'); if (field) field.value = value; }
     for (const [name, value] of checks) { const field = panel.querySelector('[name="' + name + '"]'); if (field) field.checked = value; }
-    if (listTop && before === null && section === 'direct' && talk.steady()) panel.querySelector('.room-inner').scrollTop = listTop;
+    if (listTop && !move && section === 'direct' && talk.steady()) panel.querySelector('.room-inner').scrollTop = listTop;
     if (unfolded) panel.querySelector('details.room-perms')?.setAttribute('open', '');
     const badgeTotal = unread + talk.unread();
     badge.hidden = !badgeTotal;
