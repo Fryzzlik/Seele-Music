@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const {createPlayback, scheme:audioScheme}=require('./playback/bridge.cjs');
 const {createDiscordPresence}=require('./discord-presence.cjs');
+const {createYandexImport}=require('./yandex-import.cjs');
 const discordPresence=createDiscordPresence();
 const discordAppId='1578118832348991519';
 protocol.registerSchemesAsPrivileged([{scheme:audioScheme,privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
@@ -316,6 +317,15 @@ ipcMain.handle('seele-discord-settings',(event,input)=>{
   }
   return discordSettings();
 });
+let yandexImport=null;
+ipcMain.handle('seele-yandex-import',event=>{
+  if(!fromPlayer(event) || offline)return {status:'failed'};
+  yandexImport??=createYandexImport({BrowserWindow,session,icon:iconPath,translate,
+    userAgent:app.userAgentFallback.replace(/\sElectron\/[^ ]+/i,'')});
+  const page=event.sender;
+  return yandexImport.start(win,(done,total)=>{if(!page.isDestroyed())page.send('seele-yandex-progress',{done,total});});
+});
+ipcMain.on('seele-yandex-cancel',event=>{if(fromPlayer(event))yandexImport?.cancel();});
 function canUseNativePlayback(event) {
   return !!nativePlayback && !offline && fromPlayer(event);
 }

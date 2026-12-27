@@ -284,10 +284,10 @@ function communityPlaylistEntry(raw) {
     const id=track.id.startsWith('seele:')?track.id.slice(6):'';
     return communityId.test(id)?{id,platform:'seele'}:null;
   }
-  if(!['youtube','soundcloud','spotify'].includes(track.platform))return null;
+  if(!['youtube','soundcloud','spotify','yandex'].includes(track.platform))return null;
   const {preview,apple,playPlatform,cover,...clean}=track;
   const hosts=new Set(['youtube.com','www.youtube.com','music.youtube.com','m.youtube.com','youtu.be',
-    'soundcloud.com','www.soundcloud.com','on.soundcloud.com','snd.sc','open.spotify.com']);
+    'soundcloud.com','www.soundcloud.com','on.soundcloud.com','snd.sc','open.spotify.com','music.yandex.ru']);
   for(const key of ['url','spotify','soundcloud']) {
     if(!clean[key])continue;
     const url=new URL(clean[key]);

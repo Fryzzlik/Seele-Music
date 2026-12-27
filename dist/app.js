@@ -3888,7 +3888,7 @@ function editCommunityCover(track) {
 const changingPlaylists=new Set();
 function publishLocalPlaylist(playlist) {
   if(changingPlaylists.has(playlist.id))return;
-  const tracks=visibleTracks(playlist.tracks).filter(track=>['seele','youtube','soundcloud','spotify'].includes(track.platform));
+  const tracks=visibleTracks(playlist.tracks).filter(track=>['seele','youtube','soundcloud','spotify','yandex'].includes(track.platform));
   const cover=ownPlaylistCover(playlist);
   modal('Опубликовать плейлист','<div class="playlist-cover-edit">'+
     '<button type="button" class="cover" data-pick aria-label="Выбрать фото или гифку">'+icon('music')+(cover?'<img alt="" src="'+esc(cover)+'">':'')+'</button>'+
@@ -4186,7 +4186,7 @@ function trackMenu(track,playlist) {
   const original=track.url||track.spotify||track.soundcloud||
     (isValidVideo(track.video)?'https://www.youtube.com/watch?v='+track.video:'');
   const source=readLink(original||'')?.platform;
-  const openLabel=source==='spotify'?'Слушать в Spotify':source==='soundcloud'?'Слушать в SoundCloud':source==='youtube'?'Смотреть на YouTube':'Открыть на платформе';
+  const openLabel=source==='spotify'?'Слушать в Spotify':source==='soundcloud'?'Слушать в SoundCloud':source==='youtube'?'Смотреть на YouTube':track.platform==='yandex'?'Открыть в Яндекс Музыке':'Открыть на платформе';
   const isLiked=likeIndex(track)>=0;
   const art=artUrl(track.cover);
   clearDialog();
@@ -4305,6 +4305,10 @@ function openImport() {
     '<li>Выбери этот архив здесь, распаковывать его не нужно.</li></ol>'+
     '<label class="primary-button import-pick">'+icon('folder')+'<span>Выбрать архив</span><input type="file" id="import-file" multiple></label>'+
     '<p id="import-file-status" role="status" hidden></p></section>'+
+    '<section class="import-main"><h3>Всё из Яндекс Музыки</h3><p>Лайки и свои плейлисты. Войти нужно на сайте Яндекса: пароль Seele не видит, а вход стирается сразу после переноса.</p>'+
+    (window.seeleDesktop?.importYandex && !offlineMode?
+      '<button type="button" class="primary-button" id="yandex-start">'+icon('music')+'<span>Войти в Яндекс Музыку</span></button><p id="yandex-status" role="status" hidden></p>':
+      '<p>Это работает в приложении Seele для Windows, начиная с версии 5.2.8.</p>')+'</section>'+
     '<h3>По ссылке или списком</h3><p>Вставь ссылку на плейлист Spotify, SoundCloud или YouTube, профиль Spotify или SoundCloud, либо список треков. Для списка укажи по одному треку на строку.</p>' +
     '<p class="import-howto"><b>Всё из SoundCloud:</b> вставь ссылку на свои лайки — soundcloud.com/твой-ник/likes. Перенесутся все лайки. Плейлисты — ссылкой на каждый.</p>' +
     '<form id="import-form"><label>Ссылка или список треков<textarea class="field" id="import-input" maxlength="400000" ' +
@@ -4337,17 +4341,44 @@ function openImport() {
     status.textContent = found ? 'Файл загружен: ' + found + ' треков. Нажми «Импортировать».' : 'В файле не нашлось треков.';
   });
   $('#import-form').addEventListener('submit', importMusic);
+  $('#yandex-start')?.addEventListener('click',importYandex);
+}
+let yandexProgress=null;
+async function importYandex(event) {
+  const button=event.currentTarget, status=$('#yandex-status'), bridge=window.seeleDesktop;
+  const show=text=>{status.hidden=false;status.textContent=text;};
+  button.disabled=true;
+  show('Войди в Яндекс в открывшемся окне.');
+  if(!yandexProgress)bridge.onYandexProgress(state=>yandexProgress?.(state));
+  yandexProgress=({done,total}={})=>{if(status.isConnected)show(total?'Читаем песни: '+done+' из '+total:'Читаем лайки и плейлисты…');};
+  // Закрыли окно импорта — вход и перенос тоже отменяем.
+  const cancel=()=>bridge.cancelYandex();
+  dialog.addEventListener('close',cancel,{once:true});
+  const result=await bridge.importYandex().catch(()=>null);
+  dialog.removeEventListener('close',cancel);
+  if(!status.isConnected || !dialog.open)return;
+  button.disabled=false;
+  if(result?.status==='ok' && result.lists?.length){chooseTransfer(result.lists,{yandex:true,failed:result.failed});return;}
+  show(result?.status==='ok'?'В Яндекс Музыке нет лайков и плейлистов.':
+    result?.status==='closed'?'Вход отменён.':
+    result?.status==='busy'?'Войди в Яндекс в открывшемся окне.':
+    result?.status==='region'?'Яндекс Музыка не работает в твоей стране. Если включён VPN, выключи его и попробуй ещё раз.':
+    result?.status==='network'?'Сайт Яндекса не открылся. Проверь интернет и попробуй ещё раз.':
+    'Яндекс не отдал список песен. Попробуй ещё раз позже.');
 }
 let importFileText = '';
 // Что нашлось в архиве Spotify: человек отмечает, что перенести. Песни уже с названиями, искать их по одной не нужно.
-function chooseTransfer(lists) {
+function chooseTransfer(lists,{yandex=false,failed=0}={}) {
   const songs=new Set(lists.flatMap(list=>list.tracks.map(track=>track.id))).size;
   const skipped=lists.reduce((sum,list)=>sum+list.skipped,0);
   modal('Что перенести','<form id="transfer-form"><p class="transfer-total">Найдено песен: <b>'+songs+'</b></p><div class="transfer-list">'+
     '<label class="transfer-row transfer-all"><input type="checkbox" checked data-all><span><b>Выбрать всё</b></span></label>'+
     lists.map((list,index)=>'<label class="transfer-row"><input type="checkbox" checked name="list" value="'+index+'">'+icon(list.likes?'heart':'folder')+
       '<span><b>'+(list.likes?'Мои лайки':esc(list.name||'Без названия'))+'</b><small>'+list.tracks.length+' треков'+'</small></span></label>').join('')+'</div>'+
-    (skipped?'<p class="transfer-note">Своих файлов с компьютера, которых нет в Spotify: '+skipped+'. Их перенести нельзя.</p>':'')+
+    (yandex?'<p class="transfer-note">Песни Seele ищет по названию, когда ты их включаешь. Иногда может попасться другая версия.</p>'+
+      (skipped?'<p class="transfer-note">Песен без названия, которые Яндекс больше не показывает: '+skipped+'.</p>':'')+
+      (failed?'<p class="transfer-note">Плейлистов, которые Яндекс не отдал: '+failed+'.</p>':''):
+    skipped?'<p class="transfer-note">Своих файлов с компьютера, которых нет в Spotify: '+skipped+'. Их перенести нельзя.</p>':'')+
     '<p id="transfer-status" role="status" hidden></p><div class="form-actions"><button type="button" class="outline-button" data-action="import">Назад</button>'+
     '<button type="submit" class="primary-button">'+icon('download')+' Перенести</button></div></form>');
   const form=$('#transfer-form'), all=form.querySelector('[data-all]'), boxes=[...form.querySelectorAll('[name="list"]')];

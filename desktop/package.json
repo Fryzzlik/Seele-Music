@@ -1,6 +1,6 @@
 {
   "name": "seele-desktop",
-  "version": "5.2.7",
+  "version": "5.2.8",
   "description": "Seele — музыкальный плеер для Windows",
   "author": "Seele",
   "private": true,
@@ -26,6 +26,7 @@
       "main.cjs",
       "preload.cjs",
       "discord-presence.cjs",
+      "yandex-import.cjs",
       "playback/**/*.cjs",
       "screens/**",
       "package.json"

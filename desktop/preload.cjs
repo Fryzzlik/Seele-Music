@@ -21,5 +21,9 @@ contextBridge.exposeInMainWorld('seeleDesktop', {
   refreshAudio: track => ipcRenderer.invoke('seele-prepare-audio',track,'refresh'),
   fallbackAudio: track => ipcRenderer.invoke('seele-prepare-audio',track,'file'),
   activateAudio: track => ipcRenderer.send('seele-activate-audio',track),
-  warmAudio: track => ipcRenderer.send('seele-warm-audio',track)
+  warmAudio: track => ipcRenderer.send('seele-warm-audio',track),
+  // Перенос из Яндекс Музыки: вход в отдельном окне, сюда приходят только списки песен.
+  importYandex: () => ipcRenderer.invoke('seele-yandex-import'),
+  cancelYandex: () => ipcRenderer.send('seele-yandex-cancel'),
+  onYandexProgress: callback => ipcRenderer.on('seele-yandex-progress', (event, state) => callback(state))
 });
