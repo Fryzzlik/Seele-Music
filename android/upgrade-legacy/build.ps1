@@ -94,16 +94,46 @@ try {
         [IO.File]::WriteAllText($manifestPath, $manifest)
     }
 
+    # Yandex Music sign-in (SeeleYandex.java) runs in its own process with its own WebView data.
+    $manifest = [IO.File]::ReadAllText($manifestPath)
+    if (!$manifest.Contains('.SeeleYandex"')) {
+        $activity = '<activity android:name=".SeeleYandex" android:exported="false" android:process=":yandex" android:excludeFromRecents="true"' +
+            ' android:theme="@android:style/Theme.Material.NoActionBar" android:windowSoftInputMode="adjustResize"' +
+            ' android:configChanges="keyboard|keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density|fontScale"/>'
+        $manifest = $manifest.Insert($manifest.IndexOf('</application>'), $activity)
+        [IO.File]::WriteAllText($manifestPath, $manifest)
+    }
+
     Push-Location $WebRoot
     try { Invoke-Tool 'node' @('build.mjs') }
     finally { Pop-Location }
     $site = Join-Path $WebRoot 'dist'
     $offline = Join-Path $decoded 'assets/seele'
     foreach ($lang in @('ru','en','de')) {
-        Get-ChildItem -LiteralPath "$site/public/_/$lang" -File | Copy-Item -Destination "$offline/ui/$lang"
+        # The site keeps old copies such as app-294.js for open tabs.
+        # The offline player needs only the newest ones and those that other files import.
+        Get-ChildItem -LiteralPath "$offline/ui/$lang" -File | Remove-Item -Force
+        $files = @(Get-ChildItem -LiteralPath "$site/public/_/$lang" -File)
+        $newest = @{}
+        foreach ($file in $files) {
+            if ($file.Name -match '^(.+)-(\d+)(\.(?:js|css))$') {
+                $name = $Matches[1] + $Matches[3]
+                if (!$newest.ContainsKey($name) -or [int]$Matches[2] -gt $newest[$name]) { $newest[$name] = [int]$Matches[2] }
+            }
+        }
+        $kept = @($files | Where-Object { $_.Name -notmatch '^(.+)-(\d+)(\.(?:js|css))$' -or [int]$Matches[2] -eq $newest[$Matches[1] + $Matches[3]] })
+        do {
+            $before = $kept.Count
+            $used = @($kept | Where-Object { $_.Extension -in '.js','.css' } | ForEach-Object {
+                [regex]::Matches([IO.File]::ReadAllText($_.FullName), '\./([\w-]+\.(?:js|css))') | ForEach-Object { $_.Groups[1].Value } })
+            $kept += @($files | Where-Object { $_.Name -in $used -and $_.Name -notin $kept.Name })
+        } while ($kept.Count -gt $before)
+        $kept | Copy-Item -Destination "$offline/ui/$lang"
         Copy-Item -LiteralPath "$site/app-pages/$lang/index.html" -Destination "$offline/pages/$lang/index.html"
     }
     Get-ChildItem -LiteralPath "$site/public/_/ru/assets" -File | Copy-Item -Destination "$offline/ui/assets"
+    Copy-Item -LiteralPath "$PSScriptRoot/assets-src/yandex-run.js" -Destination "$offline/yandex-run.js"
+    Copy-Item -LiteralPath (Join-Path $repo 'desktop/yandex-import.cjs') -Destination "$offline/yandex-import.js"
     Copy-Item -LiteralPath "$PSScriptRoot/assets-src/offline.html" -Destination "$offline/offline.html"
 
     $sources = @(Get-ChildItem -LiteralPath "$PSScriptRoot/src" -Recurse -Filter '*.java' -File | ForEach-Object FullName)

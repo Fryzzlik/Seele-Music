@@ -73,6 +73,30 @@ public final class SeeleNative {
     @android.webkit.JavascriptInterface
     public boolean hasSoundCloudAudio() { return client.hasYoutubeDownload(); }
 
+    /** Перенос из Яндекс Музыки. Ответ приходит событием seele-native: {yandex: 'ok' | 'closed' | 'region' | 'network' | 'failed'}. */
+    @JavascriptInterface
+    public boolean hasYandexImport() { return SeeleYandex.available(); }
+
+    @JavascriptInterface
+    public void importYandex(final String language) {
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                if (!SeeleYandex.available() || !client.onSeele()) return;
+                try { SeeleYandex.open(activity, language); }
+                catch (RuntimeException error) { yandexResult("failed"); }
+            }
+        });
+    }
+
+    /** Списки песен после ответа 'ok'. Отдаются один раз. */
+    @JavascriptInterface
+    public String takeYandex() { return SeeleYandex.take(activity); }
+
+    void yandexResult(String status) {
+        try { client.tell(new org.json.JSONObject().put("yandex", status)); }
+        catch (org.json.JSONException ignored) {}
+    }
+
     private boolean open(Intent intent) {
         try {
             activity.startActivity(intent);

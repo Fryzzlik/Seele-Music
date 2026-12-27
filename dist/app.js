@@ -4306,9 +4306,9 @@ function openImport() {
     '<label class="primary-button import-pick">'+icon('folder')+'<span>Выбрать архив</span><input type="file" id="import-file" multiple></label>'+
     '<p id="import-file-status" role="status" hidden></p></section>'+
     '<section class="import-main"><h3>Всё из Яндекс Музыки</h3><p>Лайки и свои плейлисты. Войти нужно на сайте Яндекса: пароль Seele не видит, а вход стирается сразу после переноса.</p>'+
-    (window.seeleDesktop?.importYandex && !offlineMode?
+    (yandexBridge() && !offlineMode?
       '<button type="button" class="primary-button" id="yandex-start">'+icon('music')+'<span>Войти в Яндекс Музыку</span></button><p id="yandex-status" role="status" hidden></p>':
-      '<p>Это работает в приложении Seele для Windows, начиная с версии 5.2.8.</p>')+'</section>'+
+      '<p>Это работает в приложениях Seele: для Windows с версии 5.2.8, для Android с версии 4.16.</p>')+'</section>'+
     '<h3>По ссылке или списком</h3><p>Вставь ссылку на плейлист Spotify, SoundCloud или YouTube, профиль Spotify или SoundCloud, либо список треков. Для списка укажи по одному треку на строку.</p>' +
     '<p class="import-howto"><b>Всё из SoundCloud:</b> вставь ссылку на свои лайки — soundcloud.com/твой-ник/likes. Перенесутся все лайки. Плейлисты — ссылкой на каждый.</p>' +
     '<form id="import-form"><label>Ссылка или список треков<textarea class="field" id="import-input" maxlength="400000" ' +
@@ -4344,17 +4344,38 @@ function openImport() {
   $('#yandex-start')?.addEventListener('click',importYandex);
 }
 let yandexProgress=null;
+// Окно входа открывает приложение: в Windows через seeleDesktop, в Android через SeeleNative.
+function yandexBridge() {
+  if(window.seeleDesktop?.importYandex)return {
+    start:()=>window.seeleDesktop.importYandex(),
+    cancel:()=>window.seeleDesktop.cancelYandex()
+  };
+  const native=window.SeeleNative;
+  if(native?.hasYandexImport?.()!==true)return null;
+  return {
+    start:()=>new Promise(resolve=>{
+      window.addEventListener('seele-native',function answer({detail}) {
+        if(typeof detail?.yandex!=='string')return;
+        window.removeEventListener('seele-native',answer);
+        if(detail.yandex!=='ok'){resolve({status:detail.yandex});return;}
+        try {resolve({status:'ok',...JSON.parse(native.takeYandex())});} catch {resolve({status:'failed'});}
+      });
+      native.importYandex(document.documentElement.lang||'ru');
+    }),
+    cancel() {}
+  };
+}
 async function importYandex(event) {
-  const button=event.currentTarget, status=$('#yandex-status'), bridge=window.seeleDesktop;
+  const button=event.currentTarget, status=$('#yandex-status'), bridge=yandexBridge();
   const show=text=>{status.hidden=false;status.textContent=text;};
   button.disabled=true;
   show('Войди в Яндекс в открывшемся окне.');
-  if(!yandexProgress)bridge.onYandexProgress(state=>yandexProgress?.(state));
+  if(!yandexProgress)window.seeleDesktop?.onYandexProgress?.(state=>yandexProgress?.(state));
   yandexProgress=({done,total}={})=>{if(status.isConnected)show(total?'Читаем песни: '+done+' из '+total:'Читаем лайки и плейлисты…');};
   // Закрыли окно импорта — вход и перенос тоже отменяем.
-  const cancel=()=>bridge.cancelYandex();
+  const cancel=()=>bridge.cancel();
   dialog.addEventListener('close',cancel,{once:true});
-  const result=await bridge.importYandex().catch(()=>null);
+  const result=await bridge.start().catch(()=>null);
   dialog.removeEventListener('close',cancel);
   if(!status.isConnected || !dialog.open)return;
   button.disabled=false;

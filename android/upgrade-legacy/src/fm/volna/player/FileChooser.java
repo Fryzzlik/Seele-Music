@@ -18,6 +18,7 @@ import android.webkit.WebView;
 public final class FileChooser {
     static final int REQUEST = 4217;
     private static ValueCallback<Uri[]> pending;
+    private static SeeleNative bridge;
 
     private FileChooser() {}
 
@@ -25,7 +26,8 @@ public final class FileChooser {
         SeeleClient client = new SeeleClient(activity, web.getWebViewClient(), web);
         web.setWebViewClient(client);
         // Мост для сайта (window.SeeleNative): DNS, «Повторить», «Открыть без интернета», профиль для офлайна.
-        web.addJavascriptInterface(new SeeleNative(activity, client), "SeeleNative");
+        bridge = new SeeleNative(activity, client);
+        web.addJavascriptInterface(bridge, "SeeleNative");
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 // Каждый вызов должен получить ответ ровно один раз, иначе следующие выборы перестанут открываться.
@@ -48,8 +50,12 @@ public final class FileChooser {
         });
     }
 
-    /** true, если это был ответ на выбор файла. */
+    /** true, если это был ответ на выбор файла или на вход в Яндекс Музыку. */
     public static boolean onResult(int request, int result, Intent data) {
+        if (request == SeeleYandex.REQUEST) {
+            if (bridge != null) bridge.yandexResult(SeeleYandex.status(result, data));
+            return true;
+        }
         if (request != REQUEST) return false;
         Uri[] picked = null;
         if (result == Activity.RESULT_OK && data != null) {

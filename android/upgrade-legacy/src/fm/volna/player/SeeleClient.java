@@ -272,6 +272,10 @@ public final class SeeleClient extends WebViewClient {
             + detail + "}))", null);
     }
 
+    boolean onSeele() {
+        String url = web == null ? null : web.getUrl();
+        return url != null && isSeele(Uri.parse(url));
+    }
     private static boolean isSeele(Uri url) {
         String host = url == null ? null : url.getHost();
         return host != null && "https".equals(url.getScheme()) && (url.getPort() == -1 || url.getPort() == 443) &&
