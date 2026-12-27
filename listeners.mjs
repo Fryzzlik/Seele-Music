@@ -162,16 +162,23 @@ async function sharedReview(db,token,ownerId) {
   const owner=row && await reviewOwner(db,row.account_id,ownerId);
   return owner?{...await reviewData(db,row.account_id,row.year),owner:owner.name}:null;
 }
+// Когда человек зарегистрировался. У владельца без записи участника берём дату создания его аккаунта.
+async function joinedAt(db,accountId) {
+  const row=await Promise.resolve().then(()=>db.prepare('SELECT coalesce((SELECT created_at FROM volna_members WHERE id=?),(SELECT created_at FROM volna_profiles WHERE account_id=?)) AS at')
+    .bind(accountId,accountId).first()).catch(()=>null);
+  return row?.at||0;
+}
 async function listenerSnapshot(db,account,ownerId,includeRank=true) {
   const row=await listenerView(db).prepare(
     'SELECT nickname,avatar_key,listening_ms,repeat_ms,hours_notice,handle,bio,banner_key,pinned_json,style_json FROM volna_listener_profiles WHERE account_id=?'
   ).bind(account.id).first();
-  const [premium,ranking,badges,followers,releases]=await Promise.all([
+  const [premium,ranking,badges,followers,releases,joined]=await Promise.all([
     premiumState(db,account.id),
     includeRank?listenerRank(db,account.id,ownerId,rankedTime(row)).catch(()=>({rank:null,ranked:0})):null,
     profileBadges(db,account.id,ownerId,account.admin),
     includeRank?listenerFollowState(db,account.id,account.id,ownerId):null,
-    includeRank?releasedTracks(db,account.id,account):null
+    includeRank?releasedTracks(db,account.id,account):null,
+    includeRank?joinedAt(db,account.id):null
   ]);
   return accessReply({
     accountId:account.id,
@@ -186,6 +193,7 @@ async function listenerSnapshot(db,account,ownerId,includeRank=true) {
     banner:bannerLink(row?.banner_key),
     pinned:pinnedTracks(row?.pinned_json),
     ...(releases?{releases}:{}),
+    ...(includeRank?{joinedAt:joined}:{}),
     ...ranking,
     ...(followers?{followerCount:followers.followerCount}:{}),
     premium:premium.active,
@@ -719,13 +727,13 @@ async function personProfile(request,url,db,account,ownerId) {
   const [privacy,relation]=await Promise.all([privacyOf(db,row.account_id),relationOf(db,account.id,row.account_id)]);
   // Кто тебя заблокировал, того профиль не открывается. Владельцу сайта он нужен для управления.
   if(relation.blockedMe && !account.admin)return accessReply({error:'not_found'},404);
-  const [badges,followers,rank,look,releases]=await Promise.all([
+  const [badges,followers,rank,look,releases,joined]=await Promise.all([
     profileBadges(db,row.account_id,ownerId,!!account.admin),listenerFollowState(db,row.account_id,account.id,ownerId),
     listenerRank(db,row.account_id,ownerId,rankedTime(row)),premiumLook(db,row.account_id,!!account.admin),
-    releasedTracks(db,row.account_id,account)
+    releasedTracks(db,row.account_id,account),joinedAt(db,row.account_id)
   ]);
   return accessReply({...await personCard(row),banner:bannerLink(row.banner_key),pinned:pinnedTracks(row.pinned_json),releases,
-    listeningMs:row.listening_ms||0,self:row.account_id===account.id,...rank,...followers,
+    listeningMs:row.listening_ms||0,joinedAt:joined,self:row.account_id===account.id,...rank,...followers,
     blocked:relation.blocked,avatarHidden:relation.avatarHidden,
     followersVisible:row.account_id===account.id || (privacy.followers==='all' && !relation.blockedMe),
     ...badges,...look});

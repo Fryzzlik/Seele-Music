@@ -8,6 +8,7 @@ const origin='https://ongaku.test';
 const call=(path,body)=>handler.fetch(new Request(origin+path,body?{method:'POST',headers:{'Content-Type':'application/json',Origin:origin,
   'oai-authenticated-user-id':'owner-test'},body:JSON.stringify(body)}:{headers:{'oai-authenticated-user-id':'owner-test'}}),env);
 const jpeg=btoa(String.fromCharCode(0xff,0xd8,0xff,0xe0,1,2,3,4,5,6,0xff,0xd9));
+env.DB.prepare('INSERT OR IGNORE INTO volna_profiles (account_id,created_at) VALUES (?,?)').bind('owner-test',5).run();
 let me=await (await call('/api/profile')).json();
 assert.equal(me.handle,'');
 assert.equal(me.seeleFounder,true);
@@ -35,6 +36,8 @@ for(const query of ['/user/lexa_beats','https://seele-music.cc/user/@lexa_beats/
 const friend=await (await call('/api/people/lexa_beats')).json();
 assert.equal(friend.nickname,'Лёха'); assert.equal(friend.self,false);
 assert.equal(friend.seeleFounder,false);
+assert.ok(Math.abs(friend.joinedAt-Date.now())<60000,'дата регистрации видна в чужом профиле');
+assert.ok((await (await call('/api/profile')).json()).joinedAt>0,'и в своём, даже у владельца');
 env.DB.prepare('INSERT INTO seele_founders (account_id) VALUES (?)').bind('m1').run();
 assert.equal((await (await call('/api/people/lexa_beats')).json()).seeleFounder,true);
 env.DB.prepare('DELETE FROM seele_founders WHERE account_id=?').bind('m1').run();
@@ -81,6 +84,7 @@ const summary=await call('/api/profile?summary=1');
 assert.equal(summary.headers.get('Cache-Control'),'private, no-store');
 const {rank,ranked,followerCount,releases,serverTime,...fullProfile}=me;
 const {serverTime:summaryTime,...shortProfile}=await summary.json();
+assert.equal('joinedAt' in shortProfile,false);delete fullProfile.joinedAt;
 assert.deepEqual(shortProfile,fullProfile);
 assert.ok(summaryTime>=serverTime);
 assert.equal((await (await call('/api/people/lexa_beats')).json()).rank,1);

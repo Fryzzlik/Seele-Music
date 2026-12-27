@@ -45,6 +45,8 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     holder.style.backgroundImage=ok?'url("'+path+'")':'';
     holder.classList.toggle('empty',!ok);
   }
+  // Дата регистрации: дд/мм/гггг.
+  const joinedText=at=>{const day=new Date(at);return [day.getDate(),day.getMonth()+1,day.getFullYear()].map(part=>String(part).padStart(2,'0')).join('/');};
   // Shared layout for my profile and other people's profiles.
   function profileShell(person,self) {
     const look=activeLook(person);
@@ -56,6 +58,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       (self || person.followersVisible?'<button type="button" class="person-followers" title="Посмотреть подписчиков"><span>Подписчики</span> <b>'+followerNumber(person.followerCount)+'</b></button>':
         '<p class="person-followers"><span>Подписчики</span> <b>'+followerNumber(person.followerCount)+'</b></p>')+
       '<small class="person-time">Слушает Seele · '+durationText(person.listeningMs||0)+'</small>'+
+      (person.joinedAt?'<small class="person-time">С нами с '+joinedText(person.joinedAt)+'</small>':'')+
       '<button type="button" class="person-rank'+(person.rank&&person.rank<=3?' top':'')+'" data-view="leaders">'+icon('activity')+
       (person.rank?'<b>#'+person.rank+'</b><span>место из '+person.ranked+' в таблице лидеров</span>':'<span>'+(self?person.rankHidden?'Ты скрыт из таблицы лидеров':'Включи музыку, чтобы попасть в таблицу лидеров':'Пока нет в таблице лидеров')+'</span>')+
       '</button></div>'+
