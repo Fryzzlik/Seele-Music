@@ -514,7 +514,7 @@ OLED-чёрный|OLED black|OLED-Schwarz
 Неверная почта или пароль.|Wrong email or password.|Falsche E-Mail oder falsches Passwort.
 Не удалось войти через Google. Попробуй ещё раз.|Couldn’t sign in with Google. Please try again.|Anmeldung mit Google fehlgeschlagen. Versuch es noch einmal.
 Вход по кодам отключён. Войди через Google или почту.|Sign-in with codes is turned off. Sign in with Google or email.|Die Anmeldung per Code ist deaktiviert. Melde dich mit Google oder E-Mail an.
-Подтверждай, только если ты сам только что нажал «Войти через Google» в приложении Seele на этом телефоне. Если ссылку тебе прислали — не нажимай: так у тебя хотят забрать аккаунт.|Only confirm if you just tapped "Sign in with Google" in the Seele app on this phone yourself. If someone sent you this link, do not tap: they are trying to take over your account.|Bestätige nur, wenn du gerade selbst in der Seele-App auf diesem Handy „Mit Google anmelden“ getippt hast. Wenn dir jemand diesen Link geschickt hat, tippe nicht: Man will dein Konto übernehmen.
+Подтверждай, только если ты сам только что нажал «Войти через Google» в приложении Seele на этом устройстве. Если ссылку тебе прислали — не нажимай: так у тебя хотят забрать аккаунт.|Only confirm if you just tapped "Sign in with Google" in the Seele app on this device yourself. If someone sent you this link, do not tap: they are trying to take over your account.|Bestätige nur, wenn du gerade selbst in der Seele-App auf diesem Gerät „Mit Google anmelden“ getippt hast. Wenn dir jemand diesen Link geschickt hat, tippe nicht: Man will dein Konto übernehmen.
 Готово! Вернись в приложение Seele — вход произойдёт сам.|Done! Go back to the Seele app — you’ll be signed in automatically.|Fertig! Kehre zur Seele-App zurück — die Anmeldung erfolgt automatisch.
 Ждём вход через Google в браузере…|Waiting for Google sign-in in the browser…|Warte auf die Google-Anmeldung im Browser…
 Войти через Google|Sign in with Google|Mit Google anmelden
@@ -885,7 +885,7 @@ Premium забран|Premium revoked|Premium entzogen
 Чистое золото|Pure gold|Reines Gold
 Вход|Sign in|Anmelden
 Вход в приложение Seele|Sign in to the Seele app|Anmeldung in der Seele-App
-Войди ниже, а потом подтверди вход в приложении на этом телефоне.|Sign in below, then confirm the sign-in in the app on this phone.|Melde dich unten an und bestätige dann die Anmeldung in der App auf diesem Handy.
+Войди ниже, а потом подтверди вход в приложении на этом устройстве.|Sign in below, then confirm the sign-in in the app on this device.|Melde dich unten an und bestätige dann die Anmeldung in der App auf diesem Gerät.
 Подтвердить вход в приложении|Confirm sign-in in the app|Anmeldung in der App bestätigen
 Вход в Seele|Sign in to Seele|Bei Seele anmelden
 Войди через Google или по почте. Нет аккаунта — он создастся сразу.|Sign in with Google or email. No account? One will be created right away.|Melde dich mit Google oder E-Mail an. Kein Konto? Es wird sofort erstellt.
@@ -939,7 +939,7 @@ Spotify без Premium, все лайки:|Spotify without Premium, all likes:|S
 В плеере Spotify эффекты звука не работают|Sound effects don’t work in the Spotify player|Im Spotify-Player funktionieren keine Soundeffekte
 Прозрачность дока|Dock transparency|Dock-Transparenz
 Прозрачность плеера|Player transparency|Player-Transparenz
-Эта почта зарегистрирована через Google. Нажми «Войти через Google».|This email is registered with Google. Press “Sign in with Google”.|Diese E-Mail ist über Google registriert. Tippe auf „Mit Google anmelden“.
+Эта почта зарегистрирована через Google. Нажми «Войти через Google» выше или «Забыл пароль?», чтобы задать пароль.|This email is registered with Google. Press “Sign in with Google” above or “Forgot password?” to set a password.|Diese E-Mail ist über Google registriert. Tippe oben auf „Mit Google anmelden“ oder auf „Passwort vergessen?“, um ein Passwort festzulegen.
 Показать ещё (|Show more (|Mehr anzeigen (
 Если музыка или сайт плохо открываются из России, включи бесплатный DNS Comss.one. Он помогает обходить блокировки некоторых сервисов.|If music or the site loads poorly from Russia, turn on the free Comss.one DNS. It helps get around blocks on some services.|Wenn Musik oder die Seite aus Russland schlecht laden, aktiviere das kostenlose Comss.one-DNS. Es hilft, Sperren einiger Dienste zu umgehen.
 Включить DNS|Turn on DNS|DNS einschalten
@@ -1689,3 +1689,4 @@ Premium навсегда|Premium forever|Premium für immer
 Скачать Seele 4.16 для Android|Download Seele 4.16 for Android|Seele 4.16 für Android herunterladen
 Скачать Seele 5.2.8 для Windows|Download Seele 5.2.8 for Windows|Seele 5.2.8 für Windows herunterladen
 Если Seele тормозит: меньше размытия и движения|If Seele is slow: less blur and motion|Wenn Seele ruckelt: weniger Unschärfe und Bewegung
+Кнопка Google не загрузилась. Обнови страницу или задай пароль через «Забыл пароль?».|The Google button did not load. Refresh the page or set a password with “Forgot password?”.|Die Google-Taste wurde nicht geladen. Lade die Seite neu oder lege über „Passwort vergessen?“ ein Passwort fest.

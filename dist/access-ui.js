@@ -28,7 +28,7 @@ const errors={
   wrong_password:'Неверная почта или пароль.',
   reset_unknown:'Аккаунт с такой почтой не найден. Проверь адрес или зарегистрируйся.',
   credentials_changed:'Данные аккаунта только что изменились. Начни заново.',
-  google_account:'Эта почта зарегистрирована через Google. Нажми «Войти через Google».',
+  google_account:'Эта почта зарегистрирована через Google. Нажми «Войти через Google» выше или «Забыл пароль?», чтобы задать пароль.',
   google_failed:'Не удалось войти через Google. Попробуй ещё раз.',
   codes_disabled:'Вход по кодам отключён. Войди через Google или почту.'
 };
@@ -180,7 +180,9 @@ if(passwordForm) {
   });
   // The app sends its sign-in request to the system browser and redeems the confirmed pair.
   const iosApp=/\bSeeleIOS\//.test(navigator.userAgent);
-  const webView=iosApp || /; wv\)|Version\/[\d.]+ Chrome\/[\d.]+ Mobile/.test(navigator.userAgent) && /Android/.test(navigator.userAgent);
+  // Окно Google внутри приложения для Windows не работает: вход идёт через обычный браузер, как на телефоне.
+  const windowsApp=!!window.seeleDesktop || /\bSeeleDesktop\//.test(navigator.userAgent);
+  const webView=iosApp || windowsApp || /; wv\)|Version\/[\d.]+ Chrome\/[\d.]+ Mobile/.test(navigator.userAgent) && /Android/.test(navigator.userAgent);
   const params=new URLSearchParams(location.search);
   const pair=params.get('app_pair');
   const pairing=/^[a-f0-9]{48}$/.test(pair||'') && !webView;
@@ -220,7 +222,7 @@ if(passwordForm) {
     $('app-pair').hidden=false;
     document.querySelector('.login-title').hidden=true;
     if($('app-pair').dataset.signedIn) {
-      $('app-pair-text').textContent='Подтверждай, только если ты сам только что нажал «Войти через Google» в приложении Seele на этом телефоне. Если ссылку тебе прислали — не нажимай: так у тебя хотят забрать аккаунт.';
+      $('app-pair-text').textContent='Подтверждай, только если ты сам только что нажал «Войти через Google» в приложении Seele на этом устройстве. Если ссылку тебе прислали — не нажимай: так у тебя хотят забрать аккаунт.';
       $('app-pair-confirm').hidden=false;
       for(const node of document.querySelectorAll('.google-area,.auth-divider,.auth-tabs,#password-auth'))node.remove();
       $('app-pair-confirm').addEventListener('click',async()=>{
@@ -282,6 +284,10 @@ if(passwordForm) {
     const script=document.createElement('script');
     script.src='https://accounts.google.com/gsi/client';
     script.async=true;
+    script.onerror=()=>{
+      $('google-webview').hidden=false;
+      $('google-webview').textContent='Кнопка Google не загрузилась. Обнови страницу или задай пароль через «Забыл пароль?».';
+    };
     script.onload=()=>{
       google.accounts.id.initialize({client_id:config.google,ux_mode:'popup',callback:async({credential})=>{
         message($('login-error'));
