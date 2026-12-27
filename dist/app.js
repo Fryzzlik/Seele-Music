@@ -1139,8 +1139,8 @@ function playlistMenuRows(playlist) {
   const id='data-playlist="'+esc(playlist.id)+'"';
   const tracks=visibleTracks(playlist.tracks), likes=new Set(visibleTracks(data.likes).map(trackKey));
   const allLiked=tracks.length>0 && tracks.every(track=>likes.has(trackKey(track)));
-  // Публикацию ставим первой и выделяем: среди остальных строк её не замечали.
-  return (offlineMode || playlist.published?'':sheetRow('link','Сделать публичным','Появится в поиске у всех','publish-playlist',id+' data-accent'))+
+  // Публикацию ставим первой: среди остальных строк её не замечали.
+  return (offlineMode || playlist.published?'':sheetRow('link','Сделать публичным','Появится в поиске у всех','publish-playlist',id))+
     (tracks.length?sheetRow('heart',allLiked?'Убрать лайки с треков':'Лайкнуть все','','toggle-collection-likes',id+' aria-pressed="'+allLiked+'"'):'')+
     (!offlineMode && playlist.tracks.some(canDownload)?sheetRow('download','Скачать треки','Сохранить в «Мои файлы»','download-collection',id):'')+
     (tracks.length?sheetRow('list-music','Скопировать список','','copy-playlist',id):'')+
