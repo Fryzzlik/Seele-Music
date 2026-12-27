@@ -3627,9 +3627,20 @@ $('#source').addEventListener('change',event => {
 });
 
 
+// Меню или окно закрылось и тут же открывается следующее. Обрываем анимацию закрытия, иначе затемнение сзади
+// проигрывается дважды и моргает. Если сзади уже было темно, оставляем как есть, без повторного затемнения.
+function clearDialog() {
+  const dark=!dialog.classList.contains('menu-dialog') && Number(getComputedStyle(dialog,'::backdrop').opacity)>.3;
+  if (dialog.open) dialog.close();
+  dialog.classList.add('reopening');
+  void getComputedStyle(dialog).display;
+  void getComputedStyle(dialog,'::backdrop').display;
+  dialog.classList.remove('reopening');
+  dialog.classList.toggle('keep-shade',dark);
+}
 let sheetTimer;
 function modal(title,body) {
-  if (dialog.open) dialog.close();
+  clearDialog();
   clearTimeout(sheetTimer);
   dialog.classList.remove('sheet-dialog','menu-dialog','update-dialog');
   dialog.innerHTML = '<div class="dialog-top"><h2>' + esc(title) + '</h2><button class="icon-button soft" data-action="close-dialog" aria-label="Закрыть">' +
@@ -4176,7 +4187,7 @@ function trackMenu(track,playlist) {
   const openLabel=source==='spotify'?'Слушать в Spotify':source==='soundcloud'?'Слушать в SoundCloud':source==='youtube'?'Смотреть на YouTube':'Открыть на платформе';
   const isLiked=likeIndex(track)>=0;
   const art=artUrl(track.cover);
-  if (dialog.open) dialog.close();
+  clearDialog();
   dialog.innerHTML='<div class="track-sheet"><div class="sheet-hero"'+(art?' style="--sheet-art:url(&quot;'+esc(art)+'&quot;)"':'')+'>'+
     '<button class="icon-button soft sheet-close" data-action="close-dialog" aria-label="Закрыть">'+icon('x')+'</button>'+
     '<div class="sheet-title"><strong>'+esc(track.title||'Без названия')+'</strong><span>'+artistText(track)+'</span><small class="sheet-heard" hidden></small></div></div>'+

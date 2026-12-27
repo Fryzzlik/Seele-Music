@@ -122,6 +122,8 @@
     transition: opacity 230ms ease, display 260ms allow-discrete, overlay 260ms allow-discrete;
   }
   :root[data-animate="on"] .dialog:not([open])::backdrop { opacity: 0; }
+  :root[data-animate="on"] .dialog.reopening, :root[data-animate="on"] .dialog.reopening::backdrop { transition: none; }
+  :root[data-animate="on"] .dialog.keep-shade[open]::backdrop { animation: none; }
   /* Новое содержимое в уже открытом окне. */
   @media (min-width: 821px) { :root[data-animate="on"] .dialog[open] > * { animation: overlay-in 240ms ease-out backwards; } }
 
