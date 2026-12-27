@@ -113,8 +113,9 @@ const subscriptionEnd=subscription=>1000*(subscription?.current_period_end||
   Math.max(0,...(subscription?.items?.data||[]).map(item=>item.current_period_end||0)));
 const subscriptionPlan=subscription=>subscription?.items?.data?.[0]?.price?.recurring?.interval==='year'?'year':'month';
 
+// Номер аккаунта выглядит как member:…, поэтому двоеточие разрешено.
 async function saveSubscription(db,accountId,subscription,customer) {
-  if(!accountId || !/^[A-Za-z0-9_-]{1,80}$/.test(accountId))return;
+  if(!accountId || !/^[A-Za-z0-9_:-]{1,80}$/.test(accountId))return;
   const status=String(subscription?.status||'');
   const live=['active','trialing','past_due'].includes(status);
   const until=live?subscriptionEnd(subscription):(status==='canceled'||status==='unpaid'||status==='incomplete_expired'

@@ -17,8 +17,11 @@ globalThis.fetch=async(input,init={})=>{
   if(u.pathname==='/v1/checkout/sessions')return Response.json({id:'cs_1',url:'https://checkout.stripe.com/c/pay/cs_1'});
   if(u.pathname==='/v1/subscriptions/sub_1')return Response.json({id:'sub_1',status:'active',metadata:{account_id:'owner-test'},
     items:{data:[{current_period_end:periodEnd,price:{recurring:{interval:'year'}}}]}});
+  if(u.pathname==='/v1/subscriptions/sub_2')return Response.json({id:'sub_2',status:'active',metadata:{account_id:buyer},
+    items:{data:[{current_period_end:periodEnd+30*86400,price:{recurring:{interval:'month'}}}]}});
   return new Response('{}',{status:404});
 };
+const buyer='member:11111111-1111-4111-8111-111111111111';
 const hook=(event,{sign=true,time=Math.floor(Date.now()/1000)}={})=>{
   const body=JSON.stringify(event);
   const sig=createHmac('sha256',secret).update(time+'.'+body).digest('hex');
@@ -131,4 +134,27 @@ await call('/api/premium/grant',{accountId:me.accountId,person:'bulk_fixture',da
 assert.equal((await (await call('/api/people/bulk_fixture')).json()).premium,false);
 env.DB.prepare('UPDATE volna_premium SET bulk_until_at=? WHERE account_id=?').bind(Date.now()-1000,'member:bulk').run();
 assert.equal((await (await call('/api/people/bulk_fixture')).json()).premium,false);
+// Обычный человек (не владелец): в номере аккаунта есть двоеточие, оплата должна дойти до него
+{
+  added.bind(buyer,'Покупатель',Date.now(),null).run();
+  env.DB.prepare('INSERT INTO volna_listener_profiles (account_id,nickname,handle) VALUES (?,?,?)').bind(buyer,'Покупатель','buyer').run();
+  await call(bulkPath,{days:7});
+  const premium=async()=>(await (await call('/api/people/buyer')).json()).premium, row=()=>env.DB.prepare('SELECT * FROM volna_premium WHERE account_id=?').bind(buyer).first();
+  const sub={id:'sub_2',status:'active',customer:'cus_2',metadata:{account_id:buyer},items:{data:[{current_period_end:periodEnd,price:{recurring:{interval:'month'}}}]}};
+  // Так же восстанавливается старая оплата, которая раньше потерялась: Stripe присылает «подписка изменилась».
+  assert.equal((await hook({id:'evt_m1',type:'customer.subscription.updated',data:{object:sub}})).status,200);
+  assert.equal(row().stripe_subscription,'sub_2');assert.equal(row().stripe_customer,'cus_2');assert.equal(row().until_at,periodEnd*1000);
+  assert.equal(await premium(),true);
+  assert.equal((await hook({id:'evt_m2',type:'invoice.paid',data:{object:{subscription:'sub_2',customer:'cus_2'}}})).status,200);
+  assert.equal(row().until_at,(periodEnd+30*86400)*1000,'продление');
+  env.DB.prepare('UPDATE volna_premium SET bulk_until_at=0 WHERE account_id=?').bind(buyer).run();
+  assert.equal(await premium(),true);
+  // Отмена в конце срока: доступ остаётся; когда срок вышел, Premium выключается.
+  await hook({id:'evt_m3',type:'customer.subscription.updated',data:{object:{...sub,cancel_at_period_end:true}}});
+  assert.equal(await premium(),true);
+  await hook({id:'evt_m4',type:'customer.subscription.deleted',data:{object:{...sub,status:'canceled'}}});
+  assert.equal(await premium(),false);
+  await hook({id:'evt_m5',type:'checkout.session.completed',data:{object:{mode:'subscription',subscription:'sub_2',customer:'cus_2',client_reference_id:buyer}}});
+  assert.equal(await premium(),true,'новая покупка');
+}
 console.log('premium ok');
