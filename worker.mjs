@@ -114,6 +114,7 @@ const seeleApp = {
         if(path==='/api/account/playlists' || path.startsWith('/api/account/playlists/'))return await accountPlaylists(request,url,env.DB,account);
         if(path.startsWith('/api/community/'))return await communityApi(request,url,env.DB,account,env.VOLNA_INVITE_SECRET,env.VOLNA_OWNER_ID);
         if(path==='/api/devices/socket')return await deviceSocket(request,url,env,account);
+        if(path.startsWith('/api/chat/group/'))return await chatPicture(request,url,env,account);
         if(path==='/api/chat/socket')return await chatSocket(request,url,env,account);
         if(path==='/api/rooms' || path==='/api/rooms/socket')return await roomsApi(request,url,env,account);
         if(path==='/api/premium')return await premiumStatus(request,env,account);

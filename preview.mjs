@@ -86,6 +86,8 @@ if (import.meta.main) {
       const requested = new URL(req.url,origin);
       url.pathname=requested.pathname;
       url.search=requested.search;
+      const guest=/(?:^|;\s*)preview_as=([^;]+)/.exec(req.headers.cookie||'')?.[1];
+      env.CHAT={idFromName:()=>'',get:()=>({fetch:async request=>(await getChatHub()).fetch(new Request(request.url,{headers:{'X-Chat-Member':guest?'preview:'+decodeURIComponent(guest).slice(0,40):env.VOLNA_OWNER_ID}}))})};
       const response = await handler.fetch(new Request(url,options),env);
       res.writeHead(response.status,Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));

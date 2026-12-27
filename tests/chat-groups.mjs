@@ -92,6 +92,24 @@ await say(ben.s,{type:'share',with:id,pub:ben.keys.pub,items:[{id:old.id,at:old.
 await say(ben.s,{type:'history',with:id});
 assert.equal(await openGroup(ben.s.last('history').messages.find(entry=>entry.id===old.id),fresh),'секрет группы');
 
+// Картинка: ставит создатель, видят только участники
+const jpeg=btoa('\xff\xd8\xff'+'x'.repeat(300)+'\xff\xd9');
+await say(ben.s,{type:'group-photo',id,photo:jpeg});
+assert.equal(ben.s.last('error').error,'not_group_owner');
+await say(ann.s,{type:'group-photo',id,photo:btoa('<svg onload=alert(1)>')});
+assert.equal(ann.s.last('error').error,'bad_photo');
+await say(ann.s,{type:'group-photo',id,photo:jpeg});
+const link=ben.s.last('group').group.avatar;
+assert.match(link,/^\/api\/chat\/group\/[0-9a-f]{16}\/[0-9a-f]{16}$/);
+assert.equal(ben.s.last('gm').thread.avatar,link);
+const picture=who=>hub.fetch(new Request('https://chat/picture/'+id.slice(6),{headers:{'X-Chat-Member':who.id}}));
+assert.equal((await picture(ben)).headers.get('Content-Type'),'image/jpeg');
+assert.equal((await (await picture(ben)).arrayBuffer()).byteLength,305);
+assert.equal((await picture(eve)).status,404,'посторонний картинку не увидит');
+await say(ann.s,{type:'group-photo',id,photo:null});
+assert.equal(ben.s.last('group').group.avatar,null);
+assert.equal((await picture(ben)).status,404);
+await say(ann.s,{type:'group-photo',id,photo:jpeg});
 // Права создателя
 await say(ben.s,{type:'group-kick',id,who:cat.id});
 assert.equal(ben.s.last('error').error,'not_group_owner');

@@ -2,6 +2,7 @@
 // Общий чат — только текст. Личные сообщения шифруются здесь, в браузере (см. chat-crypto.js), сервер видит только шифр.
 import {icon, iconPaths, escape as esc} from './ui.js?v=50';
 import {createNotices} from './notify.js';
+import {pickGroupPhoto} from './group-photo.js';
 import {createDeviceKeys, sealMessage, openMessage, sealGroup, openGroup, groupSecret, safetyCode} from './chat-crypto-3.js';
 import {badge} from './premium-ui-203.js';
 
@@ -11,11 +12,15 @@ Object.assign(iconPaths, {
   'block':'<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>',
   'trash':'<path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/>',
   'users':'<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 7 0 0 1 14 0v1M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.4A7 7 0 0 1 22 20"/>',
+  'camera':'<path d="M4 8h3.5L9 5.5h6L16.5 8H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3.5"/>',
   'headphones':'<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="6.5" rx="2"/><rect x="16.5" y="14" width="4.5" height="6.5" rx="2"/>',
   'archive':'<path d="M4 9h16v11H4ZM3 4h18v5H3Zm7 9h4"/>',
 });
-const timeOf = at => { try { return new Date(at).toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'}); } catch { return ''; } };
-const dayOf = at => { try { return new Date(at).toLocaleDateString('ru-RU', {day: 'numeric', month: 'short'}); } catch { return ''; } };
+// Готовый форматировщик в десятки раз быстрее, чем toLocaleTimeString для каждого сообщения.
+const clock = new Intl.DateTimeFormat('ru-RU', {hour: '2-digit', minute: '2-digit'});
+const timeOf = at => { try { return clock.format(new Date(at)); } catch { return ''; } };
+const calendar = new Intl.DateTimeFormat('ru-RU', {day: 'numeric', month: 'short'});
+const dayOf = at => { try { return calendar.format(new Date(at)); } catch { return ''; } };
 const daysAgo = at => Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400000);
 const dayTitle = at => daysAgo(at) === 0 ? 'Сегодня' : daysAgo(at) === 1 ? 'Вчера' : dayOf(at);
 // В списке чатов: сегодня — время, раньше — дата.
@@ -31,6 +36,7 @@ const errors = {
   group_name: 'Напиши название группы',
   many_groups: 'У тебя слишком много групп',
   no_group: 'Ты больше не состоишь в этой группе',
+  bad_photo: 'Выбери картинку до 12 МБ, которую поддерживает браузер.',
   not_group_owner: 'Это может только создатель группы',
 };
 const isGroup = id => String(id || '').startsWith('group:');
@@ -38,7 +44,7 @@ const isGroup = id => String(id || '').startsWith('group:');
 const invitePattern = /^🎧 (.{1,60}) · ([A-Z2-9]{4})-([A-Z2-9]{4})$/u;
 const inviteOf = text => { const found = invitePattern.exec(text || ''); return found ? {name: found[1], code: (found[2] + found[3]).toLowerCase()} : null; };
 const inviteText = room => '🎧 ' + (String(room.name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Seele') + ' · ' + room.code.toUpperCase().replace(/^(.{4})/, '$1-');
-const groupEvents = {created: 'создаёт группу', added: 'добавляет в группу', joined: 'вступает в группу', kicked: 'убирает из группы', renamed: 'меняет название группы на', left: 'выходит из группы'};
+const groupEvents = {created: 'создаёт группу', added: 'добавляет в группу', joined: 'вступает в группу', kicked: 'убирает из группы', renamed: 'меняет название группы на', photo: 'меняет картинку группы', unphoto: 'убирает картинку группы', left: 'выходит из группы'};
 
 // Ключи устройства лежат в IndexedDB браузера. Закрытый ключ нельзя прочитать даже коду сайта.
 function keyStore() {
@@ -87,6 +93,9 @@ export function createChat({toast, changed, visible, room = () => null, join = (
   // groups — состав открытых групп, pane — страница внутри группы ('info'), pick — выбор людей для новой или своей группы.
   const groups = {}, intents = new Map(), invited = new Set();
   let pane = '', pick = null, awaiting = null;
+  // Сколько последних сообщений показано. Остальные добавляются, когда листают вверх: все сразу телефон рисует слишком долго.
+  const page = 40;
+  let shown = page;
   let socket = null, retry = 0, retryTimer = 0, pingTimer = 0, started = false;
   let me = '', admin = false, banned = false, online = 0, connected = false;
   let global = [], globalUnread = 0, menu = '';
@@ -104,11 +113,11 @@ export function createChat({toast, changed, visible, room = () => null, join = (
   }
   let query = '', found = [], searching = false, searchTimer = 0, searchToken = 0;
   // Поиск людей по нику или @юзернейму — тот же поиск, что на странице «Поиск».
-  function search(value) {
+  function search(value, quiet = false) {
     query = String(value || '').slice(0, 40);
     clearTimeout(searchTimer);
     const text = query.trim();
-    if (!text) { found = []; searching = false; changed(); return; }
+    if (!text) { found = []; searching = false; if (!quiet) changed(); return; }
     searching = true;
     const token = ++searchToken;
     searchTimer = setTimeout(async () => {
@@ -236,6 +245,7 @@ export function createChat({toast, changed, visible, room = () => null, join = (
         if (message.message.from === me) delivered(message.message.cid);
         if (global.some(entry => entry.id === message.message.id)) { changed(); break; }
         global.push(message.message);
+        shown++;
         if (global.length > 200) global.splice(0, global.length - 200);
         if (message.message.from !== me && !blocked.includes(message.message.from) && !visible('global')) globalUnread++;
         changed();
@@ -246,6 +256,7 @@ export function createChat({toast, changed, visible, room = () => null, join = (
         break;
       case 'banned': banned = true; toast(errors.banned); changed(); break;
       case 'error': {
+        if (pick) pick.sent = 0;
         toast(errors[message.error] || 'Не получилось');
         if (message.dm && lastDirect?.to === message.dm && open?.id === message.dm) {
           const field = document.querySelector('#room-panel [name="dm-message"]');
@@ -268,7 +279,7 @@ export function createChat({toast, changed, visible, room = () => null, join = (
         const group = message.group;
         groups[group.id] = group;
         if (open?.id === group.id) open.name = group.name;
-        if (threads[group.id]) Object.assign(threads[group.id], {name: group.name, people: group.people.filter(person => !person.pending).length});
+        if (threads[group.id]) Object.assign(threads[group.id], {name: group.name, avatar: group.avatar || null, people: group.people.filter(person => !person.pending).length});
         changed();
         break;
       }
@@ -333,7 +344,7 @@ export function createChat({toast, changed, visible, room = () => null, join = (
       case 'gm': {
         const entry = message.message, group = entry.to;
         if (open?.id === group) {
-          history.push(await decrypt(entry));
+          history.push(await decrypt(entry)); shown++;
           if (history.length > 120) history.splice(0, history.length - 120);
         }
         threads[group] = message.thread;
@@ -350,7 +361,7 @@ export function createChat({toast, changed, visible, room = () => null, join = (
         const entry = message.message;
         const other = entry.from === me ? entry.to : entry.from;
         if (open?.id === other) {
-          history.push(await decrypt(entry));
+          history.push(await decrypt(entry)); shown++;
           if (history.length > 120) history.splice(0, history.length - 120);
         }
         // Счётчик и состояние переписки присылает сервер: он знает про архив, запросы и заглушённых.
@@ -474,7 +485,7 @@ export function createChat({toast, changed, visible, room = () => null, join = (
     if (!person?.id || person.id === me) return;
     open = {id: person.id, name: person.name || threads[person.id]?.name || '', avatar: person.avatar || threads[person.id]?.avatar || null, marks: person.marks};
     const asked = isGroup(person.id) && threads[person.id]?.request;
-    pane = ''; pick = null;
+    pane = ''; pick = null; shown = page;
     history = []; loadingHistory = !asked; code = ''; waiting = []; rowMenu = sure = ''; talkMenu = false;
     if (threads[person.id]) threads[person.id].unread = 0;
     notices.clear(person.id);
@@ -698,7 +709,7 @@ export function createChat({toast, changed, visible, room = () => null, join = (
     globalUnread = 0; pulled = false; rowMenu = '';
     let day = '', before = null;
     // Сообщения тех, кого ты заблокировал, в общем чате не показываем.
-    const lines = global.filter(entry => !blocked.includes(entry.from)).map(entry => {
+    const lines = global.filter(entry => !blocked.includes(entry.from)).slice(-shown).map(entry => {
       const mine = entry.from === me;
       const date = dayTitle(entry.at);
       const divider = date !== day ? '<p class="room-day">' + esc(date) + '</p>' : '';
@@ -740,7 +751,7 @@ export function createChat({toast, changed, visible, room = () => null, join = (
   }
   const slideView = () => slide ? ' data-slide="' + slide.way + '" data-slide-what="' + slide.what + '" style="--passed:-' + Math.round(performance.now() - slide.at) + 'ms"' : '';
   function directView() {
-    if (pick) { moveTo('pick', open ? 5 : 2.5); return pickView(); }
+    if (pick) { moveTo(pick.step || 'pick', (open ? 5 : 2.5) + (pick.step ? .2 : 0)); return pick.step ? photoView() : pickView(); }
     if (open && pane === 'info' && groups[open.id]) { moveTo('info', 4); return groupInfoView(groups[open.id]); }
     if (open) { moveTo('talk:' + open.id, 3); return conversationView(); }
     const all = Object.entries(threads).sort((a, b) => b[1].at - a[1].at);
@@ -784,7 +795,17 @@ export function createChat({toast, changed, visible, room = () => null, join = (
       (undo ? undoBar() : '');
   }
   // У группы вместо буквы — значок с людьми.
-  const face = (id, person) => isGroup(id) ? '<span class="room-avatar room-group-face" style="--hue:' + hueOf(person?.name) + '">' + icon('users') + '</span>' : avatar(person);
+  const face = (id, person) => isGroup(id) ? '<span class="room-avatar room-group-face" style="--hue:' + hueOf(person?.name) + '">' + (person?.avatar ? '<img src="' + esc(person.avatar) + '" alt="" decoding="sync">' : icon('users')) + '</span>' : avatar(person);
+  // Большой круг с картинкой группы: нажатие открывает выбор фото.
+  const photoButton = (name, photo) => '<button type="button" class="room-photo" data-chat="group-photo" aria-label="' + (photo ? 'Сменить картинку' : 'Выбрать картинку') + '">' + face('group:', {name, avatar: photo}) + '<i>' + icon('camera') + '</i></button>';
+  const photoTools = photo => '<div class="room-photo-tools"><button type="button" class="room-secondary small" data-chat="group-photo">' + (photo ? 'Сменить картинку' : 'Выбрать картинку') + '</button>' +
+    (photo ? '<button type="button" class="room-secondary small" data-chat="group-unphoto">Убрать картинку</button>' : '') + '</div>';
+  // Второй шаг создания группы. Картинку можно не выбирать и просто нажать «Далее».
+  const photoView = () => '<header class="room-head">' + backButton('pick-back') + '<div><h2 class="room-dm-title">Картинка группы</h2></div>' + closeButton + '</header>' +
+    '<form id="room-group-form" class="room-group-form" data-room-form="group"></form>' +
+    '<div class="room-photo-step">' + photoButton(pick.name, pick.photo) + '<h3>' + esc(pick.name) + '</h3>' + photoTools(pick.photo) +
+    (pick.photo ? '' : '<p>Картинку можно добавить и потом</p>') + '</div>' +
+    '<button type="submit" form="room-group-form" class="room-primary">Далее</button>';
   const closeButton = '<button class="icon-button soft" data-room="close" aria-label="Закрыть">' + icon('x') + '</button>';
   const backButton = action => '<button class="icon-button soft" data-chat="' + action + '" aria-label="Назад">' + icon('chevron') + '</button>';
   const searchField = (hint = 'Ник или @юзернейм') => '<label class="room-search">' + icon('search') + '<input name="people-search" type="search" placeholder="' + hint + '" autocomplete="off" aria-label="Найти человека" value="' + esc(query) + '"></label>';
@@ -818,15 +839,15 @@ export function createChat({toast, changed, visible, room = () => null, join = (
       own.filter(([id]) => !members.has(id)).map(([id, thread]) => row(avatar(thread), thread.name || 'Слушатель', '', 'data-chat="pick" data-id="' + esc(id) + '"', pick.ids.has(id))).join('') +
       others.map(person => row(avatar({name: person.nickname, avatar: person.avatar}), person.nickname, person.handle ? '@' + esc(person.handle) : '', 'data-chat="pick-key" data-key="' + esc(person.key) + '"', false)).join('');
     return '<header class="room-head">' + backButton('pick-close') + '<div><h2 class="room-dm-title">' + (pick.group ? 'Добавить людей' : 'Новая группа') + '</h2></div>' + closeButton + '</header>' +
-      '<form id="room-group-form" class="room-group-form" data-room-form="group">' + (pick.group ? '' : '<label class="room-field"><span>Название группы</span><input name="group-name" maxlength="40" placeholder="Например, свои люди" autocomplete="off"></label>') + '</form>' +
+      '<form id="room-group-form" class="room-group-form" data-room-form="group">' + (pick.group ? '' : '<label class="room-field"><span>Название группы</span><input name="group-name" maxlength="40" placeholder="Например, свои люди" autocomplete="off" value="' + esc(pick.name || '') + '"></label>') + '</form>' +
       searchField() + '<div class="room-threads">' + (list || nobody()) + '</div>' +
-      '<button type="submit" form="room-group-form" class="room-primary">' + (pick.group ? 'Добавить' : 'Создать группу') + (pick.ids.size ? ' · ' + pick.ids.size : '') + '</button>';
+      '<button type="submit" form="room-group-form" class="room-primary">' + (pick.group ? 'Добавить' : 'Далее') + (pick.ids.size ? ' · ' + pick.ids.size : '') + '</button>';
   }
   function groupInfoView(group) {
     const owner = group.owner === me;
     const people = [...group.people].sort((a, b) => (a.pending ? 1 : 0) - (b.pending ? 1 : 0) || (b.id === group.owner ? 1 : 0) - (a.id === group.owner ? 1 : 0));
-    return '<header class="room-head room-talk-head">' + backButton('group-back') + face(group.id, group) + '<div><h2 class="room-dm-title">' + esc(group.name) + '</h2><p><span>Участников:</span> ' + group.people.filter(person => !person.pending).length + '</p></div>' + closeButton + '</header>' +
-      (owner ? '<form class="room-inline room-group-form" data-room-form="group-title"><input name="group-title" maxlength="40" value="' + esc(group.name) + '" autocomplete="off" aria-label="Название группы"><button type="submit" class="room-secondary">Сохранить</button></form>' : '') +
+    return '<header class="room-head room-talk-head">' + backButton('group-back') + (owner ? '' : face(group.id, group)) + '<div><h2 class="room-dm-title">' + esc(group.name) + '</h2><p><span>Участников:</span> ' + group.people.filter(person => !person.pending).length + '</p></div>' + closeButton + '</header>' +
+      (owner ? '<div class="room-photo-step small">' + photoButton(group.name, group.avatar) + photoTools(group.avatar) + '</div><form class="room-inline room-group-form" data-room-form="group-title"><input name="group-title" maxlength="40" value="' + esc(group.name) + '" autocomplete="off" aria-label="Название группы"><button type="submit" class="room-secondary">Сохранить</button></form>' : '') +
       '<button type="button" class="room-secondary" data-chat="group-add">' + icon('user-plus') + 'Добавить людей</button>' +
       '<div class="room-people-list room-group-people">' + people.map(person => '<div class="room-person">' + avatar(person) + '<span><b>' + esc(person.name) + badge(person) + (person.id === me ? ' <span>(вы)</span>' : '') + '</b><small>' +
         (person.pending ? 'Ещё не ответил на приглашение' : person.id === group.owner ? 'Создатель' : 'Участник') + '</small></span>' +
@@ -839,7 +860,7 @@ export function createChat({toast, changed, visible, room = () => null, join = (
     (mine ? 'Приглашение отправлено' : 'Зовёт слушать вместе') + '</small></span>' + (mine ? '' : '<i>Войти</i>') + '</button>';
   function groupLines() {
     let day = '', before = null;
-    return history.filter(entry => !blocked.includes(entry.from)).map(entry => {
+    return history.filter(entry => !blocked.includes(entry.from)).slice(-shown).map(entry => {
       const date = dayTitle(entry.at), divider = date !== day ? '<p class="room-day">' + esc(date) + '</p>' : '';
       day = date;
       if (entry.system) {
@@ -862,7 +883,7 @@ export function createChat({toast, changed, visible, room = () => null, join = (
     const thread = threads[open.id], group = isGroup(open.id);
     const isBlocked = blocked.includes(open.id);
     let day = '', before = null;
-    const lines = group ? groupLines() : history.map(entry => {
+    const lines = group ? groupLines() : history.slice(-shown).map(entry => {
       const mine = entry.from === me;
       const date = dayTitle(entry.at);
       const divider = date !== day ? '<p class="room-day">' + esc(date) + '</p>' : '';
@@ -878,8 +899,8 @@ export function createChat({toast, changed, visible, room = () => null, join = (
       (group ? thread ? flagButtons(open.id, thread, '<button type="button" data-chat="group-open">' + icon('users') + '<span>Участники</span></button>') : '' :
         thread && !thread.request ? flagButtons(open.id, thread, '<button type="button" data-chat="code">' + icon('shield') + '<span>Код безопасности</span></button>') : '<button type="button" data-chat="code">' + icon('shield') + '<span>Код безопасности</span></button>' + blockButton(open.id)) + '</div>';
     return '<header class="room-head room-talk-head"><button class="icon-button soft" data-chat="back" aria-label="Назад">' + icon('chevron') + '</button>' +
-      (group && !thread?.request ? '<button type="button" class="room-group-open" data-chat="group-open" title="Участники">' + face(open.id, open) + '<span><b class="room-dm-title">' + esc(open.name || 'Группа') + '</b><small><span>Участников:</span> ' + Number(groups[open.id]?.people.filter(person => !person.pending).length || thread?.people || 1) + '</small></span></button>' :
-        face(open.id, open) + '<div><h2 class="room-dm-title">' + esc(open.name || 'Слушатель') + badge(thread || open) + '</h2><p>' + (group ? '' : icon('shield') + '<span>Зашифровано</span>') + '</p></div>') +
+      (group && !thread?.request ? '<button type="button" class="room-group-open" data-chat="group-open" title="Участники">' + face(open.id, thread || open) + '<span><b class="room-dm-title">' + esc(open.name || 'Группа') + '</b><small><span>Участников:</span> ' + Number(groups[open.id]?.people.filter(person => !person.pending).length || thread?.people || 1) + '</small></span></button>' :
+        face(open.id, group && thread || open) + '<div><h2 class="room-dm-title">' + esc(open.name || 'Слушатель') + badge(thread || open) + '</h2><p>' + (group ? '' : icon('shield') + '<span>Зашифровано</span>') + '</p></div>') +
       (isBlocked || thread?.request || thread?.pending ? '' : '<button class="icon-button soft" data-chat="call" aria-label="Слушать вместе" title="Слушать вместе">' + icon(room() && invited.has(open.id + '|' + room().code) ? 'check' : 'headphones') + '</button>') +
       (group && thread?.request ? '' : '<button class="icon-button soft" data-chat="talk-menu" aria-expanded="' + talkMenu + '" aria-label="Ещё" title="Ещё">' + icon('more') + '</button>') +
       '<button class="icon-button soft" data-room="close" aria-label="Закрыть">' + icon('x') + '</button>' + actions + '</header>' +
@@ -906,6 +927,13 @@ export function createChat({toast, changed, visible, room = () => null, join = (
     directUnread: directCount,
     bind, openFromNotice, slideView, dismiss,
     busy: () => busy,
+    moving: () => !!slide && performance.now() - slide.at < slideTime,
+    fewer() { shown = page; },
+    more(section) {
+      if (shown >= (section === 'global' ? global : open && !pane && !pick ? history : []).length) return false;
+      shown += page;
+      return true;
+    },
     // Тот же список на том же месте: после перерисовки прокрутку сохраняем.
     steady: () => !slide,
     left() { busy = false; pulled = false; rowMenu = ''; folder = open ? folder : ''; awaiting = null; if (query) { query = ''; found = []; } },
@@ -952,6 +980,17 @@ export function createChat({toast, changed, visible, room = () => null, join = (
         }
         case 'group-new': pick = {ids: new Map()}; rowMenu = ''; search(''); return 'stay';
         case 'group-add': pick = {group: open.id, ids: new Map()}; search(''); return 'stay';
+        case 'pick-back': pick.step = ''; changed(); return 'stay';
+        case 'group-photo': case 'group-unphoto': {
+          const target = pick ? pick : open?.id;
+          const save = photo => {
+            if (target === pick && pick) { pick.photo = photo; changed(); }
+            else if (typeof target === 'string' && !send({type: 'group-photo', id: target, photo: photo ? photo.split(',')[1] : null})) toast('Нет связи');
+          };
+          if (action === 'group-unphoto') save(null);
+          else pickGroupPhoto().then(photo => { if (photo) save(photo); }, () => toast(errors.bad_photo));
+          return 'stay';
+        }
         case 'pick-close': pick = null; search(''); return 'stay';
         case 'pick':
           if (pick.ids.has(id)) pick.ids.delete(id); else pick.ids.set(id, {id, name: threads[id]?.name || '', avatar: threads[id]?.avatar || null});
@@ -1050,11 +1089,15 @@ export function createChat({toast, changed, visible, room = () => null, join = (
         toast(send({type: 'group-name', id: open.id, name}) ? 'Сохранено' : 'Нет связи');
       } else if (kind === 'group') {
         if (!pick) return;
-        const name = form.querySelector('[name="group-name"]')?.value.trim();
+        const name = pick.step ? pick.name : form.querySelector('[name="group-name"]')?.value.trim();
         if (!pick.group && !name) { toast(errors.group_name); form.querySelector('[name="group-name"]').focus(); return; }
         if (!pick.ids.size) { toast('Выбери хотя бы одного человека'); return; }
+        if (!pick.group && !pick.step) { pick.name = name; pick.step = 'photo'; document.activeElement?.blur?.(); changed(); return; }
+        // Двойное нажатие не создаёт вторую группу.
+        if (Date.now() - (pick.sent || 0) < 5000) return;
+        pick.sent = Date.now();
         const ids = [...pick.ids.keys()];
-        if (!send(pick.group ? {type: 'group-add', id: pick.group, ids} : {type: 'group-new', name, ids})) toast('Нет связи');
+        if (!send(pick.group ? {type: 'group-add', id: pick.group, ids} : {type: 'group-new', name, ids, photo: pick.photo ? pick.photo.split(',')[1] : undefined})) { pick.sent = 0; toast('Нет связи'); }
       } else if (kind === 'dm') {
         const input = form.querySelector('[name="dm-message"]');
         const text = input.value.trim();

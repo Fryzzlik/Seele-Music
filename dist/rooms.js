@@ -2,7 +2,7 @@
 // Сервер хранит общую очередь и решает, что играет и с какой секунды. Этот модуль показывает панель комнаты
 // и подстраивает плеер под комнату через hooks из app.js (сам звук он не трогает).
 import {icon, iconPaths, escape as esc} from './ui.js?v=50';
-import {createChat, hueOf, continues} from './chat-25.js';
+import {createChat, hueOf, continues} from './chat-26.js';
 import {badge} from './premium-ui-203.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 
@@ -20,7 +20,9 @@ const read = key => { try { return localStorage.getItem(key) || ''; } catch { re
 const write = (key, value) => { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch {} };
 const codePattern = /^[a-z2-9]{8}$/;
 const QUEUE_LIMIT = 300; // столько же, сколько на сервере
-const timeOf = at => { try { return new Date(at).toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'}); } catch { return ''; } };
+// Готовый форматировщик в десятки раз быстрее, чем toLocaleTimeString для каждого сообщения.
+const clock = new Intl.DateTimeFormat('ru-RU', {hour: '2-digit', minute: '2-digit'});
+const timeOf = at => { try { return clock.format(new Date(at)); } catch { return ''; } };
 const minutes = value => {
   if (!Number.isFinite(value) || value <= 0) return '';
   const total = Math.round(value);
@@ -369,7 +371,7 @@ export function createRooms(hooks) {
     panel.style.bottom = Number.isFinite(top) && top > 200 && innerWidth > 760 ? Math.max(12, innerHeight - top + 10) + 'px' : '';
   }
   window.addEventListener('resize', () => { if (!panel.hidden) place(); });
-  function open() { place(); panel.hidden = scrim.hidden = false; document.documentElement.classList.add('room-open'); if (tab === 'chat') unread = 0; render(); }
+  function open() { place(); panel.hidden = scrim.hidden = false; document.documentElement.classList.add('room-open'); if (tab === 'chat') unread = 0; talk.fewer(); render(); openedAt = performance.now(); }
   function close() {
     if (panel.contains(document.activeElement)) document.activeElement.blur();
     panel.hidden = scrim.hidden = true; talk.left(); picker = inviting = false; document.documentElement.classList.remove('room-open'); render();
@@ -541,16 +543,38 @@ export function createRooms(hooks) {
   }
   // Загруженные картинки панели: сайт не разрешает браузеру хранить аватарки, и новая качалась бы заново.
   const pictures = new Map();
-  function render() {
+  // Аватарки, которые сервер не отдал (человек скрыл свою): сразу рисуем значок, а не пробуем загрузить при каждой перерисовке.
+  const hiddenAvatars = new Map();
+  panel.addEventListener('error', event => {
+    const src = event.target instanceof HTMLImageElement ? event.target.getAttribute('src') || '' : '';
+    if (!/^\/api\/(profile\/avatar|chat\/group)\//.test(src) || navigator.onLine === false) return;
+    hiddenAvatars.set(src, Date.now());
+    if (src.startsWith('/api/chat/') && event.target.isConnected) event.target.outerHTML = icon('users');
+  }, true);
+  const withoutHidden = html => !hiddenAvatars.size ? html : html.replace(/<img src="(\/api\/(?:profile\/avatar|chat\/group)\/[^"]+)"[^>]*>/g,
+    (image, src) => Date.now() - (hiddenAvatars.get(src) || 0) < 600000 ? icon(src.startsWith('/api/chat/') ? 'users' : 'person') : image);
+  // Пока идёт анимация, чужие события окно не перерисовывают: на телефоне это заметный рывок. Нажатия рисуем сразу.
+  let acting = false, waiting = 0, openedAt = -1000;
+  for (const name of ['click', 'submit', 'input', 'keydown']) panel.addEventListener(name, () => { acting = true; setTimeout(() => { acting = false; }, 0); }, true);
+  const moving = () => performance.now() - openedAt < 340 || !!move && performance.now() - move.at < 300 || talk.moving();
+  panel.addEventListener('scroll', event => {
+    if (section !== 'room' && event.target.matches?.('[data-room-scroll]') && event.target.scrollTop < 300 && !moving() && talk.more(section)) render(true);
+  }, {capture: true, passive: true});
+  function render(older = false) {
     const badge = button.querySelector('.room-badge');
     const total = unread + talk.unread();
     badge.hidden = !total;
     badge.textContent = total > 9 ? '9+' : String(total || '');
     button.classList.toggle('active', !!code);
     if (panel.hidden || swipe.active() || section === 'direct' && talk.busy()) return;
+    if (!acting && moving()) { waiting ||= setTimeout(() => { waiting = 0; render(); }, 350); return; }
+    clearTimeout(waiting); waiting = 0;
     const listTop = panel.querySelector('.room-inner')?.scrollTop || 0;
     const chatBox = panel.querySelector('[data-room-scroll]');
     const stick = !chatBox || chatBox.scrollTop + chatBox.clientHeight >= chatBox.scrollHeight - 40;
+    // Читают старые сообщения: после перерисовки остаёмся на том же месте.
+    const place = !stick && shownSection === section ? older ? chatBox.scrollTop - chatBox.scrollHeight : chatBox.scrollTop : null;
+    const screenBefore = panel.querySelector('.room-dm-title')?.textContent;
     const focused = document.activeElement?.closest?.('#room-panel') ? document.activeElement.name : '';
     const drafts = {};
     for (const field of panel.querySelectorAll('[name="room-message"],[name="global-message"],[name="dm-message"],[name="room-link"],[name="room-name"],[name="group-name"],[name="group-title"]')) drafts[field.name] = field.value;
@@ -563,6 +587,7 @@ export function createRooms(hooks) {
     const caret = filter?.selectionStart;
     if (code && !room && pending?.code !== code) pending = null;
     if (section !== 'room') talk.seen(section);
+    if (shownSection !== section) talk.fewer();
     const body = section === 'global' ? talk.globalView() : section === 'direct' ? talk.directView() :
       pending && !code ? pendingView() : code ? (settings && room && isHost() ? settingsView() : roomView()) : startView();
     // Переход помнит время начала: если окно посреди него перерисуется (пришло сообщение), движение продолжится, а не оборвётся.
@@ -583,7 +608,7 @@ export function createRooms(hooks) {
       pictures.set(key, same.slice(-20));
     }
     while (pictures.size > 80) pictures.delete(pictures.keys().next().value);
-    panel.innerHTML = '<div class="room-inner"' + (enter || (section === 'direct' ? talk.slideView() : '')) + '>' + sectionsView(before) + body + '</div>';
+    panel.innerHTML = '<div class="room-inner"' + (enter || (section === 'direct' ? talk.slideView() : '')) + '>' + sectionsView(before) + withoutHidden(body) + '</div>';
     for (const image of panel.querySelectorAll('img')) {
       const ready = pictures.get(image.outerHTML)?.find(item => !item.isConnected);
       if (ready) image.replaceWith(ready);
@@ -602,7 +627,8 @@ export function createRooms(hooks) {
       if (Number.isFinite(at)) try { field.setSelectionRange(at, at); } catch {}
     }
     const box = panel.querySelector('[data-room-scroll]');
-    if (box && stick) box.scrollTop = box.scrollHeight;
+    if (box && place !== null && panel.querySelector('.room-dm-title')?.textContent === screenBefore) box.scrollTop = older ? box.scrollHeight + place : place;
+    else if (box) box.scrollTop = box.scrollHeight;
     renderProgress();
   }
   function renderProgress() {
@@ -629,7 +655,7 @@ export function createRooms(hooks) {
     const action = target.dataset.room, key = target.dataset.key;
     switch (action) {
       case 'close': close(); break;
-      case 'section': section = target.dataset.section; settings = inviting = false; talk.forgetAwaiting(); talk.search(''); render(); break;
+      case 'section': section = target.dataset.section; settings = inviting = false; talk.forgetAwaiting(); talk.search('', true); render(); break;
       case 'dm': section = 'direct'; talk.openDirect({id: target.dataset.id, name: target.dataset.name, avatar: target.dataset.avatar || null}); render(); break;
       case 'tab': tab = target.dataset.tab; picker = false; if (tab === 'chat') unread = 0; render();
         if (tab === 'chat') panel.querySelector('[name="room-message"]')?.focus(); break;
@@ -654,8 +680,8 @@ export function createRooms(hooks) {
         if (playlist && addTracks(playlist.tracks)) { picker = false; render(); }
         break;
       }
-      case 'invite': inviting = true; talk.search(''); render(); break;
-      case 'invite-close': inviting = false; talk.search(''); render(); break;
+      case 'invite': inviting = true; talk.search('', true); render(); break;
+      case 'invite-close': inviting = false; talk.search('', true); render(); break;
       case 'invite-link': invite(); break;
       case 'copy-code': copyCode(); break;
       case 'leave': leave('Ты вышел из комнаты'); break;

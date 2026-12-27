@@ -76,6 +76,8 @@ export class ChatHub {
     return false;
   }
   async fetch(request) {
+    const path=new URL(request.url).pathname;
+    if(path.startsWith('/picture/'))return this.groupPicture('group:'+path.slice(9),request.headers.get('X-Chat-Member')||'');
     if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return new Response('WebSocket expected',{status:426});
     let member=null;
     try {member=JSON.parse(request.headers.get('X-Chat-Member')||'null');} catch {}
@@ -233,10 +235,23 @@ export class ChatHub {
     return own && (pending || !own.pending)?group:null;
   }
   groupPeople(group) {return Object.keys(group.members).filter(id=>!group.members[id].pending);}
+  // Картинка группы: лежит отдельно от самой группы, видят её только участники и приглашённые.
+  async groupPicture(id,member) {
+    const jpeg=await this.groupOf(id,member,true) && await this.storage.get('gpic:'+id);
+    if(!jpeg)return new Response(null,{status:404,headers:{'Cache-Control':'private, no-store'}});
+    // В адресе есть случайный ключ, он меняется вместе с картинкой: браузеру незачем спрашивать её снова.
+    return new Response(Uint8Array.from(atob(jpeg),char=>char.charCodeAt(0)),{headers:{'Content-Type':'image/jpeg','Cache-Control':'private, max-age=31536000, immutable',
+      'X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin'}});
+  }
+  async setPicture(group,photo) {
+    if(photo){await this.storage.put('gpic:'+group.id,photo);group.picture=chatKey();}
+    else {await this.storage.delete('gpic:'+group.id);delete group.picture;}
+  }
+  pictureLink(group) {return group.picture?'/api/chat/group/'+group.id.slice(6)+'/'+group.picture:null;}
   async groupCard(group) {
     const ids=Object.keys(group.members);
     await this.freshFaces(ids);
-    return {type:'group',group:{id:group.id,name:group.name,owner:group.owner,people:ids.map(id=>{
+    return {type:'group',group:{id:group.id,name:group.name,avatar:this.pictureLink(group),owner:group.owner,people:ids.map(id=>{
       const {name,avatar=null,pending}=group.members[id];
       return {...this.face({name,avatar},id),id,...(pending?{pending:true}:{})};
     })}};
@@ -247,7 +262,7 @@ export class ChatHub {
   }
   async touchGroup(id,group,at,add,state={}) {
     const key='threads:'+id, threads=(await this.storage.get(key))||{}, before=threads[group.id];
-    const next=threads[group.id]={name:group.name,avatar:null,group:true,people:this.groupPeople(group).length,at:at||before?.at||Date.now(),unread:(before?.unread||0)+(add?1:0)};
+    const next=threads[group.id]={name:group.name,avatar:this.pictureLink(group),group:true,people:this.groupPeople(group).length,at:at||before?.at||Date.now(),unread:(before?.unread||0)+(add?1:0)};
     if(state.read)next.unread=0;
     if(before?.muted)next.muted=true;
     if(before?.archived && (before.muted || !add))next.archived=true;
@@ -326,11 +341,13 @@ export class ChatHub {
       case 'group-new': {
         const name=chatGroupName(message.name);
         if(!name)return deny('group_name');
+        if(message.photo && !validAvatar(message.photo))return deny('bad_photo');
         if(this.limited(member.id,'group',10,3600000))return deny('slow_down');
         const threads=(await this.storage.get('threads:'+member.id))||{};
         if(Object.values(threads).filter(thread=>thread.group).length>=chatGroupsPerPerson)return deny('many_groups');
         const group={id:'group:'+chatKey(),name,owner:member.id,at:now,members:{[member.id]:{name:member.name,avatar:member.avatar||null,at:now}}};
         const called=await this.callToGroup(group,member,message.ids);
+        if(message.photo)await this.setPicture(group,message.photo);
         await this.storage.put(group.id,group);
         await this.postGroup(group,this.systemEntry(group,member,'created'));
         await this.welcome(group,member,called);
@@ -397,6 +414,18 @@ export class ChatHub {
         await this.tellGroup(group);
         return;
       }
+      case 'group-photo': {
+        const group=await this.groupOf(message.id,member.id), photo=message.photo||null;
+        if(!group || group.owner!==member.id)return deny('not_group_owner');
+        if(photo && !validAvatar(photo))return deny('bad_photo');
+        if(!photo && !group.picture)return;
+        if(this.limited(member.id,'group-photo',10,600000))return deny('slow_down');
+        await this.setPicture(group,photo);
+        await this.storage.put(group.id,group);
+        await this.postGroup(group,this.systemEntry(group,member,photo?'photo':'unphoto'));
+        await this.tellGroup(group);
+        return;
+      }
       case 'group-leave': {
         const group=await this.groupOf(message.id,member.id);
         if(!group){await this.forgetGroup(member.id,message.id);return;}
@@ -407,7 +436,7 @@ export class ChatHub {
           // Ушёл последний: стираем группу со всеми сообщениями и приглашениями.
           for(const id of Object.keys(group.members))await this.forgetGroup(id,group.id);
           const log=(await this.storage.get('glog:'+group.id))||[];
-          await this.storage.delete([...log,'glog:'+group.id,group.id].slice(0,128));
+          await this.storage.delete([...log,'glog:'+group.id,'gpic:'+group.id,group.id].slice(0,128));
           return;
         }
         if(group.owner===member.id)group.owner=left.sort((a,b)=>group.members[a].at-group.members[b].at)[0];
@@ -717,6 +746,12 @@ export class ChatHub {
   async webSocketError(socket) {return this.webSocketClose(socket);}
 }
 
+async function chatPicture(request,url,env,account) {
+  if(!env.CHAT)return accessReply({error:'chat_unavailable'},503);
+  const id=/^\/api\/chat\/group\/([0-9a-f]{16})\/[0-9a-f]{16}$/.exec(url.pathname)?.[1];
+  if(request.method!=='GET' || !id)return accessReply({error:'not_found'},404);
+  return env.CHAT.get(env.CHAT.idFromName('seele-chat')).fetch(new Request('https://chat/picture/'+id,{headers:{'X-Chat-Member':account.id}}));
+}
 async function chatSocket(request,url,env,account) {
   if(!env.CHAT)return accessReply({error:'chat_unavailable'},503);
   if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return accessReply({error:'websocket_expected'},426);

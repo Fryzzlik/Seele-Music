@@ -542,3 +542,17 @@ button.person-followers:hover{color:var(--text)}
 .room-bubble .room-call,.room-say .room-call{padding:6px 7px;background:none}
 .room-system+.room-system{margin-top:-7px}
 .room-inner>[form=room-group-form],.room-inner>[data-room=invite-link]{position:sticky;bottom:0;flex:none;margin-top:auto}
+
+/* Картинка группы */
+.room-photo-step{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
+.room-photo-step h3{margin:0;color:var(--text);font-size:1.125rem;max-width:100%;overflow-wrap:anywhere}
+.room-photo-step p{color:var(--muted);font-size:.875rem}
+.room-photo-step.small{flex:none;gap:10px;padding:4px 0}
+.room-photo{position:relative;border-radius:50%;flex:none}
+.room-photo .room-avatar{width:128px;height:128px;border:0}
+.room-photo-step.small .room-avatar{width:92px;height:92px}
+.room-photo i{position:absolute;right:0;bottom:0;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--text);color:var(--bg)}
+.room-photo-step.small .room-photo i{width:30px;height:30px}
+.room-photo i svg{width:54%;height:54%}
+.room-photo-tools{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.room-group-face:has(img){border:0;background:var(--raised)}
