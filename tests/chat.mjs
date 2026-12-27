@@ -147,6 +147,32 @@ console.log('chat ok');
   assert.equal(await openMessage(await read(),bobKeys),'секрет для Боба');
   console.log('chat share ok');
 }
+// Включённый компьютер не выпадает из списка устройств, сколько бы новых входов ни было
+{
+  const carol={id:'member:carol',name:'Кэрол'}, pc=socket(), phone=socket();
+  for(const s of [pc,phone])await hub.accept(s,carol);
+  const pub=aliceKeys.pub, add=(s,device,temp)=>say(s,{type:'key',device,pub,temp});
+  await add(pc,'carol-pc-0001');
+  await add(phone,'carol-old-0001');
+  for(let i=0;i<6;i++)await add(phone,'carol-tab-000'+i,true);
+  for(let i=0;i<4;i++)await add(phone,'carol-new-000'+i);
+  const list=async()=>{await say(phone,{type:'keys',ids:[carol.id]});return phone.last('keys').keys[carol.id].map(entry=>entry.device);};
+  let devices=await list();
+  assert.equal(devices.length,10);
+  assert.ok(devices.includes('carol-pc-0001') && devices.includes('carol-old-0001'),'сначала уходят приватные вкладки');
+  for(let i=4;i<16;i++)await add(phone,'carol-new-00'+(10+i));
+  devices=await list();
+  assert.equal(devices.length,10);
+  assert.ok(devices.includes('carol-pc-0001'),'компьютер в сети остаётся');
+  assert.ok(!devices.includes('carol-old-0001'),'давно не заходивший уходит');
+  // Просьба прислать шифр доходит только до своих устройств
+  const before=b.inbox.length;
+  await say(pc,{type:'need',with:bob.id});
+  assert.deepEqual(phone.last('need'),{type:'need',with:bob.id});
+  assert.equal(pc.last('need'),undefined);
+  assert.equal(b.inbox.length,before);
+  console.log('chat devices ok');
+}
 // Запросы на переписку: незнакомец шлёт не больше трёх сообщений, пока его не приняли
 {
   const from=socket(), to=socket(), other=socket();

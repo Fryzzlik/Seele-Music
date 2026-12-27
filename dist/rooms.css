@@ -356,6 +356,8 @@ button.person-followers:hover{color:var(--text)}
 .room-message.sending{opacity:.65}
 .room-message .room-message-meta{margin-bottom:1px}
 .room-say .room-text::after{content:"";display:block;clear:both}
+.room-link{display:inline;padding:0;border:0;background:none;font:inherit;text-align:inherit;white-space:inherit;color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent);cursor:pointer;overflow-wrap:anywhere}
+.room-link:hover{text-decoration-color:currentColor}
 .room-foot{float:right;display:inline-flex;align-items:center;gap:1px;margin:5px -3px -1px 10px;color:var(--muted);font-size:.6875rem;line-height:16px;white-space:nowrap}
 .room-foot .room-message-tool{width:22px;height:18px;margin:0;color:inherit;opacity:.65}
 .room-message.mine .room-menu{margin-left:auto}
@@ -556,3 +558,8 @@ button.person-followers:hover{color:var(--text)}
 .room-photo i svg{width:54%;height:54%}
 .room-photo-tools{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
 .room-group-face:has(img){border:0;background:var(--raised)}
+/* Стрелки и корзина в очереди: просто значки. С включённым стеклом у каждой появлялась рамка, и три кнопки слипались в квадратики. */
+.room-panel .room-track-side .icon-button{border:0!important;border-radius:50%!important;background:none!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.room-panel .room-picker-head .icon-button{border-radius:50%!important}
+@media(hover:hover){.room-panel .room-track-side .icon-button:hover{background:rgb(255 255 255 / .12)!important;color:var(--text)}}
+.room-panel .room-track-side .icon-button:active{background:rgb(255 255 255 / .16)!important}

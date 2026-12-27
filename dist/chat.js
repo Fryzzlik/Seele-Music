@@ -4,6 +4,7 @@ import {icon, iconPaths, escape as esc} from './ui.js?v=50';
 import {createNotices} from './notify.js';
 import {pickGroupPhoto} from './group-photo.js';
 import {createDeviceKeys, sealMessage, openMessage, sealGroup, openGroup, groupSecret, safetyCode} from './chat-crypto-3.js';
+import {withLinks} from './chat-links.js';
 import {badge} from './premium-ui-203.js';
 
 Object.assign(iconPaths, {
@@ -274,6 +275,7 @@ export function createChat({toast, changed, visible, room = () => null, join = (
       case 'shared':
         if (open?.id === message.with) send({type: 'history', with: open.id});
         break;
+      case 'need': helpOwn(message.with); break;
       case 'keys': keyRequests.get(message.ref)?.(message.keys); keyRequests.delete(message.ref); break;
       case 'group': {
         const group = message.group;
@@ -339,13 +341,16 @@ export function createChat({toast, changed, visible, room = () => null, join = (
         loadingHistory = false;
         changed();
         findWaiting(message.messages || [], list);
+        needKeys(message.with, list);
         break;
       }
       case 'gm': {
         const entry = message.message, group = entry.to;
         if (open?.id === group) {
-          history.push(await decrypt(entry)); shown++;
+          const line = await decrypt(entry);
+          history.push(line); shown++;
           if (history.length > 120) history.splice(0, history.length - 120);
+          needKeys(group, [line]);
         }
         threads[group] = message.thread;
         if (entry.from !== me && message.thread.unread) {
@@ -361,8 +366,10 @@ export function createChat({toast, changed, visible, room = () => null, join = (
         const entry = message.message;
         const other = entry.from === me ? entry.to : entry.from;
         if (open?.id === other) {
-          history.push(await decrypt(entry)); shown++;
+          const line = await decrypt(entry);
+          history.push(line); shown++;
           if (history.length > 120) history.splice(0, history.length - 120);
+          needKeys(other, [line]);
         }
         // Счётчик и состояние переписки присылает сервер: он знает про архив, запросы и заглушённых.
         if (message.thread) threads[other] = message.thread; else send({type: 'threads'});
@@ -382,18 +389,71 @@ export function createChat({toast, changed, visible, room = () => null, join = (
   async function prepareKeys() {
     if (!me || !crypto?.subtle) return;
     if (!keys || keys.owner !== me) keys = {...await deviceKeys(me), owner: me};
-    send({type: 'key', device: keys.device, pub: keys.pub, phone: matchMedia('(pointer: coarse)').matches});
+    sendKey();
+    noteDevices(await requestKeys([me]));
+  }
+  const sendKey = () => send({type: 'key', device: keys.device, pub: keys.pub, phone: matchMedia('(pointer: coarse)').matches, temp: !keys.stored});
+  // Когда это устройство впервые увидело каждое своё другое устройство. Запись хранится здесь, сервер её подменить не может.
+  // Сообщения новее этой отметки и так шифруются для того устройства, поэтому потерянный шифр можно вернуть без вопросов.
+  const seenDevices = () => { try { return JSON.parse(localStorage.getItem('seele-chat-devices:' + me)) || {}; } catch { return {}; } };
+  function noteDevices(found) {
+    const list = found?.[me];
+    if (!list) return found;
+    const seen = seenDevices(), now = Date.now();
+    let fresh = false;
+    for (const {device, pub} of list) if (seen[device]?.pub !== pub) { seen[device] = {pub, at: now}; fresh = true; }
+    if (fresh) try { localStorage.setItem('seele-chat-devices:' + me, JSON.stringify(Object.fromEntries(Object.entries(seen).sort((a, b) => b[1].at - a[1].at).slice(0, 60)))); } catch {}
+    return found;
+  }
+  const known = (seen, device, entry) => seen[device.device]?.pub === device.pub && entry.at >= seen[device.device].at;
+  // Часть сообщений здесь не читается: заново представляемся серверу и просим другие свои устройства помочь.
+  const needed = new Map();
+  function needKeys(id, list) {
+    if (!keys || !list.some(entry => entry.text === null) || Date.now() - (needed.get(id) || 0) < 15000) return;
+    needed.set(id, Date.now());
+    sendKey();
+    send({type: 'need', with: id});
+  }
+  async function helpOwn(id) {
+    await keysReady;
+    if (!keys) return;
+    const found = noteDevices(await requestKeys([me]));
+    const others = (found?.[me] || []).filter(device => device.device !== keys.device);
+    const entries = others.length && await ask({type: 'history', with: id, peek: true});
+    const seen = seenDevices();
+    if (entries) await reseal(id, entries, entry => others.filter(device => known(seen, device, entry)));
   }
   // Новое устройство не может прочитать то, что написали до его первого входа: для него нет шифра.
   // Перешифровать может только другое устройство того же человека, и только после его нажатия.
   async function findWaiting(entries, readable) {
-    const found = keys && await requestKeys([me]);
+    const found = keys && noteDevices(await requestKeys([me]));
     if (!found) return;
+    const seen = seenDevices(), others = (found[me] || []).filter(device => device.device !== keys.device);
+    if (open) reseal(open.id, entries, entry => others.filter(device => known(seen, device, entry)));
     const lacking = (found[me] || []).filter(device => device.device !== keys.device &&
-      entries.some((entry, index) => { const boxes = entry.boxes || entry.wraps; return boxes && readable[index].text !== null && !boxes[device.device]; }));
+      entries.some((entry, index) => { const boxes = entry.boxes || entry.wraps; return boxes && readable[index].text !== null && !boxes[device.device] && !known(seen, device, entry); }));
     if (lacking.map(item => item.device).join() === waiting.map(item => item.device).join()) return;
     waiting = lacking;
     changed();
+  }
+  // Перешифровывает сообщения переписки для своих устройств, у которых к ним нет шифра. targets(entry) — для каких именно.
+  async function reseal(other, entries, targets) {
+    let items = [], size = 0, complete = true;
+    const push = () => { if (items.length && !send({type: 'share', with: other, pub: keys.pub, items})) complete = false; items = []; size = 0; };
+    for (const entry of entries) {
+      const boxes = entry.boxes || entry.wraps;
+      if (!boxes) continue;
+      const missing = targets(entry).filter(device => !boxes[device.device]);
+      // В группах каждому устройству передаётся не текст, а ключ сообщения.
+      const text = missing.length ? await (entry.wraps ? groupSecret : openMessage)(entry, keys) : null;
+      if (text === null) continue;
+      const item = {id: entry.id, at: entry.at, boxes: await sealMessage(text, keys, missing, entry.from, entry.to)};
+      const length = JSON.stringify(item).length;
+      if (size + length > 120000) push();
+      items.push(item); size += length;
+    }
+    push();
+    return complete;
   }
   async function shareHistory() {
     if (sharing || !waiting.length || !keys) return;
@@ -404,21 +464,7 @@ export function createChat({toast, changed, visible, room = () => null, join = (
       for (const other of new Set([open?.id, ...Object.keys(threads)].filter(Boolean))) {
         const entries = await ask({type: 'history', with: other, peek: true});
         if (!entries) { complete = false; break; }
-        let items = [], size = 0;
-        const push = () => { if (items.length && !send({type: 'share', with: other, pub: keys.pub, items})) complete = false; items = []; size = 0; };
-        for (const entry of entries) {
-          const boxes = entry.boxes || entry.wraps;
-          if (!boxes) continue;
-          const missing = targets.filter(device => !boxes[device.device]);
-          // В группах каждому устройству передаётся не текст, а ключ сообщения.
-          const text = missing.length ? await (entry.wraps ? groupSecret : openMessage)(entry, keys) : null;
-          if (text === null) continue;
-          const item = {id: entry.id, at: entry.at, boxes: await sealMessage(text, keys, missing, entry.from, entry.to)};
-          const length = JSON.stringify(item).length;
-          if (size + length > 120000) push();
-          items.push(item); size += length;
-        }
-        push();
+        if (!await reseal(other, entries, () => targets)) complete = false;
       }
     } catch { complete = false; }
     sharing = false;
@@ -451,12 +497,12 @@ export function createChat({toast, changed, visible, room = () => null, join = (
       lastDirect = {to: target.id, text};
       return send({type: 'gm', to: target.id, device: keys.device, pub: keys.pub, ...sealed});
     }
-    const found = await requestKeys([target.id, me]);
+    const found = noteDevices(await requestKeys([target.id, me]));
     if (!found) { toast('Нет связи'); check(); return false; }
     const theirs = found[target.id] || [];
     if (!theirs.length) { toast('Собеседник ещё не заходил в Seele после обновления. Личное сообщение можно будет отправить, когда он зайдёт.'); return false; }
     const mine = [{device: keys.device, pub: keys.pub}, ...(found[me] || [])];
-    const boxes = await sealMessage(text, keys, [...theirs, ...mine], me, target.id);
+    const boxes = await sealMessage(text, keys, [...mine, ...theirs], me, target.id);
     lastDirect = {to: target.id, text};
     return send({type: 'dm', to: target.id, device: keys.device, pub: keys.pub, boxes, person: {name: target.name, avatar: target.avatar || null}});
   }
@@ -856,6 +902,8 @@ export function createChat({toast, changed, visible, room = () => null, join = (
       '<button type="button" class="room-danger" data-chat="group-leave" data-id="' + esc(group.id) + '">Выйти из группы</button>';
   }
   // Карточка приглашения вместо обычного текста.
+  // Пока запрос незнакомого человека не принят, его ссылки остаются простым текстом.
+  const linked = text => threads[open?.id]?.request ? esc(text) : withLinks(text, [location.hostname, 'seele-music.cc', 'www.seele-music.cc']);
   const inviteCard = (call, mine) => '<button type="button" class="room-call" data-chat="join" data-code="' + esc(call.code) + '">' + icon('headphones') + '<span><b>' + esc(call.name) + '</b><small>' +
     (mine ? 'Приглашение отправлено' : 'Зовёт слушать вместе') + '</small></span>' + (mine ? '' : '<i>Войти</i>') + '</button>';
   function groupLines() {
@@ -872,7 +920,7 @@ export function createChat({toast, changed, visible, room = () => null, join = (
       const profile = entry.key ? ' data-view="user" data-id="' + esc(entry.key) + '"' : ' disabled';
       return divider + '<div class="room-message' + (mine ? ' mine' : '') + (joined ? ' joined' : '') + '">' + (mine ? '' : '<button type="button" class="room-face"' + profile + ' aria-label="Открыть профиль">' + avatar(entry) + '</button>') + '<div><div class="room-say' + (call ? ' call' : '') + '">' +
         (mine || joined ? '' : '<p class="room-message-meta"><button type="button" class="room-name"' + profile + ' style="--hue:' + hueOf(entry.name) + '">' + esc(entry.name) + '</button>' + badge(entry) + '</p>') + (call ? inviteCard(call, mine) : '') +
-        '<p class="room-text">' + (call ? '' : entry.text === null ? '<em>Пришло до входа на этом устройстве</em>' : esc(entry.text)) + '<span class="room-foot"><time>' + timeOf(entry.at) + '</time></span></p></div></div></div>';
+        '<p class="room-text">' + (call ? '' : entry.text === null ? '<em>Пришло до входа на этом устройстве</em>' : linked(entry.text)) + '<span class="room-foot"><time>' + timeOf(entry.at) + '</time></span></p></div></div></div>';
     }).join('');
   }
   const blockButton = id => '<button type="button"' + (blocked.includes(id) ? '' : ' class="danger"') + ' data-chat="block" data-id="' + esc(id) + '">' + icon('block') + '<span>' + (blocked.includes(id) ? 'Разблокировать' : 'Заблокировать') + '</span></button>';
@@ -893,7 +941,7 @@ export function createChat({toast, changed, visible, room = () => null, join = (
       const call = inviteOf(entry.text);
       if (call) return divider + '<div class="room-bubble call' + (mine ? ' mine' : '') + (joined ? ' joined' : '') + '">' + inviteCard(call, mine) + '<p><time>' + timeOf(entry.at) + '</time></p></div>';
       return divider + '<div class="room-bubble' + (mine ? ' mine' : '') + (joined ? ' joined' : '') + '"><p>' +
-        (entry.text === null ? '<em>Пришло до входа на этом устройстве</em>' : esc(entry.text)) + '<time>' + timeOf(entry.at) + '</time></p></div>';
+        (entry.text === null ? '<em>Пришло до входа на этом устройстве</em>' : linked(entry.text)) + '<time>' + timeOf(entry.at) + '</time></p></div>';
     }).join('');
     const actions = !talkMenu ? '' : '<div class="room-menu room-talk-menu" style="--passed:-' + Math.round(performance.now() - menuAt) + 'ms">' +
       (group ? thread ? flagButtons(open.id, thread, '<button type="button" data-chat="group-open">' + icon('users') + '<span>Участники</span></button>') : '' :

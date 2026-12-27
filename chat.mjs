@@ -2,7 +2,7 @@
 // Один Durable Object на весь сайт. Общий чат — обычный текст (без картинок и видео), его видит сервер.
 // Личные сообщения шифруются в браузере (ECDH P-256 + AES-GCM): сервер хранит и пересылает только шифр
 // и не может их прочитать. Ключ расшифровки есть только на устройствах собеседников.
-const chatGlobalLimit=200, chatDirectLimit=80, chatDeviceLimit=8;
+const chatGlobalLimit=200, chatDirectLimit=80, chatDeviceLimit=10;
 // Клиент шлёт ping каждые 30 с (в фоне браузер растягивает до минуты). Дольше молчит — соединение мёртвое.
 const chatStaleMs=150000;
 const chatDevicePattern=/^[A-Za-z0-9_-]{8,64}$/;
@@ -520,8 +520,16 @@ export class ChatHub {
         // Открытый ключ устройства. Закрытый ключ никогда не покидает браузер.
         if(!chatDevicePattern.test(message.device||'') || !chatBase64.test(message.pub||''))return;
         const keys=((await this.storage.get('keys:'+member.id))||[]).filter(entry=>entry.device!==message.device);
-        keys.unshift({device:message.device,pub:message.pub,at:now,phone:message.phone===true});
-        await this.storage.put('keys:'+member.id,keys.slice(0,chatDeviceLimit));
+        keys.unshift({device:message.device,pub:message.pub,at:now,phone:message.phone===true,temp:message.temp===true||undefined});
+        socket.serializeAttachment({...info,device:message.device});
+        // Лишние устройства убираем, но не те, что сейчас в сети: иначе включённый компьютер молча перестаёт получать сообщения.
+        // Первыми уходят приватные вкладки (их ключ всё равно пропадает), потом те, что не заходили дольше всех.
+        const live=new Set(this.socketsOf(member.id).map(other=>this.info(other)?.device).filter(Boolean));
+        while(keys.length>chatDeviceLimit) {
+          const spare=keys.findLastIndex(entry=>entry.temp && !live.has(entry.device)), idle=keys.findLastIndex(entry=>!live.has(entry.device));
+          keys.splice(spare>=0?spare:idle>=0?idle:keys.length-1,1);
+        }
+        await this.storage.put('keys:'+member.id,keys);
         return;
       }
       case 'keys': {
@@ -694,6 +702,13 @@ export class ChatHub {
           if(changed){await this.storage.put(key,entry);added++;}
         }
         if(added)for(const mine of this.socketsOf(member.id))this.send(mine,{type:'shared',with:other});
+        return;
+      }
+      case 'need': {
+        // Это устройство не может прочитать часть переписки: просим другие свои устройства в сети прислать для него шифр.
+        const other=message.with;
+        if(typeof other!=='string' || !chatMemberPattern.test(other) || this.limited(member.id,'need',30,60000))return;
+        for(const mine of this.socketsOf(member.id))if(mine!==socket)this.send(mine,{type:'need',with:other});
         return;
       }
       case 'read': {
