@@ -20,7 +20,7 @@ import {playWinterChime} from './winter-sound.js?v=1';
 import {bindCredentialSettings} from './credentials.js';
 import {bindAccountSwitcher} from './accounts.js';
 import {bindPrivacy} from './privacy-8.js';
-import {settingsIndex,settingsSection} from './settings-menu-5.js';
+import {settingsIndex,settingsSection} from './settings-menu-6.js';
 import {createLastSession} from './last-session.js?v=2';
 import {createEffects} from './effects.js?v=3';
 import {createDevices} from './devices.js?v=2';
@@ -1524,6 +1524,9 @@ function bindResumeSetting() {
     lastSession.setEnabled(toggle.checked);
     if(toggle.checked)rememberSession(audio.state,true);
   });
+  const lite=$('#lite-mode');
+  lite.checked=liteMode();
+  lite.addEventListener('change',()=>setLiteMode(lite.checked));
   const words=$('#lyrics-words');
   words.checked=lyricsByWords.enabled();
   words.addEventListener('change',()=>lyricsByWords.setEnabled(words.checked));
@@ -4374,7 +4377,7 @@ function openImport() {
     '<section class="import-main"><h3>Всё из Яндекс Музыки</h3><p>Лайки и свои плейлисты. Войти нужно на сайте Яндекса: пароль Seele не видит, а вход стирается сразу после переноса.</p>'+
     (yandexBridge() && !offlineMode?
       '<button type="button" class="primary-button" id="yandex-start">'+icon('music')+'<span>Войти в Яндекс Музыку</span></button><p id="yandex-status" role="status" hidden></p>':
-      '<p>Это работает в приложениях Seele: для Windows с версии 5.2.8, для Android с версии 4.16.</p>')+'</section>'+
+      yandexNeedsApp())+'</section>'+
     '<h3>По ссылке или списком</h3><p>Вставь ссылку на плейлист Spotify, SoundCloud или YouTube, профиль Spotify или SoundCloud, либо список треков. Для списка укажи по одному треку на строку.</p>' +
     '<p class="import-howto"><b>Всё из SoundCloud:</b> вставь ссылку на свои лайки — soundcloud.com/твой-ник/likes. Перенесутся все лайки. Плейлисты — ссылкой на каждый.</p>' +
     '<form id="import-form"><label>Ссылка или список треков<textarea class="field" id="import-input" maxlength="400000" ' +
@@ -4408,6 +4411,20 @@ function openImport() {
   });
   $('#import-form').addEventListener('submit', importMusic);
   $('#yandex-start')?.addEventListener('click',importYandex);
+}
+// Кнопки входа нет: говорим почему и сразу даём скачать приложение, где она есть.
+function yandexNeedsApp() {
+  const release='https://github.com/Fryzzlik/Seele-Music/releases/download/v5.2.8/';
+  const download=(text,file,label)=>'<p>'+text+'</p><a class="primary-button import-pick" href="'+release+file+'" target="_blank" rel="noopener noreferrer">'+icon('download')+'<span>'+label+'</span></a>'+
+    '<p class="import-app-note">Если Seele уже стоит, установи поверх, удалять ничего не нужно.</p>';
+  const native=window.SeeleNative, desktop=window.seeleDesktop;
+  if(yandexBridge())return '<p>Для переноса нужен интернет. Подключись к сайту и попробуй снова.</p>';
+  if(typeof native?.hasYandexImport==='function')return '<p>Для переноса нужен Android 9 или новее.</p>';
+  const old='У тебя старая версия Seele. Обнови приложение, и здесь появится кнопка входа.';
+  const browser='В браузере перенос не работает, нужно приложение Seele.';
+  if(native || /Android/.test(navigator.userAgent))return download(native?old:browser,'Seele-Android-4.16.apk','Скачать Seele 4.16 для Android');
+  if(desktop || /Windows/.test(navigator.userAgent))return download(desktop?old:browser,'Seele-Setup-5.2.8.exe','Скачать Seele 5.2.8 для Windows');
+  return '<p>Это работает в приложениях Seele: для Windows с версии 5.2.8, для Android с версии 4.16.</p>';
 }
 let yandexProgress=null;
 // Окно входа открывает приложение: в Windows через seeleDesktop, в Android через SeeleNative.

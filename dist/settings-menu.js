@@ -30,6 +30,8 @@ export function settingsIndex(state,{icon,language}) {
       '<input id="discord-activity" class="settings-check" type="checkbox" role="switch" disabled></label>':'')+
     '<label class="settings-row"><span class="settings-glyph">'+icon('history')+'</span><span class="settings-text"><b>Запоминать последнюю песню</b><small>При входе песня ждёт на том же месте</small></span>'+
       '<input id="resume-session" class="settings-check" type="checkbox" role="switch"></label>'+
+    '<label class="settings-row"><span class="settings-glyph">'+icon('activity')+'</span><span class="settings-text"><b>Облегчённый режим</b><small>Если Seele тормозит: меньше размытия и движения</small></span>'+
+      '<input id="lite-mode" class="settings-check" type="checkbox" role="switch"></label>'+
     '<label class="settings-row"><span class="settings-glyph">'+icon('lyrics')+'</span><span class="settings-text"><b>Текст песни по словам</b><small>Вместо целой строчки (очень баговано)</small></span>'+
       '<input id="lyrics-words" class="settings-check" type="checkbox" role="switch"></label></div>';
   return '<div class="settings-menu">'+quick+groups.map(group=>{

@@ -95,3 +95,5 @@ html{-webkit-tap-highlight-color:transparent}
 .page-tools:has(>[data-action="playlist-from-likes"])>.primary-button{flex:1 1 100%;justify-content:center}
 .page-tools>[data-action="playlist-from-likes"]{flex:1;justify-content:center}
 }
+.import-main a.import-pick{text-decoration:none}
+.import-main .import-app-note{margin:10px 0 0;color:var(--muted)}
