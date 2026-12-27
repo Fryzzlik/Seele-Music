@@ -288,7 +288,7 @@ async function wikiSpotifyArtist(name) {
   if(cached?.until>Date.now())return cached.value;
   const request=async params=>{
     const url='https://www.wikidata.org/w/api.php?'+new URLSearchParams({...params,format:'json'});
-    const response=await fetch(url,{headers:{'User-Agent':'VolnaFM/1.0 (https://ongaku.vibe-code-project.online/)'},signal:AbortSignal.timeout(2400)});
+    const response=await fetch(url,{headers:{'User-Agent':'VolnaFM/1.0 (https://seele-music.cc/)'},signal:AbortSignal.timeout(2400)});
     if(!response.ok)throw new Error('Wikidata unavailable');
     return response.json();
   };
@@ -588,7 +588,7 @@ const waveArtistCache=new Map();
 let lastMusicBrainzSearch=0;
 async function waveJSON(url,signal) {
   const response=await fetch(url,{signal,headers:{
-    Accept:'application/json','User-Agent':'Ongaku/1.0 (https://ongaku.vibe-code-project.online/)'
+    Accept:'application/json','User-Agent':'Ongaku/1.0 (https://seele-music.cc/)'
   }});
   if(!response.ok)throw new Error('Catalog unavailable');
   return response.json();
