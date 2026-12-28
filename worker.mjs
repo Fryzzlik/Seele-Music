@@ -201,8 +201,19 @@ function withSecurityHeaders(response) {
   for(const [name,value] of Object.entries(securityHeaders))if(!headers.has(name))headers.set(name,value);
   return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
 }
+// Адрес без «s» (http://seele-music.cc) Google не принимает: вход падает с ошибкой origin_mismatch.
+// Поэтому страницы сразу переводим на https. Запросы /api/ (музыка, вебхуки) не трогаем.
+function secureAddress(request) {
+  const url=new URL(request.url);
+  if(url.protocol!=='http:' || !['seele-music.cc','www.seele-music.cc'].includes(url.hostname) ||
+    !['GET','HEAD'].includes(request.method) || url.pathname.startsWith('/api/') || request.headers.has('Upgrade'))return null;
+  url.protocol='https:';
+  return new Response(null,{status:301,headers:{Location:url.href}});
+}
 export default {
   async fetch(request,env,context) {
+    const secure=secureAddress(request);
+    if(secure)return secure;
     return withSecurityHeaders(await seeleApp.fetch(request,env,context));
   }
 };
