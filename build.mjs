@@ -2,6 +2,7 @@ import {readdir, readFile, mkdir, writeFile} from 'node:fs/promises';
 import {extname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {localizedAssets,readTranslations,translateAsset} from './translate-assets.mjs';
+import {cacheHeaders,rememberBuild,withPreload} from './cache-files.mjs';
 const root = fileURLToPath(new URL('./dist/',import.meta.url));
 const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.woff2':'font/woff2','.txt':'text/plain; charset=utf-8','.webmanifest':'application/manifest+json; charset=utf-8'};
 const assets = {};
@@ -63,6 +64,9 @@ for(const [name,version] of [['/app.js',224],['/app.js',225],['/app.js',226],['/
   for(const variant of Object.values(localized))variant[versioned]=variant[name];
   localizedAssets.push(versioned);
 }
+// Страница сразу перечисляет все модули плеера: браузер качает их вместе, а не по цепочке.
+assets['/index.html']=withPreload(assets);
+for(const language of Object.keys(localized))localized[language]['/index.html']=withPreload({...assets,'/index.html':localized[language]['/index.html']});
 // Static copies served by Cloudflare directly (free, no Worker request):
 // /_/<language>/… holds every file in that language; the root holds only files that are never translated.
 // index.html and offline.html stay in the Worker (sign-in check, profile tag, language).
@@ -81,6 +85,8 @@ for(const [path,[,contents]] of Object.entries(assets)) {
     await writeStatic('/_/'+language+path,localized[language]?.[path]?.[1]??contents);
   }
 }
+const {headers:cacheRules,current:cacheAddresses}=await cacheHeaders(assets,localized);
+await writeFile(new URL('_headers',publicRoot),cacheRules);
 // Копия страницы плеера для приложения Windows: без интернета оно открывает плеер отсюда (на сайт не выкладывается).
 const appPages=new URL('./dist/app-pages/',import.meta.url);
 await rm(appPages,{recursive:true,force:true});
@@ -131,4 +137,5 @@ const worker = [
   await readFile(new URL('./worker.mjs',import.meta.url),'utf8')
 ].join('\n');
 await writeFile(index,worker);
+await rememberBuild(cacheAddresses);
 
