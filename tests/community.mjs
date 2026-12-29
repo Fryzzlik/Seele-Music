@@ -211,3 +211,40 @@ test('one account publishes audio and a playlist that another account can find a
   assert.equal((await request(list,json('DELETE',owner,{}))).status,200);
   assert.equal(env.DB.prepare('SELECT count(*) AS total FROM seele_playlist_views WHERE playlist=?').bind(listId).first().total,0);
 });
+
+test('a big playlist is published whole and shared storage does not block a newcomer',async()=>{
+  const origin='https://seele.test';
+  const env={DB:previewDatabase(),VOLNA_TRUST_OAI_HEADERS:'1',VOLNA_OWNER_ID:'owner'};
+  const owner={'oai-authenticated-user-id':'owner'};
+  const send=(method,path,body)=>worker.fetch(new Request(origin+path,{method,headers:{...owner,Origin:origin,
+    ...(body?{'Content-Type':'application/json'}:{})},body:body && JSON.stringify(body)}),env);
+  const add=(author,size,title='Старый')=>{
+    const id=crypto.randomUUID();
+    env.DB.prepare('INSERT INTO seele_uploads (id,owner,title,artist,terms,size,created,published) VALUES (?,?,?,?,?,?,?,1)').bind(id,author,title,'Кто-то','',size,Date.now()).run();
+    return id;
+  };
+  // Публичный плейлист: до 4000 треков, вместе с Deezer; неподходящая запись не мешает остальным.
+  const seele=Array.from({length:130},(_,i)=>add('other',1,'Свой '+i)).map(id=>({id:'seele:'+id,title:'Свой',artist:'Кто-то',platform:'seele'}));
+  const many=Array.from({length:3870},(_,i)=>({id:(i%2?'deezer:':'soundcloud:')+i,title:'Песня '+i,artist:'Артист '+i,
+    platform:i%2?'deezer':'soundcloud',...(i%2?{}:{url:'https://soundcloud.com/artist-'+i+'/'+crypto.randomUUID()})}));
+  const list='/api/community/playlists/'+crypto.randomUUID();
+  const saved=await send('PUT',list,{title:'Все лайки',tracks:[...many,...seele]});
+  assert.equal(saved.status,200);
+  assert.equal((await saved.json()).playlist.count,4000);
+  const opened=(await (await send('GET',list)).json()).tracks;
+  assert.deepEqual(opened.map(track=>track.id),[...many,...seele].map(track=>track.id));
+  assert.equal((await send('PUT',list,{title:'Все лайки',tracks:[...many,...seele,many[0]]})).status,400);
+  assert.equal((await (await send('PUT',list,{title:'Все лайки',tracks:[many[0],{id:'file:1',title:'Файл',platform:'file'},many[1]]})).json()).playlist.count,2);
+  // Плейлисты, опубликованные раньше, лежат обычным текстом и открываются как прежде.
+  const old=crypto.randomUUID();
+  env.DB.prepare('INSERT INTO seele_public_playlists (id,owner,title,terms,tracks,count,updated) VALUES (?,?,?,?,?,?,?)').bind(old,'owner','Старый','',JSON.stringify([many[0]]),1,1).run();
+  assert.equal((await (await send('GET','/api/community/playlists/'+old)).json()).tracks[0].id,many[0].id);
+  // Загрузка: чужие 119 МБ больше не мешают новичку, а своё и общее место различаются.
+  const start=()=>send('POST','/api/community/tracks',{title:'Мой трек',artist:'Я',size:12*1024*1024,permission:true});
+  add('other',119*1024*1024);
+  for(let i=0;i<3;i++)assert.equal((await start()).status,201);
+  assert.deepEqual(await (await start()).json(),{error:'upload_quota'});
+  env.DB.prepare("DELETE FROM seele_uploads WHERE owner='owner'").bind().run();
+  add('other',2*1024*1024*1024-125*1024*1024);
+  assert.deepEqual(await (await start()).json(),{error:'upload_full'});
+});

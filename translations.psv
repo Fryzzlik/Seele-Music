@@ -1097,11 +1097,9 @@ Seele — нет связи|Seele — offline|Seele — offline
 Опубликовать|Publish|Veröffentlichen
 Публикуем трек…|Publishing track…|Titel wird veröffentlicht…
 Трек опубликован|Track published|Titel veröffentlicht
-Лимит хранения исчерпан.|Storage limit reached.|Speicherlimit erreicht.
 Выбранный файл не похож на MP3.|The selected file does not appear to be an MP3.|Die ausgewählte Datei scheint keine MP3-Datei zu sein.
 Не удалось опубликовать трек.|Could not publish the track.|Der Titel konnte nicht veröffentlicht werden.
 Плейлист появится в поиске у других пользователей Seele. В публикацию войдут треки, доступные онлайн.|Other Seele users can find this playlist in search. Only tracks available online will be included.|Andere Seele-Nutzer können diese Playlist über die Suche finden. Sie enthält online verfügbare Titel.
-В публичном плейлисте может быть до 80 треков.|A public playlist can contain up to 80 tracks.|Eine öffentliche Playlist kann bis zu 80 Titel enthalten.
 Плейлист опубликован|Playlist published|Playlist veröffentlicht
 Не удалось опубликовать плейлист.|Could not publish the playlist.|Die Playlist konnte nicht veröffentlicht werden.
 Снять публикацию с общего доступа?|Remove public access?|Öffentlichen Zugriff entfernen?
@@ -1744,3 +1742,7 @@ Premium навсегда|Premium forever|Premium für immer
 Убрать картинку|Remove picture|Bild entfernen
 меняет картинку группы|changes the group picture|ändert das Gruppenbild
 убирает картинку группы|removes the group picture|entfernt das Gruppenbild
+Твоё место для треков закончилось: можно загрузить до 36 МБ. Сними с публикации что-нибудь старое.|You have used up your track storage: up to 36 MB. Unpublish something old.|Dein Speicherplatz für Titel ist voll: bis zu 36 MB. Nimm etwas Altes aus der Veröffentlichung.
+На сайте закончилось место для треков. Это не твой лимит, напиши владельцу Seele.|The site has run out of space for tracks. This is not your own limit, please contact the owner of Seele.|Auf der Website ist kein Platz mehr für Titel. Das ist nicht dein eigenes Limit, schreib dem Betreiber von Seele.
+Опубликуются треки:|Tracks to be published:|Veröffentlichte Titel:
+Не войдут файлы с устройства и треки без ссылки:|Files from this device and tracks without a link are left out:|Nicht enthalten sind Dateien vom Gerät und Titel ohne Link:

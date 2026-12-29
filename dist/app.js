@@ -3683,6 +3683,17 @@ async function showLegal(kind) {
 let communityRender;
 let communityPageTracks=[];
 let communityPagePlaylist;
+let communityLimit=200, communityLimitFor='';
+// Длинный публичный плейлист показываем частями, как «Мои лайки», а играть можно сразу весь.
+function communityRows() {
+  const list=communityPageTracks;
+  return rows(list.slice(0,communityLimit),'community')+
+    moreButtons(list.length>communityLimit?'Показать ещё (' + (list.length - communityLimit) + ')':'','community-more',communityLimit>200);
+}
+function showCommunityRows() {
+  const box=$('#community-tracks');
+  if(box)box.innerHTML=communityRows();
+}
 async function renderCommunityPage() {
   const name=view.name,id=view.playlist;
   const token=communityRender=Symbol();
@@ -3691,6 +3702,7 @@ async function renderCommunityPage() {
   const playlist=name==='published-playlist';
   communityPageTracks=[];
   communityPagePlaylist=null;
+  if(communityLimitFor!==name+'|'+id){communityLimitFor=name+'|'+id;communityLimit=200;}
   page.innerHTML=(mine?head('Мои публикации','',btn('Опубликовать трек','upload-own-track','plus',true)):'')+
     '<p class="page-status" role="status">Загружаем…</p>';
   try {
@@ -3711,7 +3723,7 @@ async function renderCommunityPage() {
       (mine ? communityPageTracks.map(item=>'<section class="setting">'+rows([item],'community')+
         '<div class="page-actions">'+btn('Открыть публикацию','view-published-track','link',false,'data-id="'+storeTrack(item)+'"')+
         btn('Изменить обложку','edit-community-cover','',false,'data-id="'+storeTrack(item)+'"')+
-        btn('Снять с публикации','unpublish-community','x',false,'data-id="'+storeTrack(item)+'"')+'</div></section>').join('') : rows(communityPageTracks,'community'))+
+        btn('Снять с публикации','unpublish-community','x',false,'data-id="'+storeTrack(item)+'"')+'</div></section>').join('') : '<div id="community-tracks">'+communityRows()+'</div>')+
       (!communityPageTracks.length?'<p class="page-status">Пока нет треков.</p>':'');
     playScopes.community=communityPageTracks;
     if(collection?.author)page.querySelector('.page-top h1').insertAdjacentHTML('afterend','<button type="button" class="playlist-author" title="Открыть профиль" data-view="'+
@@ -3861,7 +3873,8 @@ function openTrackUpload() {
       if(controller.signal.aborted)return;
       dialog.close();go('published-track',track.id.slice(6));toast('Трек опубликован');
     } catch(error) {
-      if(!controller.signal.aborted)status.textContent=error.message==='upload_quota'?'Лимит хранения исчерпан.':
+      if(!controller.signal.aborted)status.textContent=error.message==='upload_quota'?'Твоё место для треков закончилось: можно загрузить до 36 МБ. Сними с публикации что-нибудь старое.':
+        error.message==='upload_full'?'На сайте закончилось место для треков. Это не твой лимит, напиши владельцу Seele.':
         error.message==='invalid_cover'?invalidCommunityCover:
         error.message==='invalid_audio'?'Выбранный файл не похож на MP3.':'Не удалось опубликовать трек.';
     } finally {submit.disabled=false;}
@@ -3904,11 +3917,13 @@ function editCommunityCover(track) {
 const changingPlaylists=new Set();
 function publishLocalPlaylist(playlist) {
   if(changingPlaylists.has(playlist.id))return;
-  const tracks=visibleTracks(playlist.tracks).filter(track=>['seele','youtube','soundcloud','spotify','yandex'].includes(track.platform));
+  const tracks=visibleTracks(playlist.tracks).filter(track=>['seele','youtube','soundcloud','spotify','yandex','deezer'].includes(track.platform));
+  const skipped=playlist.tracks.length-tracks.length;
   const cover=ownPlaylistCover(playlist);
   modal('Опубликовать плейлист','<div class="playlist-cover-edit">'+
     '<button type="button" class="cover" data-pick aria-label="Выбрать фото или гифку">'+icon('music')+(cover?'<img alt="" src="'+esc(cover)+'">':'')+'</button>'+
     '<p class="page-copy">Плейлист появится в поиске у других пользователей Seele. В публикацию войдут треки, доступные онлайн.</p>'+
+    '<p class="page-copy">'+'Опубликуются треки:'+' '+tracks.length+(skipped?'. '+'Не войдут файлы с устройства и треки без ссылки:'+' '+skipped:'')+'</p>'+
     '<p role="status"></p><input type="file" accept="image/*" hidden>'+
     '<div class="form-actions"><button type="button" class="outline-button" data-pick>Фото или гифка</button>'+btn('Опубликовать','confirm-publish-playlist','link',true)+'</div></div>');
   // Обложку выбирают прямо здесь; сохраняется она вместе с публикацией.
@@ -3916,14 +3931,14 @@ function publishLocalPlaylist(playlist) {
   const current=dialog.querySelector('[data-action="confirm-publish-playlist"]');
   current.addEventListener('click',async()=>{
     const status=dialog.querySelector('[role="status"]');
-    if(tracks.length>80){status.textContent='В публичном плейлисте может быть до 80 треков.';return;}
     if(picker.busy)return;
     current.disabled=true;
     status.textContent='Сохраняем…';
     changingPlaylists.add(playlist.id);
     try {
       const id=playlist.publicId||crypto.randomUUID();
-      await communityRequest('playlists/'+id,{method:'PUT',body:{title:playlist.name,tracks}});
+      await communityRequest('playlists/'+id,{method:'PUT',body:{title:playlist.name,
+        tracks:tracks.map(({preview,tags,cover,...track})=>track)}});
       playlist.publicId=id;
       playlist.published=true;
       save(data);
@@ -5297,9 +5312,11 @@ document.addEventListener('click',async event => {
     case 'search-more':
       search.shown+=30;renderPage();break;
     case 'search-retry':runSearch(searchInput.value);break;
+    case 'community-more':communityLimit+=200;showCommunityRows();break;
     case 'library-more':libraryLimit+=200;libraryResults();break;
     case 'fold-list':
-      if(view.name==='search'){search.shown=30;renderPage();}else {libraryLimit=200;libraryResults();}
+      if(view.name==='search'){search.shown=30;renderPage();}
+      else if(view.name==='published-playlist'){communityLimit=200;showCommunityRows();}else {libraryLimit=200;libraryResults();}
       window.scrollTo(0,0);break;
     case 'dns-copy':
       try {await navigator.clipboard.writeText(DNS_DOH);toast('Адрес DNS скопирован: '+DNS_DOH);}

@@ -7,6 +7,10 @@ const communityText=(value,limit)=>typeof value==='string'?value.trim().slice(0,
 const communityTrackFields='id,owner,title,artist,cover_version,duration';
 const communityDuration=value=>Number.isFinite(value) && value>0 && value<=18000?value:0;
 const communityCoverLimit=384*1024;
+// Загруженные треки: у одного человека до 36 МБ, у всех вместе до 2 ГБ (тариф базы — 10 ГБ).
+const uploadOwnerLimit=36*1024*1024;
+const uploadTotalLimit=2*1024*1024*1024;
+const communityPlaylistTracks=4000, communityPlaylistBytes=6000000;
 // Обложки плейлистов: гифка до 10 МБ, у одного человека до 60 МБ, всего до 1 ГБ (тариф базы — 10 ГБ).
 const playlistCoverLimit=10*1024*1024;
 const playlistCoverOwnerLimit=60*1024*1024;
@@ -220,9 +224,12 @@ async function uploadStart(request,db,account) {
     'SELECT ?,?,?,?,?,?,?,? WHERE (SELECT coalesce(sum(size),0) FROM seele_uploads WHERE owner=?) + ? <= ? '+
     'AND (SELECT coalesce(sum(size),0) FROM seele_uploads) + ? <= ? '+
     'AND (SELECT count(*) FROM seele_uploads WHERE owner=?)<50 RETURNING id')
-    .bind(id,account.id,title,artist,accountNormalize(title+' '+artist),size,now,communityDuration(input.duration),account.id,size,36*1024*1024,size,
-      120*1024*1024,account.id).first();
-  return inserted?communityReply({id,chunkSize:uploadChunkSize},201):communityError('upload_quota',409);
+    .bind(id,account.id,title,artist,accountNormalize(title+' '+artist),size,now,communityDuration(input.duration),account.id,size,uploadOwnerLimit,size,
+      uploadTotalLimit,account.id).first();
+  if(inserted)return communityReply({id,chunkSize:uploadChunkSize},201);
+  // Человек должен понимать, чьё место кончилось: его собственное или общее.
+  const used=await db.prepare('SELECT coalesce(sum(size),0) AS size,count(*) AS total FROM seele_uploads WHERE owner=?').bind(account.id).first();
+  return communityError(used.total>=50 || used.size+size>uploadOwnerLimit?'upload_quota':'upload_full',409);
 }
 
 async function communityUpload(request,db,account,id,action,secret='',ownerId='') {
@@ -284,8 +291,8 @@ function communityPlaylistEntry(raw) {
     const id=track.id.startsWith('seele:')?track.id.slice(6):'';
     return communityId.test(id)?{id,platform:'seele'}:null;
   }
-  if(!['youtube','soundcloud','spotify','yandex'].includes(track.platform))return null;
-  const {preview,apple,playPlatform,cover,...clean}=track;
+  if(!['youtube','soundcloud','spotify','yandex','deezer'].includes(track.platform))return null;
+  const {preview,apple,playPlatform,cover,tags,...clean}=track;
   const hosts=new Set(['youtube.com','www.youtube.com','music.youtube.com','m.youtube.com','youtu.be',
     'soundcloud.com','www.soundcloud.com','on.soundcloud.com','snd.sc','open.spotify.com','music.yandex.ru']);
   for(const key of ['url','spotify','soundcloud']) {
@@ -297,14 +304,17 @@ function communityPlaylistEntry(raw) {
   return clean;
 }
 
+// Короткие плейлисты раньше лежали обычным текстом, новые — сжатые: иначе тысячи треков не помещаются в ячейку базы (2 МБ).
+const publicPlaylistTracks=async value=>JSON.parse(typeof value==='string'?value:await unpackText(value));
+
 async function communityPlaylistRequest(request,db,account,id,ownerId) {
   const row=await db.prepare('SELECT * FROM seele_public_playlists WHERE id=?').bind(id).first();
   if(readMethods.has(request.method)) {
     if(!row)return communityError('not_found',404);
-    const tracks=JSON.parse(row.tracks);
+    const tracks=await publicPlaylistTracks(row.tracks);
     const ids=[...new Set(tracks.filter(track=>track.platform==='seele').map(track=>track.id))];
-    const saved=ids.length?await db.prepare('SELECT '+communityTrackFields+' FROM seele_uploads WHERE published=1 AND id IN ('+
-      ids.map(()=>'?').join(',')+')').bind(...ids).all():null;
+    const saved=ids.length?await db.prepare('SELECT '+communityTrackFields+' FROM seele_uploads WHERE published=1 AND id IN (SELECT value FROM json_each(?))')
+      .bind(JSON.stringify(ids)).all():null;
     const resolved=new Map(saved?.results.map(row=>[row.id,communityTrack(row,account)]));
     return communityReply({playlist:{...communityPlaylist(row,account),...(await communityAuthors(db,[row],account,ownerId))(row)},
       tracks:tracks.flatMap(track=>track.platform!=='seele'?[track]:resolved.has(track.id)?[resolved.get(track.id)]:[])});
@@ -315,17 +325,20 @@ async function communityPlaylistRequest(request,db,account,id,ownerId) {
     return communityReply({ok:true});
   }
   if(request.method!=='PUT')return communityError('method_not_allowed',405);
-  const value=await readAccountBody(request,260000).catch(()=>null);
+  const value=await readAccountBody(request,communityPlaylistBytes).catch(()=>null);
   const title=communityText(value?.title,60);
-  if(!title || !Array.isArray(value.tracks) || value.tracks.length>80)return communityError('invalid_playlist',400);
-  const tracks=value.tracks.map(communityPlaylistEntry);
-  if(tracks.some(track=>!track))return communityError('invalid_playlist',400);
+  if(!title || !Array.isArray(value.tracks) || value.tracks.length>communityPlaylistTracks)return communityError('invalid_playlist',400);
+  // Один неподходящий трек не должен мешать опубликовать остальные.
+  const tracks=value.tracks.map(communityPlaylistEntry).filter(Boolean);
+  if(value.tracks.length && !tracks.length)return communityError('invalid_playlist',400);
+  const packed=await packText(JSON.stringify(tracks));
+  if(packed.byteLength>1900000)return communityError('invalid_playlist',400);
   const saved=await db.prepare('INSERT INTO seele_public_playlists (id,owner,title,terms,tracks,count,updated) '+
     'SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM seele_public_playlists WHERE id=? AND owner=?) OR '+
     '(SELECT count(*) FROM seele_public_playlists WHERE owner=?)<30 '+
     'ON CONFLICT(id) DO UPDATE SET title=excluded.title,terms=excluded.terms,tracks=excluded.tracks,'+
     'count=excluded.count,updated=excluded.updated WHERE seele_public_playlists.owner=excluded.owner RETURNING id,cover_version')
-    .bind(id,account.id,title,accountNormalize(title),JSON.stringify(tracks),tracks.length,Date.now(),id,account.id,account.id).first();
+    .bind(id,account.id,title,accountNormalize(title),packed,tracks.length,Date.now(),id,account.id,account.id).first();
   return saved?communityReply({playlist:communityPlaylist({...saved,owner:account.id,title,count:tracks.length},account)}):
     communityError('playlist_quota',409);
 }
