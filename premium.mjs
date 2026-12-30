@@ -10,7 +10,7 @@ async function premiumState(db,accountId) {
   const row=await Promise.resolve().then(()=>db.prepare('SELECT until_at,bulk_until_at,plan,source,status,stripe_subscription FROM volna_premium WHERE account_id=?').bind(accountId).first()).catch(()=>null);
   const individualUntil=row?.until_at||0, bulkUntil=row?.bulk_until_at||0;
   const now=Date.now(), bulkOnly=bulkUntil>now && individualUntil+premiumGrace<=now;
-  return {active:bulkUntil>now || individualUntil+premiumGrace>now,until:Math.max(individualUntil,bulkUntil),
+  return {active:bulkUntil>now || individualUntil+premiumGrace>now,personal:individualUntil+premiumGrace>now,until:Math.max(individualUntil,bulkUntil),
     plan:bulkOnly?'gift':row?.plan||null,source:bulkOnly?'admin':row?.source||null,
     renews:row?.status==='active'||row?.status==='trialing',
     // Отменена, но оплаченный срок ещё идёт: списаний больше не будет.
@@ -177,7 +177,8 @@ async function premiumWebhook(request,env) {
 
 async function premiumStatus(request,env,account) {
   if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
-  return accessReply({...await premiumState(env.DB,account.id),...premiumConfig(env)});
+  const state=await premiumState(env.DB,account.id);
+  return accessReply({...state,uploads:!!account.admin || state.personal,...premiumConfig(env)});
 }
 
 // Admin: give or take Premium by @nickname or profile key (days > 0 adds time, days = 0 removes it).

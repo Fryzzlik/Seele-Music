@@ -1,0 +1,1 @@
+ALTER TABLE seele_uploads ADD COLUMN premium INTEGER NOT NULL DEFAULT 0;

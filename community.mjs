@@ -4,7 +4,7 @@ const uploadLimit=12*1024*1024;
 const communityReply=(body,status=200)=>Response.json(body,{status,headers:accountHeaders});
 const communityError=(error,status)=>communityReply({error},status);
 const communityText=(value,limit)=>typeof value==='string'?value.trim().slice(0,limit):'';
-const communityTrackFields='id,owner,title,artist,cover_version,duration';
+const communityTrackFields='id,owner,title,artist,cover_version,duration,premium';
 const communityDuration=value=>Number.isFinite(value) && value>0 && value<=18000?value:0;
 const communityCoverLimit=384*1024;
 // Загруженные треки: у одного человека до 36 МБ, у всех вместе до 2 ГБ (тариф базы — 10 ГБ).
@@ -93,6 +93,7 @@ async function setCreatorBadge(request,url,env,account) {
 }
 const communityTrack=(row,account)=>({id:'seele:'+row.id,platform:'seele',title:row.title,artist:row.artist,
   url:'/tracks/'+row.id,own:row.owner===account.id,duration:row.duration,
+  ...(row.premium && row.owner===account.id?{whilePremium:true}:{}),
   ...(row.cover_version?{cover:'/api/community/tracks/'+row.id+'/cover?v='+row.cover_version}:{})});
 const communityPlaylist=(row,account)=>({id:'seele-playlist:'+row.id,platform:'seele',type:'playlist',
   title:row.title,count:row.count,url:'/playlists/'+row.id,own:row.owner===account.id,
@@ -213,18 +214,27 @@ async function coverBytes(request) {
 function jpegBytes(bytes) {
   return bytes.length>=6 && bytes[0]===255 && bytes[1]===216 && bytes[2]===255 && bytes.at(-2)===255 && bytes.at(-1)===217;
 }
+// Загружать треки можно только со своей подпиской: оплаченной или выданной лично. Подаренный всем Premium не считается.
+// Такие треки отмечены premium=1 и живут, пока есть подписка. Загруженные раньше (premium=0) и треки владельца остаются навсегда.
+// updated_at даёт те же полтора дня запаса, если подписку забрали по ошибке или оплата немного задержалась.
+async function removeExpiredUploads(db,now=Date.now()) {
+  await db.prepare('DELETE FROM seele_uploads WHERE id IN (SELECT u.id FROM seele_uploads u WHERE u.premium=1 AND NOT EXISTS ('+
+    'SELECT 1 FROM volna_premium p WHERE p.account_id=u.owner AND max(coalesce(p.until_at,0),coalesce(p.updated_at,0))>?) LIMIT 200)')
+    .bind(now-premiumGrace).run();
+}
 async function uploadStart(request,db,account) {
+  if(!account.admin && !(await premiumState(db,account.id)).personal)return communityError('premium_required',403);
   const input=await readAccountBody(request,4096).catch(()=>null);
   const title=communityText(input?.title,120),artist=communityText(input?.artist,100),size=input?.size;
   if(!title || !artist || !Number.isInteger(size) || size<4 || size>uploadLimit || input?.permission!==true)
     return communityError('invalid_upload',400);
   const now=Date.now(),id=crypto.randomUUID();
   await db.prepare('DELETE FROM seele_uploads WHERE published=0 AND created<?').bind(now-3600000).run();
-  const inserted=await db.prepare('INSERT INTO seele_uploads (id,owner,title,artist,terms,size,created,duration) '+
-    'SELECT ?,?,?,?,?,?,?,? WHERE (SELECT coalesce(sum(size),0) FROM seele_uploads WHERE owner=?) + ? <= ? '+
+  const inserted=await db.prepare('INSERT INTO seele_uploads (id,owner,title,artist,terms,size,created,duration,premium) '+
+    'SELECT ?,?,?,?,?,?,?,?,? WHERE (SELECT coalesce(sum(size),0) FROM seele_uploads WHERE owner=?) + ? <= ? '+
     'AND (SELECT coalesce(sum(size),0) FROM seele_uploads) + ? <= ? '+
     'AND (SELECT count(*) FROM seele_uploads WHERE owner=?)<50 RETURNING id')
-    .bind(id,account.id,title,artist,accountNormalize(title+' '+artist),size,now,communityDuration(input.duration),account.id,size,uploadOwnerLimit,size,
+    .bind(id,account.id,title,artist,accountNormalize(title+' '+artist),size,now,communityDuration(input.duration),account.admin?0:1,account.id,size,uploadOwnerLimit,size,
       uploadTotalLimit,account.id).first();
   if(inserted)return communityReply({id,chunkSize:uploadChunkSize},201);
   // Человек должен понимать, чьё место кончилось: его собственное или общее.

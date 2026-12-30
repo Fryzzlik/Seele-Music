@@ -160,7 +160,8 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
     ['activity','Стиль имени','Градиент, свечение или переливающаяся радуга — и в таблице лидеров тоже.'],
     ['settings','Эксклюзивные темы','Темы плеера «Нитро», «Голограмма» и «Чистое золото».'],
     ['palette','Перекрась весь Seele','Свои цвета для фона, панелей, дока, текста и кнопок — 10 готовых палитр или свои.'],
-    ['music','Цвет плеера','Покрась сам плеер в любой цвет или градиент, добавь свечение.']
+    ['music','Цвет плеера','Покрась сам плеер в любой цвет или градиент, добавь свечение.'],
+    ['audio','Свои треки','Публикуй свою музыку в Seele. Треки хранятся, пока действует подписка.']
   ];
   const gem='<span class="premium-badge big" aria-hidden="true"></span>';
   let waiting=0;
@@ -198,7 +199,7 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
       '<p class="premium-message listener-status" role="status"></p>'+
       '<section class="premium-features"><h2>Что входит</h2><div class="premium-feature-grid">'+features.map(([glyph,title,text])=>
         '<article>'+icon(glyph)+'<h3>'+title+'</h3><p>'+text+'</p></article>').join('')+'</div></section>'+
-      '<p class="premium-fine">Premium меняет только внешний вид — музыка, поиск и всё остальное остаются бесплатными. '+
+      '<p class="premium-fine">Premium — это оформление и публикация своих треков. Слушать музыку, искать и всё остальное можно бесплатно. '+
       'Оплата проходит через Stripe, подписка включается автоматически сразу после оплаты. Из России — через менеджера в Telegram @seele_manager.</p>';
     fillMini(page.querySelector('.premium-hero-card'),preview);
     const message=page.querySelector('.premium-message');

@@ -248,3 +248,45 @@ test('a big playlist is published whole and shared storage does not block a newc
   add('other',2*1024*1024*1024-125*1024*1024);
   assert.deepEqual(await (await start()).json(),{error:'upload_full'});
 });
+
+test('uploading needs a personal subscription and paid tracks disappear after it ends',async()=>{
+  const origin='https://seele.test', day=86400000;
+  const env={DB:previewDatabase(),VOLNA_TRUST_OAI_HEADERS:'1',VOLNA_OWNER_ID:'owner'};
+  const registration=await registrationMailFixture(env).register((path,body)=>worker.fetch(new Request(origin+path,{method:'POST',
+    headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)}),env),{email:'maker@example.test',password:'maker-secret-123',handle:'maker'});
+  const member={Cookie:registration.headers.get('Set-Cookie').split(';')[0]}, admin={'oai-authenticated-user-id':'owner'};
+  const id=env.DB.prepare("SELECT account_id AS id FROM volna_listener_profiles WHERE handle='maker'").bind().first().id;
+  const start=headers=>worker.fetch(new Request(origin+'/api/community/tracks',{method:'POST',headers:{...headers,Origin:origin,'Content-Type':'application/json'},
+    body:JSON.stringify({title:'Песня',artist:'Я',size:1000,permission:true})}),env);
+  const uploads=async headers=>(await (await worker.fetch(new Request(origin+'/api/premium',{headers}),env)).json()).uploads;
+  const premium=(until,bulk,updated)=>env.DB.prepare('INSERT INTO volna_premium (account_id,until_at,bulk_until_at,updated_at) VALUES (?,?,?,?) '+
+    'ON CONFLICT(account_id) DO UPDATE SET until_at=excluded.until_at,bulk_until_at=excluded.bulk_until_at,updated_at=excluded.updated_at').bind(id,until,bulk,updated).run();
+  const left=()=>env.DB.prepare('SELECT title,premium FROM seele_uploads ORDER BY title').bind().all().results.map(row=>row.title+row.premium).sort();
+  const now=Date.now();
+  // Опубликованный раньше трек без подписки остаётся.
+  env.DB.prepare("INSERT INTO seele_uploads (id,owner,title,artist,terms,size,created,published) VALUES (?,?,'Давний','','',1,1,1)").bind(crypto.randomUUID(),id).run();
+  assert.equal((await start(member)).status,403);
+  assert.equal(await uploads(member),false);
+  // Подаренный всем Premium загрузку не открывает.
+  premium(0,now+day,now);
+  assert.deepEqual(await (await start(member)).json(),{error:'premium_required'});
+  assert.equal(await uploads(member),false);
+  premium(now+day,0,now);
+  assert.equal(await uploads(member),true);
+  const {id:track}=await (await start(member)).json();
+  env.DB.prepare('UPDATE seele_uploads SET published=1 WHERE id=?').bind(track).run();
+  env.DB.prepare('INSERT INTO seele_upload_parts (track,part,audio) VALUES (?,0,?)').bind(track,new Uint8Array(5)).run();
+  assert.equal(await uploads(admin),true);
+  assert.equal((await start(admin)).status,201);
+  const own=await (await worker.fetch(new Request(origin+'/api/community/tracks',{headers:member}),env)).json();
+  assert.deepEqual(own.tracks.map(item=>!!item.whilePremium).sort(),[false,true]);
+  const everything=['Давний0','Песня0','Песня1'];
+  await worker.scheduled({},env);
+  assert.deepEqual(left(),everything);
+  // Срок только что вышел или подписку только что забрали: полтора дня трек ещё ждёт.
+  premium(now-day,0,1);await worker.scheduled({},env);assert.deepEqual(left(),everything);
+  premium(0,now+day,now);await worker.scheduled({},env);assert.deepEqual(left(),everything);
+  premium(now-2*day,now+day,now-2*day);await worker.scheduled({},env);
+  assert.deepEqual(left(),['Давний0','Песня0']);
+  assert.equal(env.DB.prepare('SELECT count(*) AS total FROM seele_upload_parts').bind().first().total,0);
+});

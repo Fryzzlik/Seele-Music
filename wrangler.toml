@@ -46,3 +46,6 @@ class_name = "ChatHub"
 [[migrations]]
 tag = "chat-v1"
 new_sqlite_classes = ["ChatHub"]
+
+[triggers]
+crons = ["17 * * * *"]

@@ -811,7 +811,7 @@ Stripe не принимает карты российских банков.|Str
 Напиши нашему менеджеру в Telegram —|Message our manager on Telegram —|Schreib unserem Manager auf Telegram —
 , и он поможет купить подписку.|, and they’ll help you buy a subscription.|, er hilft dir beim Kauf eines Abos.
 Что входит|What’s included|Was enthalten ist
-Premium меняет только внешний вид — музыка, поиск и всё остальное остаются бесплатными.|Premium only changes the look — music, search and everything else stay free.|Premium ändert nur das Aussehen — Musik, Suche und alles andere bleiben kostenlos.
+Premium — это оформление и публикация своих треков. Слушать музыку, искать и всё остальное можно бесплатно.|Premium covers styling and publishing your own tracks. Listening, search and everything else are free.|Premium umfasst Design und das Veröffentlichen eigener Titel. Hören, Suche und alles andere sind kostenlos.
 Оплата проходит через Stripe, подписка включается автоматически сразу после оплаты. Из России — через менеджера в Telegram @seele_manager.|Payment goes through Stripe, and the subscription turns on automatically right after payment. From Russia — via our manager on Telegram @seele_manager.|Die Zahlung läuft über Stripe, das Abo wird direkt nach der Zahlung automatisch aktiviert. Aus Russland — über unseren Manager auf Telegram @seele_manager.
 Открываем оплату…|Opening checkout…|Zahlung wird geöffnet…
 Не удалось открыть оплату. Попробуй ещё раз.|Couldn’t open checkout. Please try again.|Zahlung konnte nicht geöffnet werden. Versuch es noch einmal.
@@ -1746,3 +1746,13 @@ Premium навсегда|Premium forever|Premium für immer
 На сайте закончилось место для треков. Это не твой лимит, напиши владельцу Seele.|The site has run out of space for tracks. This is not your own limit, please contact the owner of Seele.|Auf der Website ist kein Platz mehr für Titel. Das ist nicht dein eigenes Limit, schreib dem Betreiber von Seele.
 Опубликуются треки:|Tracks to be published:|Veröffentlichte Titel:
 Не войдут файлы с устройства и треки без ссылки:|Files from this device and tracks without a link are left out:|Nicht enthalten sind Dateien vom Gerät und Titel ohne Link:
+Загрузка треков — по подписке|Uploading tracks needs a subscription|Titel hochladen nur mit Abo
+Чтобы публиковать свои треки, нужна подписка Seele Premium. Подаренный всем Premium не подходит.|You need a Seele Premium subscription to publish your own tracks. The Premium gifted to everyone doesn’t count.|Um eigene Titel zu veröffentlichen, brauchst du ein Seele-Premium-Abo. Das an alle verschenkte Premium zählt nicht.
+Треки, опубликованные до этого правила, останутся.|Tracks published before this rule will stay.|Titel, die vor dieser Regel veröffentlicht wurden, bleiben erhalten.
+Трек хранится, пока действует подписка. Когда она закончится, он удалится навсегда.|The track is kept while your subscription is active. When it ends, the track is deleted for good.|Der Titel bleibt, solange dein Abo läuft. Endet es, wird er endgültig gelöscht.
+Удалится, когда закончится подписка.|Will be deleted when the subscription ends.|Wird gelöscht, wenn das Abo endet.
+Свои треки|Your own tracks|Eigene Titel
+Публикуй свою музыку в Seele. Треки хранятся, пока действует подписка.|Publish your music on Seele. Tracks are kept while the subscription is active.|Veröffentliche deine Musik auf Seele. Titel bleiben, solange das Abo läuft.
+Добавить из файлов|Add from files|Aus Dateien hinzufügen
+Добавлено в лайки и в «Мои файлы»:|Added to likes and “My files”:|Zu Likes und „Meine Dateien“ hinzugefügt:
+Файлы сохранены. Эти песни уже были в лайках.|Files saved. These songs were already in your likes.|Dateien gespeichert. Diese Songs waren schon in deinen Likes.

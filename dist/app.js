@@ -19,12 +19,12 @@ import {watchWinterTheme,winterPreference,setWinterPreference} from './winter.js
 import {playWinterChime} from './winter-sound.js?v=1';
 import {bindCredentialSettings} from './credentials.js';
 import {bindAccountSwitcher} from './accounts.js';
-import {bindPrivacy} from './privacy-8.js';
+import {bindPrivacy} from './privacy-9.js';
 import {settingsIndex,settingsSection} from './settings-menu-7.js';
 import {createLastSession} from './last-session.js?v=2';
 import {createEffects} from './effects.js?v=4';
 import {createDevices} from './devices.js?v=2';
-import {createRooms} from './rooms-31.js';
+import {createRooms} from './rooms-32.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 import {loadBiography} from './artist-bio.js?v=1';
 import {readSpotifyFiles} from './spotify-import.js?v=1';
@@ -33,11 +33,11 @@ import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute,profileAddress} from './routes-5.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
 import {createLyricsView,lyricsByWords} from './lyrics.js?v=6';
-import {createYearReview} from './year-review.js?v=8';
+import {createYearReview} from './year-review.js?v=9';
 import {createHoursNotice} from './hours-notice.js?v=1';
 import {audible,createListenerSession} from './listener.js?v=20';
-import {createListenerViews} from './listener-ui-216.js';
-import {badge as personBadges} from './premium-ui-203.js';
+import {createListenerViews} from './listener-ui-217.js';
+import {badge as personBadges} from './premium-ui-204.js';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-209.js';
 import {afterSorting,bindTrackOrder,cancelSorting,moveTrack,orderFiles,saveFilesOrder,sortingTracks} from './track-order.js?v=2';
@@ -1403,7 +1403,7 @@ function renderPage() {
   if (view.name === 'settings') { renderSettings(); return; }
   const playlist = data.playlists.find(p => p.id === view.playlist);
   const title = view.name === 'group' ? view.playlist : view.name === 'playlist' ? playlist?.name || 'Плейлист' : view.name === 'likes' ? 'Мои лайки' : 'История';
-  const actions = view.name === 'likes' ? btn('Случайные из лайков','shuffle-likes','shuffle',true)+roomAllButton() :
+  const actions = view.name === 'likes' ? btn('Случайные из лайков','shuffle-likes','shuffle',true)+btn('Добавить из файлов','like-files','folder')+roomAllButton() :
     view.name === 'playlist' && playlist ? btn('Слушать плейлист','play-local-collection','play',true)+btn('Добавить из лайков','playlist-from-likes','heart',false,'data-playlist="'+esc(playlist.id)+'"')+
       (offlineMode || playlist.published?'':btn('Сделать публичным','publish-playlist','link',false,'data-accent data-playlist="'+esc(playlist.id)+'"'))+roomAllButton() :
     view.name === 'group' ? btn('Назад','back-library','folder') : '';
@@ -3720,7 +3720,7 @@ async function renderCommunityPage() {
       (communityPageTracks.length?btn('Слушать','play-public-tracks','play',true):'')+
       (collection?playlistLikeButton(collection.url):'')+iconAction('link','Скопировать ссылку','copy-public-link'));
     page.innerHTML=head(mine?'Мои публикации':collection?.title||track?.title||'',[collection?listSummary(communityPageTracks):'',details].filter(Boolean).join(' · '),actions,collection?playlistArtwork(collection.url):'')+
-      (mine ? communityPageTracks.map(item=>'<section class="setting">'+rows([item],'community')+
+      (mine ? communityPageTracks.map(item=>'<section class="setting">'+rows([item],'community')+(item.whilePremium?'<p>Удалится, когда закончится подписка.</p>':'')+
         '<div class="page-actions">'+btn('Открыть публикацию','view-published-track','link',false,'data-id="'+storeTrack(item)+'"')+
         btn('Изменить обложку','edit-community-cover','',false,'data-id="'+storeTrack(item)+'"')+
         btn('Снять с публикации','unpublish-community','x',false,'data-id="'+storeTrack(item)+'"')+'</div></section>').join('') : '<div id="community-tracks">'+communityRows()+'</div>')+
@@ -3836,14 +3836,21 @@ async function sharePlaylistCover(playlist,image) {
   const {playlist:shared}=await communityRequest('playlists/'+playlist.publicId+'/cover',image?{method:'PUT',body:image}:{method:'DELETE'});
   rememberPublicCover(shared);
 }
-function openTrackUpload() {
+function uploadNeedsPremium() {
+  modal('Загрузка треков — по подписке','<p>Чтобы публиковать свои треки, нужна подписка Seele Premium. Подаренный всем Premium не подходит.</p>'+
+    '<p>Треки, опубликованные до этого правила, останутся.</p>'+
+    '<div class="form-actions"><button type="button" class="primary-button" data-action="upload-premium">Открыть Premium</button></div>');
+}
+async function openTrackUpload() {
+  const state=await listener.premium().catch(()=>null);
+  if(state && !state.uploads){uploadNeedsPremium();return;}
   modal('Опубликовать трек','<form id="community-upload" class="dialog-list">'+
     '<label>Аудиофайл MP3, до 12 МБ<input class="field" name="audio" type="file" accept=".mp3,audio/mpeg" required></label>'+
     '<label>Название<input class="field" name="title" maxlength="100" required></label>'+
     '<label>Исполнитель или псевдоним<input class="field" name="artist" maxlength="100" required></label>'+
     '<label>Обложка трека'+communityCoverInput+'</label>'+
     '<label><input name="permission" type="checkbox" required> У меня есть право публиковать этот трек и разрешать его скачивание.</label>'+
-    '<p>Трек появится в поиске и в твоём профиле.</p><p role="status"></p>'+
+    '<p>Трек появится в поиске и в твоём профиле.</p>'+(accountState.account?.admin?'':'<p>Трек хранится, пока действует подписка. Когда она закончится, он удалится навсегда.</p>')+'<p role="status"></p>'+
     '<div class="form-actions"><button class="primary-button">Опубликовать</button></div></form>');
   const form=$('#community-upload');
   const status=form.querySelector('[role="status"]');
@@ -3873,6 +3880,7 @@ function openTrackUpload() {
       if(controller.signal.aborted)return;
       dialog.close();go('published-track',track.id.slice(6));toast('Трек опубликован');
     } catch(error) {
+      if(!controller.signal.aborted && error.message==='premium_required'){dialog.close();uploadNeedsPremium();return;}
       if(!controller.signal.aborted)status.textContent=error.message==='upload_quota'?'Твоё место для треков закончилось: можно загрузить до 36 МБ. Сними с публикации что-нибудь старое.':
         error.message==='upload_full'?'На сайте закончилось место для треков. Это не твой лимит, напиши владельцу Seele.':
         error.message==='invalid_cover'?invalidCommunityCover:
@@ -5102,6 +5110,29 @@ document.addEventListener('click',event=>{
   if(event.target?.matches?.('input[type="file"]') && androidAudio.oldAppWithoutFiles?.())
     toast('Чтобы выбрать картинку, обнови приложение Seele до новой версии');
 },true);
+// Песни с устройства сразу в лайки: сам файл остаётся в «Моих файлах», а в лайках — запись о нём.
+$('#likes-files').addEventListener('change',async event=>{
+  const picked=[...event.target.files];
+  event.target.value='';
+  if(!picked.length)return;
+  try {
+    toast('Добавляем файлы…');
+    const added=await addFiles(picked);
+    const fresh=uniqueTracks(added).filter(track=>likeIndex(track)<0);
+    for(const track of [...fresh].reverse())addLike({...track,cover:''});
+    if(fresh.length) {
+      const keys=new Set(fresh.map(trackKey));
+      data.rejected=data.rejected.filter(key=>!keys.has(key));
+      if(playback.wave)refreshWaveQueue();
+      saveLikes();refreshNav();renderTaste();refreshPlayer();
+    }
+    toast(fresh.length?'Добавлено в лайки и в «Мои файлы»:'+' '+fresh.length:added.length?'Файлы сохранены. Эти песни уже были в лайках.':'Это не аудиофайлы');
+  } catch {
+    toast('Не удалось сохранить файлы: на устройстве мало места или браузер запретил хранение');
+  }
+  if(view.name==='files')renderFiles();
+  else if(view.name==='likes')renderCurrentPage();
+});
 $('#wallpaper-file').addEventListener('change',async event=>{
   const input=event.target;
   const file=input.files[0];
@@ -5214,6 +5245,7 @@ document.addEventListener('click',async event => {
       playback.randomNext=null;
       save(data);refreshPreparedQueue();refreshPlayer();break;
     case 'shuffle-likes':playShuffledLikes();break;
+    case 'like-files':$('#likes-files').click();break;
     case 'add-files':$('#files-input')?.click();break;
     case 'play-files':
     case 'shuffle-files': {
@@ -5402,6 +5434,7 @@ document.addEventListener('click',async event => {
     case 'import':openImport();break;
     case 'new-playlist':newPlaylist();break;
     case 'upload-own-track':if(!offlineMode)openTrackUpload();break;
+    case 'upload-premium':if(dialog.open)dialog.close();go('premium');break;
     case 'my-uploads':if(dialog.open)dialog.close();go('uploads');break;
     case 'toggle-community-section': {
       if(!Object.hasOwn(data.communityCollapsed,value))break;
