@@ -762,6 +762,7 @@ export function createRooms(hooks) {
       render();
     },
     open, close,
+    openRoom() { section = 'room'; open(); },
     // Escape: сначала закрываем открытое меню, потом саму панель.
     dismiss: () => talk.dismiss(),
     opened: () => !panel.hidden,

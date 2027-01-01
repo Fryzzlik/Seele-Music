@@ -24,7 +24,7 @@ import {settingsIndex,settingsSection} from './settings-menu-9.js';
 import {createLastSession} from './last-session.js?v=2';
 import {createEffects} from './effects.js?v=4';
 import {createDevices} from './devices.js?v=2';
-import {createRooms} from './rooms-36.js';
+import {createRooms} from './rooms-37.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 import {loadBiography} from './artist-bio.js?v=1';
 import {readSpotifyFiles} from './spotify-import.js?v=1';
@@ -1237,12 +1237,11 @@ function bindPlaylistMenu() {
   });
 }
 bindPlaylistMenu();
-// Правая кнопка мыши по треку — то же меню, что и «…». На телефоне долгое нажатие занято перестановкой треков.
+// Правая кнопка мыши по треку — короткое меню. На телефоне долгое нажатие занято перестановкой треков.
 let lastPointer='';
 document.addEventListener('pointerdown',event=>{lastPointer=event.pointerType;},true);
 document.addEventListener('contextmenu',event=>{
   if(event.defaultPrevented || lastPointer!=='mouse')return;
-  if(event.target===dialog && dialog.classList.contains('menu-dialog')){event.preventDefault();dialog.close();return;}
   if(event.target.closest?.('input,textarea,a[href]'))return;
   const row=event.target.closest?.('article.track,.phone-song,[data-action="track"][data-id],.now-playing');
   if(!row)return;
@@ -1250,7 +1249,7 @@ document.addEventListener('contextmenu',event=>{
   const track=row.matches('.now-playing')?playback.current:getTrack(button?.dataset.id);
   if(!track)return;
   event.preventDefault();
-  trackMenu(track,button?.dataset.playlist,{x:event.clientX,y:event.clientY});
+  quickMenu(track,{x:event.clientX,y:event.clientY});
 });
 function pageMenuRows() {
   const auto=autoDownloads.enabled();
@@ -4275,7 +4274,19 @@ function moveMenu(track) {
   });
   show();
 }
-function trackMenu(track,playlist,point) {
+// Меню по правой кнопке мыши: только самое нужное. Остальное — в меню «…».
+function quickMenu(track,point) {
+  const id='data-id="'+storeTrack(track)+'"', isLiked=likeIndex(track)>=0, device=track.platform==='file';
+  modal(track.title||'Без названия','<div class="sheet-list page-menu">'+
+    (communityAudioUrl(track)?sheetRow('person','Профиль автора','','track-author',id):track.artist?sheetRow('person','Перейти к артисту','','sheet-artist',id):'')+
+    sheetRow('heart',isLiked?'Убрать из лайков':'В лайки','','like',id)+
+    (offlineMode || device?'':sheetRow('room','Добавить в комнату','','room-add',id))+
+    sheetRow('list-music','Добавить в очередь','','queue-add',id)+
+    (!offlineMode && canDownload(track)?sheetRow('download','Скачать трек','','download-track',id):'')+'</div>');
+  dialog.querySelector('.page-menu').addEventListener('click',event=>{if(event.target.closest('.sheet-row'))dialog.close();});
+  placeMenu(point);
+}
+function trackMenu(track,playlist) {
   if (!track) return;
   const id=storeTrack(track);
   const original=track.url||track.spotify||track.soundcloud||
@@ -4315,7 +4326,6 @@ function trackMenu(track,playlist,point) {
   dialog.classList.remove('menu-dialog');
   dialog.classList.add('sheet-dialog');
   dialog.showModal();
-  if(point)placeMenu(point);
   const heard=dialog.querySelector('.sheet-heard');
   listenerViews.trackTime(track).then(text=>{if(text){heard.textContent=text;heard.hidden=false;}});
   listenerViews.isPinned(track).then(pinned=>{
@@ -5574,7 +5584,12 @@ document.addEventListener('click',async event => {
       break;
     }
     case 'queue':queueDialog();break;
-    case 'room-add':if(track)rooms.addTracks([track]);dialog.close();break;
+    case 'room-add':
+      dialog.close();
+      if(!track)break;
+      if(rooms.active())rooms.addTracks([track]);
+      else {rooms.openRoom();toast('Сначала создай комнату или зайди в неё');}
+      break;
     case 'queue-add':
       dialog.close();
       if(!track)break;
