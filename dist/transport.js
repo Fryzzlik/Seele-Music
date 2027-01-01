@@ -85,3 +85,12 @@ export function bindTrackSwipe(element,onSwipe) {
     }
   },true);
 }
+
+// «Добавить в очередь»: эти треки всегда идут сразу после текущего, в том порядке, в каком их добавили.
+// Если они уже стоят на месте, возвращает null.
+export function placeNext(queue,index,list,same) {
+  if(!list.length || list.every((track,i)=>queue[index+1+i] && same(queue[index+1+i],track)))return null;
+  const rest=track=>!list.some(item=>same(item,track));
+  const before=queue.slice(0,index+1).filter(rest);
+  return {queue:[...before,...list,...queue.slice(index+1).filter(rest)],index:before.length-1};
+}

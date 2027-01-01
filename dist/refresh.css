@@ -296,3 +296,17 @@ html{scrollbar-color:rgba(var(--accent-rgb),.35) transparent}
 .person-rank.top{border-color:transparent}
 #page-view .page-tools .icon-button[aria-pressed="true"]{background:var(--text);color:#111}
 #page-view .page-tools .icon-button[aria-pressed="true"] svg{fill:currentColor}
+/* Меню трека по правой кнопке: короткое, без большой обложки, чтобы помещалось рядом с курсором. */
+#dialog.menu-dialog.sheet-dialog{max-height:calc(100vh - 16px)}
+.menu-dialog .track-sheet{padding:0}
+.menu-dialog .sheet-hero{height:auto;padding:6px 12px 8px;background:none}
+.menu-dialog .sheet-close,.menu-dialog .track-sheet .sheet-text small{display:none}
+.menu-dialog .sheet-title{gap:1px}
+.menu-dialog .sheet-title strong{font-size:1rem;letter-spacing:0;text-shadow:none}
+.menu-dialog .sheet-title span{font-size:.8125rem}
+.menu-dialog .sheet-title small{font-size:.75rem}
+.menu-dialog .sheet-actions{margin:0 4px 4px;border-radius:16px}
+.menu-dialog .sheet-action{height:42px;border-radius:16px}
+.menu-dialog .sheet-action svg{width:19px;height:19px}
+.menu-dialog .track-sheet .sheet-list{padding:0}
+.menu-dialog .track-sheet .sheet-row{padding:8px 12px}

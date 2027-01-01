@@ -31,7 +31,7 @@ import {readSpotifyFiles} from './spotify-import.js?v=1';
 import {createSpotifyCovers} from './spotify-covers.js?v=1';
 import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute,profileAddress} from './routes-5.js';
-import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
+import {bindTrackSwipe,createPlayedHistory,placeNext,shuffleCycle,shuffleOrder} from './transport.js?v=4';
 import {createLyricsView,lyricsByWords} from './lyrics.js?v=6';
 import {createYearReview} from './year-review.js?v=14';
 import {authorStats,createShop} from './shop.js?v=4';
@@ -73,7 +73,7 @@ let settleInitialLikes;
 const initialLikes=new Promise(resolve=>{settleInitialLikes=resolve;});
 const view = {name:'wave',playlist:'',localQuery:'',localSource:'all',libraryTab:phoneViewport.matches?'all':'playlists',libraryFilter:false,librarySort:false,groupBack:'library'};
 const search = {tracks:[],results:blankCatalog(),status:'',query:'',controller:null,timer:null,linkOpen:'',collection:null,type:'all',shown:30,returnToResults:false};
-const playback = {current:null,queue:[],index:0,controller:null,epoch:0,loading:false,wave:false,waveMode:'personal',waveSeed:null,batch:null,played:[],waveBatchIndex:0,exhausted:0,tried:new Set(),likedShuffle:false,automatic:false,prepared:null,randomNext:null};
+const playback = {current:null,queue:[],index:0,controller:null,epoch:0,loading:false,wave:false,waveMode:'personal',waveSeed:null,batch:null,played:[],waveBatchIndex:0,exhausted:0,tried:new Set(),likedShuffle:false,automatic:false,prepared:null,randomNext:null,upNext:[]};
 const lastSession=createLastSession(browserProfile);
 const playedHistory=createPlayedHistory(trackKey);
 for(const track of visibleTracks(data.history).reverse())playedHistory.remember(track);
@@ -133,6 +133,7 @@ function openNow() {
   refreshNow();
 }
 function nextUp() {
+  if(placeUpNext())return playback.upNext[0];
   if(data.shuffle && !playback.likedShuffle)return null;
   return playback.queue[playback.index+1] || (loopsQueue()?playback.queue[0]:null);
 }
@@ -1179,7 +1180,10 @@ function playlistMenu(id,point) {
   modal(playlist.name,'<div class="sheet-list page-menu">'+
     (tracks?sheetRow('play','Слушать плейлист','','play-local-collection','data-playlist="'+esc(id)+'"'):'')+playlistMenuRows(playlist)+'</div>');
   dialog.querySelector('.page-menu').addEventListener('click',event=>{if(event.target.closest('.sheet-row'))dialog.close();});
-  if(!point)return;
+  if(point)placeMenu(point);
+}
+// Открытое меню — рядом с курсором, но целиком на экране.
+function placeMenu(point) {
   dialog.classList.add('menu-dialog');
   dialog.style.setProperty('--menu-x',Math.max(8,Math.min(point.x,innerWidth-dialog.offsetWidth-8))+'px');
   dialog.style.setProperty('--menu-y',Math.max(8,Math.min(point.y,innerHeight-dialog.offsetHeight-8))+'px');
@@ -1233,6 +1237,21 @@ function bindPlaylistMenu() {
   });
 }
 bindPlaylistMenu();
+// Правая кнопка мыши по треку — то же меню, что и «…». На телефоне долгое нажатие занято перестановкой треков.
+let lastPointer='';
+document.addEventListener('pointerdown',event=>{lastPointer=event.pointerType;},true);
+document.addEventListener('contextmenu',event=>{
+  if(event.defaultPrevented || lastPointer!=='mouse')return;
+  if(event.target===dialog && dialog.classList.contains('menu-dialog')){event.preventDefault();dialog.close();return;}
+  if(event.target.closest?.('input,textarea,a[href]'))return;
+  const row=event.target.closest?.('article.track,.phone-song,[data-action="track"][data-id],.now-playing');
+  if(!row)return;
+  const button=row.matches('[data-id]')?row:row.querySelector('[data-action="track-menu"][data-id],[data-action="track"][data-id]');
+  const track=row.matches('.now-playing')?playback.current:getTrack(button?.dataset.id);
+  if(!track)return;
+  event.preventDefault();
+  trackMenu(track,button?.dataset.playlist,{x:event.clientX,y:event.clientY});
+});
 function pageMenuRows() {
   const auto=autoDownloads.enabled();
   const autoRow=offlineMode?'':sheetRow('download','Автозагрузка лайков',auto?'Включена':'Выключена','toggle-auto-download',
@@ -3312,7 +3331,16 @@ async function onEnd() {
   if(tooManySkips()){stopSkipping();return;}
   advance(1,{automatic:true});
 }
+// Ставит добавленное в очередь сразу после текущего трека. Список мог смениться, поэтому проверяем каждый раз.
+function placeUpNext() {
+  if(playback.current)playback.upNext=playback.upNext.filter(track=>!sameTrack(track,playback.current));
+  const placed=placeNext(playback.queue,playback.index,playback.upNext,sameTrack);
+  if(placed){Object.assign(playback,placed);playback.randomNext=null;}
+  return playback.upNext.length>0;
+}
 function followingTrack() {
+  // Добавленное в очередь важнее всего: и «Перемешать», и волны, и обычного порядка.
+  if(placeUpNext())return {track:playback.upNext[0],index:playback.index+1};
   const forward=!playback.wave && playedHistory.peek(1);
   if(forward)return {track:forward,history:true};
   const {queue,index,current}=playback;
@@ -3677,6 +3705,12 @@ function clearDialog() {
   dialog.classList.toggle('keep-shade',dark);
 }
 let sheetTimer;
+// Вид «шторки» и меню держим, пока окно закрывается. Если вместо него уже открыто другое, вид выбрало оно само.
+dialog.addEventListener('close',()=>{
+  if(dialog.open)return;
+  clearTimeout(sheetTimer);
+  sheetTimer=setTimeout(()=>{if(!dialog.open)dialog.classList.remove('sheet-dialog','menu-dialog');},320);
+});
 function modal(title,body) {
   clearDialog();
   clearTimeout(sheetTimer);
@@ -4241,7 +4275,7 @@ function moveMenu(track) {
   });
   show();
 }
-function trackMenu(track,playlist) {
+function trackMenu(track,playlist,point) {
   if (!track) return;
   const id=storeTrack(track);
   const original=track.url||track.spotify||track.soundcloud||
@@ -4278,14 +4312,10 @@ function trackMenu(track,playlist) {
       (urlValue(original)?'<a class="sheet-row" href="'+esc(original)+'" target="_blank" rel="noopener noreferrer"><span class="sheet-icon">'+icon('link')+'</span><span class="sheet-text"><b>'+openLabel+'</b></span></a>':'')+
     '</div></div>';
   clearTimeout(sheetTimer);
+  dialog.classList.remove('menu-dialog');
   dialog.classList.add('sheet-dialog');
-  dialog.addEventListener('close',()=>{
-    // Вид «шторки» держим, пока она уезжает вниз.
-    const drop=()=>dialog.classList.remove('sheet-dialog');
-    clearTimeout(sheetTimer);
-    if(dialog.open)drop();else sheetTimer=setTimeout(drop,320);
-  },{once:true});
   dialog.showModal();
+  if(point)placeMenu(point);
   const heard=dialog.querySelector('.sheet-heard');
   listenerViews.trackTime(track).then(text=>{if(text){heard.textContent=text;heard.hidden=false;}});
   listenerViews.isPinned(track).then(pinned=>{
@@ -4422,6 +4452,7 @@ function openLyrics(track,follow) {
   lyricsView.open(dialog.querySelector('.lyrics-view'),track,follow,playback.current,audio.state);
 }
 function queueDialog() {
+  placeUpNext();
   const list = playback.queue.slice(Math.max(0,playback.index));
   playScopes.queue = playback.queue;
   modal('Очередь',list.length ? rows(list,'queue') : blank('Очередь пуста','Добавь треки из поиска или библиотеки.'));
@@ -5545,8 +5576,12 @@ document.addEventListener('click',async event => {
     case 'queue':queueDialog();break;
     case 'room-add':if(track)rooms.addTracks([track]);dialog.close();break;
     case 'queue-add':
-      if (track && !playback.queue.some(item => sameTrack(item,track))) playback.queue.push(track);
-      dialog.close();toast('Трек в очереди');break;
+      dialog.close();
+      if(!track)break;
+      if(sameTrack(track,playback.current)){toast('Этот трек уже играет');break;}
+      playback.upNext=[...playback.upNext.filter(item=>!sameTrack(item,track)),track];
+      placeUpNext();clearWarmWave();refreshPreparedQueue();refreshPlayer();
+      toast(playback.upNext.length>1?'Трек в очереди':'Сыграет следующим');break;
     case 'eq-toggle':data.eqEnabled=!data.eqEnabled;save(data);soundUI();audio.settings(data);break;
     case 'eq-preset':data.bands=presets[value].slice();data.eqEnabled=true;save(data);soundUI();audio.settings(data);break;
     case 'mix-toggle':
