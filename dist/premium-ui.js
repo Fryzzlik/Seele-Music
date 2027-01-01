@@ -291,10 +291,21 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
   }
 
   // Premium block in the profile editor. Returns a getter for the chosen look (undefined = unchanged).
-  const seasonChips=(profile,none)=>({...none,...Object.fromEntries((profile.sets||[]).filter(season).map(id=>['season-'+id,seasons[id].name]))});
+  // Сезонные наборы — внизу Premium-оформления, за линией с названием: купленные можно надеть, остальные серые и ведут в магазин.
+  function seasonBox(profile) {
+    const owned=new Set(profile.sets||[]), ids=Object.keys(seasons).sort((a,b)=>owned.has(b)-owned.has(a));
+    const row=(part,title,none)=>{
+      const on=season(profile.season?.[part]);
+      const chip=(id,label)=>'<button type="button" class="chip season-part'+(id===on?' active':'')+'" data-season="'+id+'" data-part="'+part+'" aria-pressed="'+(id===on)+'">'+label+'</button>';
+      return '<span class="premium-label">'+title+'</span><div class="premium-chips">'+(owned.size && !profile.premium?chip('',none):'')+ids.map(id=>owned.has(id)?
+        chip(id,seasons[id].name+'<small>Куплено</small>'):
+        '<button type="button" class="chip season-off" data-action="shop" data-id="season">'+seasons[id].name+'<small>Не куплено</small></button>').join('')+'</div>';
+    };
+    return '<div class="season-box"><h3>Сезонные наборы</h3>'+row('effect','Эффект профиля',effectNames.none)+row('ring','Рамка аватарки',ringNames.none)+'</div>';
+  }
   const chips=(group,names,current)=>'<div class="premium-chips" data-group="'+group+'">'+Object.entries(names).map(([key,label])=>
     '<button type="button" class="chip'+(key===current?' active':'')+'" data-value="'+key+'" aria-pressed="'+(key===current)+'">'+label+'</button>').join('')+'</div>';
-  const chosen=(profile,group,own)=>season(profile.season?.[group])?'season-'+profile.season[group]:own;
+  const chosen=(profile,group,own)=>season(profile.season?.[group])?'':own;
   // Цвет значка поддержки — у всех, кто поддержал, Premium не нужен.
   const supportColors=[['Голубой',''],['Розовый','#ff5c9a'],['Красный','#f0364a'],['Оранжевый','#ff8a1f'],['Золотой','#f2c230'],['Зелёный','#22b573'],['Фиолетовый','#8a5bff'],['Чёрный','#23262e'],['Белый','#f4f6fa']];
   const supportEditor=profile=>profile.supporter?'<section class="support-editor"><h3><span data-support-icon>'+badgeIcon('support',0,profile.supporterColor)+'</span>Цвет значка поддержки</h3><div class="premium-swatches">'+
@@ -303,10 +314,8 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
   const editorSection=profile=>supportEditor(profile)+lookSection(profile);
   function lookSection(profile) {
     if(!profile.premium) {
-      return (profile.sets?.length?'<section class="premium-editor"><h3>Сезонные наборы</h3><div class="premium-editor-preview"></div>'+
-        '<span class="premium-label">Эффект профиля</span>'+chips('effect',seasonChips(profile,{none:effectNames.none}),chosen(profile,'effect','none'))+
-        '<span class="premium-label">Рамка аватарки</span>'+chips('ring',seasonChips(profile,{none:ringNames.none}),chosen(profile,'ring','none'))+'</section>':'')+'<section class="premium-editor locked">'+gem+'<div><b>Цвета, эффекты и рамка профиля</b><span>Доступно с Seele Premium — от $2 в месяц.</span></div>'+
-        '<button type="button" class="primary-button" id="premium-open">Открыть Premium</button></section>';
+      return '<section class="premium-editor">'+(profile.sets?.length?'<div class="premium-editor-preview"></div>':'')+'<div class="look-locked">'+gem+'<div><b>Цвета, эффекты и рамка профиля</b><span>Доступно с Seele Premium — от $2 в месяц.</span></div>'+
+        '<button type="button" class="primary-button" id="premium-open">Открыть Premium</button></div>'+seasonBox(profile)+'</section>';
     }
     const look=cleanLook(profile.style)||defaultStyle;
     return '<section class="premium-editor"><h3>'+gem+'Premium-оформление</h3>'+
@@ -315,10 +324,10 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
         '<button type="button" class="premium-swatch" data-colors="'+a+','+b+'" title="'+label+'" aria-label="'+label+'" style="--a:'+a+';--b:'+b+'"></button>').join('')+
       '<label class="premium-color" title="Основной цвет"><input type="color" id="premium-c1" value="'+look.colors[0]+'" aria-label="Основной цвет"></label>'+
       '<label class="premium-color" title="Акцент"><input type="color" id="premium-c2" value="'+look.colors[1]+'" aria-label="Цвет акцента"></label></div>'+
-      '<span class="premium-label">Эффект профиля</span>'+chips('effect',seasonChips(profile,effectNames),chosen(profile,'effect',look.effect))+
+      '<span class="premium-label">Эффект профиля</span>'+chips('effect',effectNames,chosen(profile,'effect',look.effect))+
       '<button type="button" class="premium-neon-switch" id="premium-neon" role="switch" aria-checked="'+look.neon+'"><span class="neon-sample">Неоновая обводка</span>'+
       '<small>Переливающаяся светящаяся рамка вокруг профиля — работает вместе с любым эффектом</small><span class="toggle'+(look.neon?' on':'')+'" aria-hidden="true"></span></button>'+
-      '<span class="premium-label">Рамка аватарки</span>'+chips('ring',seasonChips(profile,ringNames),chosen(profile,'ring',look.ring))+
+      '<span class="premium-label">Рамка аватарки</span>'+chips('ring',ringNames,chosen(profile,'ring',look.ring))+
       '<span class="premium-label">Цвет рамки</span><div class="premium-swatches ring-swatches">'+
       '<button type="button" class="ring-default'+(look.ringColors?'':' active')+'" data-ring-colors="">Стандартный</button>'+
       '<button type="button" class="ring-default ring-profile" data-ring-colors="profile">Цвета профиля</button>'+
@@ -327,7 +336,7 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
       '<label class="premium-color" title="Цвет рамки 1"><input type="color" id="ring-c1" value="'+(look.ringColors?.[0]||look.colors[0])+'" aria-label="Цвет рамки 1"></label>'+
       '<label class="premium-color" title="Цвет рамки 2"><input type="color" id="ring-c2" value="'+(look.ringColors?.[1]||look.colors[1])+'" aria-label="Цвет рамки 2"></label></div>'+
       '<span class="premium-label">Стиль имени</span>'+chips('name',nameStyles,look.name)+
-      '<button type="button" class="text-button" id="premium-reset">Сбросить оформление</button></section>';
+      '<button type="button" class="text-button" id="premium-reset">Сбросить оформление</button>'+seasonBox(profile)+'</section>';
   }
   function bindEditor(form,profile,live) {
     const section=form.querySelector('.support-editor');
@@ -350,22 +359,37 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
     if(!profile.premium && !profile.sets?.length)return ()=>({});
     let look=cleanLook(profile.style)||{...defaultStyle};
     let touched=false, worn=null;
-    const preview=form.querySelector('.premium-editor-preview');
+    const previews=form.querySelectorAll('.premium-editor-preview');
     const draw=()=>{
       const person={...profile,...live(),...(profile.premium?{style:look}:{}),season:worn||profile.season};
-      preview.innerHTML=miniCard(person);
-      fillMini(preview,person);
+      for(const preview of previews){preview.innerHTML=miniCard(person);fillMini(preview,person);}
     };
     const set=next=>{look={...look,...next};touched=true;draw();};
-    form.querySelectorAll('.premium-chips').forEach(group=>group.addEventListener('click',event=>{
+    // Отмечает выбранное сразу в обоих блоках: сезонное и обычное не бывают включены вместе.
+    const markChosen=()=>{
+      const on=worn||profile.season||{};
+      form.querySelectorAll('.season-part').forEach(button=>{
+        const active=season(on[button.dataset.part])===button.dataset.season;
+        button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
+      });
+      form.querySelectorAll('.premium-chips[data-group]').forEach(group=>group.querySelectorAll('.chip').forEach(chip=>{
+        const active=!season(on[group.dataset.group]) && chip.dataset.value===look[group.dataset.group];
+        chip.classList.toggle('active',active);chip.setAttribute('aria-pressed',String(active));
+      }));
+    };
+    form.querySelectorAll('.premium-chips[data-group]').forEach(group=>group.addEventListener('click',event=>{
       const chip=event.target.closest('[data-value]');
       if(!chip)return;
-      group.querySelectorAll('.chip').forEach(other=>{other.classList.toggle('active',other===chip);other.setAttribute('aria-pressed',String(other===chip));});
       // Сезонное лежит отдельно от Premium-оформления: обычный выбор его снимает, а сам не стирается.
-      const part=group.dataset.group, value=chip.dataset.value, seasonal=value.startsWith('season-')?value.slice(7):'';
-      if(part!=='name')worn={...(worn||profile.season),[part]:seasonal};
-      if(seasonal || !profile.premium)draw();
-      else set({[part]:value});
+      const part=group.dataset.group;
+      if(part!=='name')worn={...(worn||profile.season),[part]:''};
+      set({[part]:chip.dataset.value});
+      markChosen();
+    }));
+    form.querySelectorAll('.season-part').forEach(button=>button.addEventListener('click',()=>{
+      const {season:id,part}=button.dataset;
+      worn={...(worn||profile.season),[part]:button.getAttribute('aria-pressed')==='true'?'':id};
+      markChosen();draw();
     }));
     if(!profile.premium) {
       form.addEventListener('input',draw);
@@ -397,9 +421,7 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
       markRing(ringButtons[0]);
       showNeon();
       c1.value=look.colors[0];c2.value=look.colors[1];
-      form.querySelectorAll('.premium-chips').forEach(group=>group.querySelectorAll('.chip').forEach(chip=>{
-        const on=chip.dataset.value===look[group.dataset.group];chip.classList.toggle('active',on);chip.setAttribute('aria-pressed',String(on));
-      }));
+      markChosen();
       touched=true;draw();
     });
     form.addEventListener('input',event=>{if(!event.target.closest?.('.premium-editor'))draw();});

@@ -1,4 +1,4 @@
-import {avatarFrame,badgeIcon,effectLayer,seasons} from './premium-ui-205.js';
+import {avatarFrame,badgeIcon,effectLayer,seasons} from './premium-ui-206.js';
 
 // Разовые покупки: подарок Premium другу, сезонные наборы и поддержка Seele. Оплата — на странице Stripe.
 const dollars=cents=>'$'+(cents%100?(cents/100).toFixed(2):cents/100);

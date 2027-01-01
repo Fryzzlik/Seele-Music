@@ -183,10 +183,10 @@ h1 .profile-badges{--mark:max(28px,.82em);gap:.2em;margin-inline-start:0;transla
 .premium-editor{display:grid;gap:8px;margin:6px 0 4px;padding:14px;border-radius:18px;border:1px solid #8c7dff55;background:linear-gradient(160deg,#5865f21c,#eb459e14)}
 .premium-editor h3{display:flex;align-items:center;gap:10px;margin:0 0 4px;font-size:1rem}
 .premium-editor h3 .premium-badge.big{width:22px;height:22px}
-.premium-editor.locked{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.premium-editor.locked div{flex:1;min-width:170px}
-.premium-editor.locked b,.premium-editor.locked span{display:block}
-.premium-editor.locked span{color:var(--muted);font-size:.9rem}
+.look-locked{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.look-locked div{flex:1;min-width:170px}
+.look-locked b,.look-locked span{display:block}
+.look-locked span{color:var(--muted);font-size:.9rem}
 .premium-label{font-size:.82rem;font-weight:700;color:var(--muted);margin-top:4px}
 .premium-swatches{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .premium-swatch{width:34px;height:34px;border-radius:50%;border:2px solid #ffffff30;background:linear-gradient(135deg,var(--a),var(--b));cursor:pointer;padding:0}
@@ -195,7 +195,6 @@ h1 .profile-badges{--mark:max(28px,.82em);gap:.2em;margin-inline-start:0;transla
 .premium-color input{width:52px;height:52px;border:0;padding:0;background:none;cursor:pointer}
 .premium-chips{display:flex;flex-wrap:wrap;gap:6px}
 .premium-chips .chip{padding:6px 12px;border-radius:999px;border:1px solid #ffffff22;background:#ffffff08;color:var(--text);font:inherit;font-size:.85rem;cursor:pointer}
-.premium-chips .chip.active{border-color:transparent;background:linear-gradient(90deg,#5865f2,#eb459e);color:#fff}
 .premium-editor-preview{margin-bottom:4px}
 .premium-editor .text-button{justify-self:start}
 .premium-admin h2{display:flex;align-items:center;gap:10px}
@@ -551,3 +550,18 @@ h1 .profile-badges{--mark:max(28px,.82em);gap:.2em;margin-inline-start:0;transla
 /* Узкое окно: у «Вайб-режима» остаётся значок, чтобы «Донат» не вытолкнул «Настройки» за край */
 @media(min-width:821px) and (max-width:960px){:root:not([data-layout="side"]) .sidebar .vibe-link{font-size:0;gap:0}}
 @media(min-width:821px) and (max-width:880px){:root:not([data-layout="side"]) .sidebar .studio-nav{font-size:0;gap:0}}
+
+/* Сезонные наборы в редакторе: купленные светлые, некупленные серые */
+.season-box{display:grid;gap:8px;width:100%;margin-top:18px}
+.season-box h3{display:flex;align-items:center;gap:12px;margin:0 0 6px;font-size:1rem;white-space:nowrap}
+.season-box h3::before,.season-box h3::after{content:"";flex:1;height:2px;border-radius:2px;background:rgb(255 255 255 / .16)}
+.season-box .chip small{margin-left:7px;font-size:.75rem;color:var(--muted)}
+.season-box .chip.active small{color:#ffffffd0}
+.premium-chips .chip.season-off small{color:inherit;opacity:.75}
+.premium-chips .chip.season-off:hover{color:#b4b6bb}
+.premium-swatch{background-origin:border-box}
+/* Все кнопки выбора в оформлении профиля — одинаковое матовое стекло; выбранная светлее и с яркой каёмкой */
+:root .premium-editor :is(.premium-chips .chip,.ring-default){background:rgb(255 255 255 / .09);border:1px solid rgb(255 255 255 / .24);color:#fff;box-shadow:none}
+:root .premium-editor :is(.premium-chips .chip,.ring-default):hover{background:rgb(255 255 255 / .15)}
+:root .premium-editor :is(.premium-chips .chip,.ring-default).active{background:rgb(255 255 255 / .32);border-color:rgb(255 255 255 / .72);color:#fff;box-shadow:0 0 14px rgb(255 255 255 / .14)}
+:root .premium-editor .premium-chips .chip.season-off{background:rgb(255 255 255 / .03);border-color:rgb(255 255 255 / .09);color:#85878d}
