@@ -1455,13 +1455,9 @@ Seele — нет связи|Seele — offline|Seele — offline
 Отменить|Undo|Rückgängig
 Зажми трек и перетащи, чтобы поменять порядок.|Hold a track and drag it to change the order.|Halte einen Titel gedrückt und ziehe ihn, um die Reihenfolge zu ändern.
 Не удалось сохранить порядок: на устройстве мало места|Could not save the order: the device is low on storage|Reihenfolge konnte nicht gespeichert werden: zu wenig Speicherplatz
-Удалить все скачанные|Delete all downloads|Alle Downloads löschen
-Удалить все скачанные треки с этого устройства? Снова скачать их можно кнопкой «Скачать треки» в «Моих лайках».|Delete all downloaded tracks from this device? You can download them again with “Download tracks” in “Liked tracks”.|Alle heruntergeladenen Titel von diesem Gerät löschen? Mit „Titel herunterladen“ in den Lieblingstiteln kannst du sie erneut laden.
-Скачанные треки удалены|Downloaded tracks deleted|Heruntergeladene Titel gelöscht
 Автозагрузка лайков|Auto-download likes|Automatischer Download von Favoriten
 Включена|On|An
 Выключена|Off|Aus
-Свои файлы останутся|Your own files stay|Eigene Dateien bleiben
 Треки, которые ты опубликовал|Tracks you published|Von dir veröffentlichte Titel
 Сделать публичным|Make public|Öffentlich machen
 Сделать приватным|Make private|Privat machen
@@ -1756,3 +1752,14 @@ Premium навсегда|Premium forever|Premium für immer
 Добавить из файлов|Add from files|Aus Dateien hinzufügen
 Добавлено в лайки и в «Мои файлы»:|Added to likes and “My files”:|Zu Likes und „Meine Dateien“ hinzugefügt:
 Файлы сохранены. Эти песни уже были в лайках.|Files saved. These songs were already in your likes.|Dateien gespeichert. Diese Songs waren schon in deinen Likes.
+Удалить скачанные|Delete downloads|Downloads löschen
+Можно выбрать какие|Choose which ones|Wähle aus, welche
+Скачанных треков нет.|No downloaded tracks.|Keine heruntergeladenen Titel.
+Отметь треки, которые больше не нужны на этом устройстве. Из лайков и плейлистов они не пропадут.|Tick the tracks you no longer need on this device. They stay in your likes and playlists.|Markiere die Titel, die du auf diesem Gerät nicht mehr brauchst. In Likes und Playlists bleiben sie erhalten.
+Поиск в скачанных|Search downloads|In Downloads suchen
+Выбрать все скачанные:|Select all downloads:|Alle Downloads auswählen:
+Удалить:|Delete:|Löschen:
+Сначала дождись конца скачивания или отмени его.|Wait for the download to finish or cancel it first.|Warte, bis der Download fertig ist, oder brich ihn ab.
+Удаляем…|Deleting…|Wird gelöscht…
+Удалено:|Deleted:|Gelöscht:
+Освободилось:|Freed up:|Freigegeben:

@@ -1,6 +1,6 @@
 import {alternateAudioTrack,bestMatch,creditedSoundtrack,directAudio,normalize,providerSearch,readLink,trackKey,trackQuery,youtubeSearch} from './music-208.js';
 import {communityAudioUrl,isCommunityCover} from './community.js?v=2';
-import {savedDownload,saveDownloadedCover,saveDownloadedTrack} from './local-files.js?v=7';
+import {savedDownload,saveDownloadedCover,saveDownloadedTrack} from './local-files.js?v=8';
 
 const maxBytes=48*1024*1024;
 // The same recordings may be listed under a different artist or uploader.
@@ -263,11 +263,10 @@ export function createAutoDownloads({getLikes,storageKey,ready,onSaved}) {
       if(!enabled)pause();
       else {retries.clear();saveRetries();sync();}
     },
-    skip(key) {
-      if(!key)return;
-      excluded.add(key);
+    skip(...keys) {
+      for(const key of keys)if(key)excluded.add(key);
       saveExcluded();
-      if(running?.key===key)running.controller.abort();
+      if(running && keys.includes(running.key))running.controller.abort();
     },
     // После «Удалить все скачанные»: ни удалённое, ни нынешние лайки сами больше не скачиваются, только по кнопке.
     skipAll(keys) {

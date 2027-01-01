@@ -38,8 +38,8 @@ import {createHoursNotice} from './hours-notice.js?v=1';
 import {audible,createListenerSession} from './listener.js?v=20';
 import {createListenerViews} from './listener-ui-217.js';
 import {badge as personBadges} from './premium-ui-204.js';
-import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=7';
-import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-209.js';
+import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=8';
+import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-210.js';
 import {afterSorting,bindTrackOrder,cancelSorting,moveTrack,orderFiles,saveFilesOrder,sortingTracks} from './track-order.js?v=2';
 import {playlistCoverStorage} from './playlist-covers.js?v=1';
 import {icon, setIcon, escape as esc, timeText, frequencyLabels, presets, legends, multiWave, themes, visualNames, checkedData, load, save as storeData, browserProfile, playlistLimit, trackLimit} from './ui.js?v=50';
@@ -1063,13 +1063,31 @@ async function downloadToDevice(tracks) {
   }
 }
 // Удаляет только скачанное из Seele. Свои добавленные файлы, лайки и плейлисты остаются.
-async function removeDownloads() {
-  if(downloadBatch || !confirm('Удалить все скачанные треки с этого устройства? Снова скачать их можно кнопкой «Скачать треки» в «Моих лайках».'))return;
+const megabytes=files=>{
+  const size=files.reduce((sum,file)=>sum+(file.size||0),0)/1048576;
+  return (size<10?Math.max(.1,size).toFixed(1):size.toFixed(0))+' '+'МБ';
+};
+async function pickDownloads() {
+  if(downloadBatch)return;
+  const list=orderFiles(await listFiles()).filter(isDownloaded);
+  if(!list.length){toast('Скачанных треков нет.');return;}
+  pickTracks({title:'Удалить скачанные',note:'Отметь треки, которые больше не нужны на этом устройстве. Из лайков и плейлистов они не пропадут.',
+    list,searchLabel:'Поиск в скачанных',allLabel:'Выбрать все скачанные:',glyph:'x',
+    detail:file=>[file.artist,megabytes([file])].filter(Boolean).join(' · '),
+    submitLabel:picked=>picked.size?'Удалить:'+' '+picked.size+' · '+megabytes([...picked]):'Удалить',
+    onSubmit:picked=>removeDownloads([...picked],picked.size===list.length)});
+}
+async function removeDownloads(files,everything) {
+  if(downloadBatch){toast('Сначала дождись конца скачивания или отмени его.');return;}
+  dialog.close();
+  toast('Удаляем…');
   try {
-    await autoDownloads.skipAll(localFiles.filter(isDownloaded).map(file=>file.id.slice(downloadedPrefix.length)));
-    for(const file of (await listFiles()).filter(isDownloaded))await removeFile(file.id);
+    // Чтобы автозагрузка не скачала удалённое снова. Удалили всё — сама она больше ничего не скачивает, как и раньше.
+    const keys=files.map(file=>file.id.slice(downloadedPrefix.length));
+    if(everything)await autoDownloads.skipAll(keys);else autoDownloads.skip(...keys);
+    for(const file of files)await removeFile(file.id);
     downloadReport=null;
-    toast('Скачанные треки удалены');
+    toast('Удалено:'+' '+files.length+' · '+'Освободилось:'+' '+megabytes(files));
   } catch {toast('Не удалось удалить файл');}
   if(view.name==='files')renderFiles();
 }
@@ -1104,7 +1122,7 @@ async function renderFiles() {
   const note=notes.length?'<p class="page-status sort-hint">'+notes.join(' · ')+'</p>':'';
   const actions=btn('Добавить музыку','add-files','plus',true)+(localFiles.length?iconAction('play','Слушать','play-files'):'')+
     (offlineMode && (window.seeleDesktop || window.SeeleNative?.retry)?btn('Подключиться к сайту','retry-online','link'):'')+
-    (downloadBatch?btn('Отменить скачивание','cancel-download','x'):'');
+    (downloadBatch?btn('Отменить скачивание','cancel-download','x'):localFiles.some(isDownloaded)?btn('Удалить скачанные','remove-downloads','x'):'');
   page.innerHTML=head('Мои файлы','Своя музыка с этого устройства — играет без интернета. Файлы никуда не отправляются.',pageTools(actions))+note+
     (downloadBatch?'<p id="download-progress" class="page-status" role="status"></p>':'')+
     renderDownloadReport()+
@@ -1219,7 +1237,7 @@ function pageMenuRows() {
     'role="switch" aria-checked="'+auto+'"').replace('</button>','<i class="menu-switch"></i></button>');
   if(view.name==='files')return (localFiles.length?sheetRow('shuffle','Перемешать','','shuffle-files'):'')+
     (offlineMode?'':sheetRow('audio','Опубликовать трек','','upload-own-track'))+autoRow+
-    (!downloadBatch && localFiles.some(isDownloaded)?sheetRow('x','Удалить все скачанные','Свои файлы останутся','remove-downloads'):'');
+    (!downloadBatch && localFiles.some(isDownloaded)?sheetRow('x','Удалить скачанные','Можно выбрать какие','remove-downloads'):'');
   if(view.name==='library')return sheetRow('plus','Новый плейлист','','new-playlist')+sheetRow('download','Перенести музыку','','import')+
     (offlineMode?'':sheetRow('audio','Опубликовать трек','','upload-own-track')+sheetRow('folder','Мои публикации','','my-uploads'));
   const playlist=view.name==='playlist' && data.playlists.find(item=>item.id===view.playlist);
@@ -4316,14 +4334,29 @@ function pickLikes(playlist) {
   if(!list.length){toast(likes.length?'Все лайки уже в этом плейлисте.':'В «Моих лайках» пока нет треков.');return;}
   const free=trackLimit-playlist.tracks.length;
   if(free<=0){toast('Плейлист заполнен.');return;}
+  pickTracks({title:'Добавить из лайков',heading:playlist.name,list,searchLabel:'Поиск в лайках',allLabel:'Выбрать все лайки:',glyph:'plus',
+    submitLabel:picked=>picked.size?'Добавить: '+picked.size:'Добавить',
+    onSubmit(picked) {
+      const target=data.playlists.find(item=>item.id===playlist.id);
+      if(!target)return;
+      // Порядок как в лайках. За время выбора плейлист мог измениться на другом устройстве, поэтому сверяем ещё раз.
+      const additions=missingPlaylistTracks(list.filter(track=>picked.has(track)),target.tracks).slice(0,Math.max(0,trackLimit-target.tracks.length));
+      if(JSON.stringify(data).length+JSON.stringify(additions).length>4400000){toast('Не хватает места в памяти браузера. Выбери меньше песен.');return;}
+      target.tracks.push(...additions.map(track=>({...track})));
+      save(data);dialog.close();renderCurrentPage();
+      toast('Добавлено: '+additions.length+' · '+target.name+(additions.length<picked.size?' · Плейлист заполнен.':''));
+    }});
+}
+// Окно, где отмечают треки галочками: поиск, «выбрать все» и одна кнопка внизу.
+function pickTracks({title,heading='',note='',list,searchLabel,allLabel,glyph,detail=track=>track.artist||'',submitLabel,onSubmit}) {
   const picked=new Set();
   let shown=60, found=list;
-  modal('Добавить из лайков','<form id="likes-pick"><p class="playlist-picker-track">'+esc(playlist.name)+'</p>'+
-    '<input class="field" type="search" placeholder="Поиск в лайках" aria-label="Поиск в лайках">'+
+  modal(title,'<form id="tracks-pick">'+(heading?'<p class="playlist-picker-track">'+esc(heading)+'</p>':'')+(note?'<p>'+note+'</p>':'')+
+    '<input class="field" type="search" placeholder="'+searchLabel+'" aria-label="'+searchLabel+'">'+
     '<label class="pick-row pick-all"><input type="checkbox" data-all><b></b></label><div class="pick-list"></div>'+
     '<div class="form-actions"><button type="button" class="outline-button" data-action="close-dialog">Отмена</button>'+
-    '<button type="submit" class="primary-button" disabled>'+icon('plus')+'<span></span></button></div></form>');
-  const form=$('#likes-pick'), search=form.querySelector('[type="search"]'), all=form.querySelector('[data-all]');
+    '<button type="submit" class="primary-button" disabled>'+icon(glyph)+'<span></span></button></div></form>');
+  const form=$('#tracks-pick'), search=form.querySelector('[type="search"]'), all=form.querySelector('[data-all]');
   const box=form.querySelector('.pick-list'), submit=form.querySelector('[type="submit"]');
   const count=()=>{
     const chosen=found.filter(track=>picked.has(track)).length;
@@ -4331,12 +4364,12 @@ function pickLikes(playlist) {
     all.indeterminate=chosen>0 && chosen<found.length;
     all.disabled=!found.length;
     submit.disabled=!picked.size;
-    submit.querySelector('span').textContent=picked.size?'Добавить: '+picked.size:'Добавить';
+    submit.querySelector('span').textContent=submitLabel(picked);
   };
   const draw=()=>{
-    all.nextElementSibling.textContent=search.value.trim()?'Выбрать найденные: '+found.length:'Выбрать все лайки: '+found.length;
+    all.nextElementSibling.textContent=search.value.trim()?'Выбрать найденные: '+found.length:allLabel+' '+found.length;
     box.innerHTML=found.length?found.slice(0,shown).map((track,index)=>'<label class="pick-row"><input type="checkbox" value="'+index+'"'+(picked.has(track)?' checked':'')+'>'+
-      cover(track)+'<span class="pick-text"><b>'+esc(track.title)+'</b><small>'+esc(track.artist||'')+'</small></span></label>').join('')+
+      cover(track)+'<span class="pick-text"><b>'+esc(track.title)+'</b><small>'+esc(detail(track))+'</small></span></label>').join('')+
       (found.length>shown?'<button type="button" class="text-button" data-more>Показать ещё</button>':''):'<p class="page-status">Ничего не найдено</p>';
     count();
   };
@@ -4358,14 +4391,7 @@ function pickLikes(playlist) {
   });
   form.addEventListener('submit',event=>{
     event.preventDefault();
-    const target=data.playlists.find(item=>item.id===playlist.id);
-    if(!target || !picked.size)return;
-    // Порядок как в лайках. За время выбора плейлист мог измениться на другом устройстве, поэтому сверяем ещё раз.
-    const additions=missingPlaylistTracks(list.filter(track=>picked.has(track)),target.tracks).slice(0,Math.max(0,trackLimit-target.tracks.length));
-    if(JSON.stringify(data).length+JSON.stringify(additions).length>4400000){toast('Не хватает места в памяти браузера. Выбери меньше песен.');return;}
-    target.tracks.push(...additions.map(track=>({...track})));
-    save(data);dialog.close();renderCurrentPage();
-    toast('Добавлено: '+additions.length+' · '+target.name+(additions.length<picked.size?' · Плейлист заполнен.':''));
+    if(picked.size)onSubmit(picked);
   });
   draw();
 }
@@ -5254,7 +5280,7 @@ document.addEventListener('click',async event => {
       cancelWave();setQueue(list[0],list);startTrack(list[0]);
       break;
     }
-    case 'remove-downloads':removeDownloads();break;
+    case 'remove-downloads':pickDownloads();break;
     case 'remove-file': {
       if(!track)break;
       if(!confirm('Удалить файл с этого устройства?'))break;

@@ -147,7 +147,7 @@ export async function saveDownloadedTrack(track,key,audio,cover,signal,knownDura
 }
 function toTrack(record) {
   return {id:record.id,title:record.title,artist:record.artist,album:record.album,duration:record.duration,
-    platform:'file',fileName:record.name,cover:coverUrl(record)};
+    platform:'file',fileName:record.name,size:record.size||0,cover:coverUrl(record)};
 }
 function coverUrl(record) {
   if(!record.cover)return '';
