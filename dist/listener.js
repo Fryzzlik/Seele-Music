@@ -98,7 +98,7 @@ export function createListenerSession({browserProfile,onProfile,onNotice=()=>{},
     const previous=profile;
     profile={...profile,...result};
     if(!previous || ['nickname','avatar','handle','premium'].some(field=>previous[field]!==profile[field]))onProfile(profile);
-    if(result.hoursNotice?.length)onNotice(profile);
+    if(result.hoursNotice?.length || result.giftNotice?.length)onNotice(profile);
     return true;
   }
   function refresh(full=false) {
@@ -232,6 +232,11 @@ export function createListenerSession({browserProfile,onProfile,onNotice=()=>{},
       if(!profile)throw new Error('unavailable');
       return request('/api/premium/portal',{accountId:profile.accountId});
     },
+    shop:()=>request('/api/shop'),
+    shopCheckout:order=>request('/api/shop/checkout',{...order,accountId:profile.accountId}),
+    shopConfirm:id=>request('/api/shop/confirm',{session:id,accountId:profile.accountId}),
+    shopGrant:(person,item,granted)=>request('/api/shop/grant',{person,item,granted,accountId:profile.accountId}),
+    giftSeen:at=>request('/api/listening',{giftSeen:at,accountId:profile.accountId}),
     premiumList:()=>request('/api/premium/list'),
     adminStats:()=>request('/api/admin/stats'),
     noticeSeen:at=>request('/api/listening',{noticeSeen:at,accountId:profile.accountId}),

@@ -14,6 +14,9 @@ export const effectNames={none:'Без эффекта',sparkles:'Искры',sno
 export const ringNames={none:'Без рамки',glow:'Свечение',rainbow:'Радуга',fire:'Огонь',ice:'Лёд',gold:'Золото',neon:'Неон',
   flowers:'Цветочки',sakura:'Сакура',diamonds:'Алмазики',hearts:'Сердечки',stars:'Звёздочки',crown:'Корона',lightning:'Молнии',
   orbit:'Орбита',cat:'Кошачьи ушки',halo:'Нимб',horns:'Рожки'};
+// Сезонные наборы: рамка и эффект с одним названием. Покупаются отдельно и работают без Premium.
+export const seasons={newyear:{name:'Новый год',colors:['#14907a','#2f55b8']},valentine:{name:'День влюблённых',colors:['#ff5c8a','#a3123f']},halloween:{name:'Хэллоуин',colors:['#ff8a1f','#5b2bb0']}};
+const season=id=>Object.hasOwn(seasons,id||'')?id:'';
 export const nameStyles={plain:'Обычное',gradient:'Градиент',glow:'Свечение',rainbow:'Радуга'};
 export const defaultStyle={colors:['#5865f2','#eb459e'],effect:'sparkles',ring:'glow',name:'gradient',neon:false,ringColors:null};
 
@@ -30,29 +33,44 @@ export function cleanLook(style) {
     name:Object.hasOwn(nameStyles,style.name)?style.name:'plain'
   };
 }
-// The look only shows while Premium is active.
+// Premium-оформление видно, пока действует Premium, а купленный сезонный набор — всегда. bare — набор без Premium.
 export function activeLook(person) {
-  return person?.premium?cleanLook(person.style):null;
+  const base=person?.premium?cleanLook(person.style):null, effect=season(person?.season?.effect), ring=season(person?.season?.ring);
+  if(!effect && !ring)return base;
+  return {...(base||{colors:seasons[effect||ring].colors,effect:'none',ring:'none',name:'plain',neon:false,ringColors:null,bare:true}),
+    ...(effect?{effect}:{}),...(ring?{ring,ringColors:null}:{})};
 }
+// Одна только рамка без Premium не красит карточку профиля.
+const painted=look=>!!look && !(look.bare && look.effect==='none');
 // Значки возле ника: все одного размера и на одной линии. label — «Создатель Seele» словами вместо короны.
 const crown='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 16.6 4 8.2l4.4 3.1L12 5.6l3.6 5.7L20 8.2l-1.2 8.4Z"/></svg>';
 const waveStar='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6c1 5.4 3 7.4 8.4 8.4-5.4 1-7.4 3-8.4 8.4-1-5.4-3-7.4-8.4-8.4 5.4-1 7.4-3 8.4-8.4Z"/></svg>';
 const heart='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.2S4.8 15 4.8 9.9A3.9 3.9 0 0 1 12 7.8a3.9 3.9 0 0 1 7.2 2.1c0 5.1-7.2 9.3-7.2 9.3Z"/></svg>';
+const cup='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 8.2h11.6v6.1a4.5 4.5 0 0 1-4.5 4.5H9.1a4.5 4.5 0 0 1-4.5-4.5Z"/><path d="M16 9.8h1a2.7 2.7 0 0 1 0 5.4h-1.4" fill="none" stroke="var(--mark-ink)" stroke-width="1.7"/><path d="M10.4 16.2s-2.9-1.7-2.9-3.7a1.6 1.6 0 0 1 2.9-.9 1.6 1.6 0 0 1 2.9.9c0 2-2.9 3.7-2.9 3.7Z" fill="var(--mark-heart)"/><path d="M8.4 6.4c-.9-1 .9-1.5 0-2.6M12.2 6.4c-.9-1 .9-1.5 0-2.6" fill="none" stroke="var(--mark-ink)" stroke-width="1.3" stroke-linecap="round"/></svg>';
 // «Итоги года»: логотип Seele и год на ровном синем круге.
 // Значок 2026 года зелёный, следующих — синий.
 const reviewArt=(year,[main,far,near]=year===2026?['#0e8f4a','#7fdba6','#c2f2d6']:['#3454f5','#8ea0ff','#c3cdff'])=>'<svg viewBox="0 0 48 48" aria-hidden="true"><g fill="'+main+'"><circle cx="30" cy="17.5" r="12" fill="'+far+'"/><circle cx="25.5" cy="17.5" r="12.6"/>'+
   '<circle cx="25.5" cy="17.5" r="12" fill="'+near+'"/><circle cx="21" cy="17.5" r="12.6"/><circle cx="21" cy="17.5" r="12" fill="#fff"/><g transform="translate(13.6 11.6) scale(.69)"><path d="M0 1.6v13.8a1.4 1.4 0 0 0 2.2 1.1l9-6.9a1.4 1.4 0 0 0 0-2.2l-9-6.9A1.4 1.4 0 0 0 0 1.6Z"/><rect x="12.4" y="5" width="2.5" height="7" rx="1.25"/><rect x="16" y="2.4" width="2.5" height="12.2" rx="1.25"/><rect x="19.6" width="2.5" height="17" rx="1.25"/></g></g>'+
   '<text x="24" y="41.5" text-anchor="middle" fill="#fff">'+Number(year)+'</text></svg>';
 export const reviewMark=year=>'<span class="mark mark-review" data-year="'+Number(year)+'" role="img" aria-label="Итоги года" title="Итоги года">'+reviewArt(year)+'</span>';
-export const badgeNames={premium:'Premium',wave:'На волне',founder:'Создатель Seele',friend:'Друг создателя Seele',review:'Итоги года'};
-export const badgeIcon=(kind,year)=>badge(kind==='review'?{reviewBadge:year}:{marks:[kind]});
+export const badgeNames={premium:'Premium',support:'Поддержал Seele',wave:'На волне',founder:'Создатель Seele',friend:'Друг создателя Seele',review:'Итоги года'};
+export const badgeIcon=(kind,year,color='')=>badge(kind==='review'?{reviewBadge:year}:{marks:[kind+color]});
 const mark=(kind,label,title,glyph)=>'<span class="mark mark-'+kind+'" role="img" aria-label="'+label+'" title="'+title+'">'+glyph+'</span>';
+// Цвет значка поддержки человек выбирает сам. На светлом цвете чашка тёмная, иначе её не видно.
+function supportMark(color) {
+  const own=hex(color), [r,g,b]=own?[1,3,5].map(at=>parseInt(own.slice(at,at+2),16)):[0,0,0];
+  const html=mark('support','Поддержал Seele','Поддержал Seele',cup);
+  return own?html.replace('<span ','<span style="--support:'+own+(r*.3+g*.59+b*.11>165?';--mark-ink:#1b2230':'')+'" '):html;
+}
 export const founderLabel=person=>person?.seeleFounder?'<span class="person-founder">'+crown+'<span>Создатель Seele</span></span>':'';
 export function badge(person,{founder='icon'}={}) {
-  const marks=person?.marks||[];
+  // В чатах и комнатах цвет приходит вместе с названием: «support#ff5c8a».
+  const sent=person?.marks||[], marks=sent.map(name=>name.split('#')[0]);
+  const color=person?.supporterColor||sent.find(name=>name.startsWith('support#'))?.slice(7);
   const has=(field,name)=>person?.[field]||marks.includes(name);
   const all={
     premium:has('premium','premium') && !person.premiumHidden?'<span class="premium-badge" role="img" aria-label="Premium" title="Seele Premium"></span>':'',
+    support:has('supporter','support')?supportMark(color):'',
     wave:has('popularCreator','wave')?mark('wave','На волне',person.manualCreatorBadge?'На волне · Выдан владельцем Seele':marks.length?'На волне':'На волне · 50 слушателей за месяц',waveStar):'',
     friend:has('seeleFriend','friend')?mark('friend','Друг создателя Seele','Друг создателя Seele',heart):'',
     founder:has('seeleFounder','founder')?founder==='label'?founderLabel(person):founder==='icon'?mark('founder','Создатель Seele','Создатель Seele',crown):'':'',
@@ -85,6 +103,14 @@ const shapes={
   planet:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5" fill="var(--deco1,var(--p2,#ff6ad5))"/><ellipse cx="12" cy="12" rx="11" ry="3.4" fill="none" stroke="#fff" stroke-width="1.5" transform="rotate(-22 12 12)"/></svg>',
   moon:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#e4e9ff"/><circle cx="9" cy="9" r="2" fill="#c3cbef"/><circle cx="15" cy="15" r="1.4" fill="#c3cbef"/></svg>',
   ear:'<svg viewBox="0 0 24 24"><polygon points="1,23 12,1 23,23" fill="#2b2e38" stroke="#ffffff40"/><polygon points="7,21 12,9 17,21" fill="var(--deco1,#ff9ec7)"/></svg>',
+  bulb:'<svg viewBox="0 0 24 24"><rect x="9" y="1" width="6" height="6" rx="1.6" fill="#2f5f46"/><path d="M12 6c4 3 6 6.4 6 10a6 6 0 0 1-12 0c0-3.6 2-7 6-10Z" fill="var(--petal,#ffd84d)"/><ellipse cx="9.6" cy="14.5" rx="1.3" ry="2.6" fill="#fff" opacity=".65"/></svg>',
+  hat:'<svg viewBox="0 0 24 24"><path d="M3.5 18C4 9 8 3.5 14 3.5c4 0 6.5 2.5 7 7l-2.5.8c-.8-1.6-1.6-2.3-2.7-2.5 1.6 2.6 2.5 5.6 2.7 9.2Z" fill="#e5354b"/><rect x="1.5" y="16.5" width="19" height="5" rx="2.5" fill="#fff"/><circle cx="20" cy="12.5" r="2.7" fill="#fff"/></svg>',
+  flake:'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"><path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9.5 3.8 12 6.3l2.5-2.5M9.5 20.2l2.5-2.5 2.5 2.5M4 10.6l3.4-.9-.9-3.4M20 13.4l-3.4.9.9 3.4M20 10.6l-3.4-.9.9-3.4M4 13.4l3.4.9-.9 3.4"/></svg>',
+  rose:'<svg viewBox="0 0 24 24"><path d="M3 15c3-1 6 0 8 4-4 1.5-7 0-8-4ZM21 15c-3-1-6 0-8 4 4 1.5 7 0 8-4Z" fill="#3f9e57"/><circle cx="12" cy="10.5" r="8" fill="#e0264f"/><path d="M12 4.5c4 0 6 2.5 6 5.5s-2.5 5-5.5 5S8 13 8 10.8 9.6 7.5 12 7.5s3.4 1.3 3.4 2.9-1.1 2.3-2.5 2.3" fill="none" stroke="#ff8fa8" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  letter:'<svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14.5" rx="2.5" fill="#fff1f4"/><path d="m3 7 9 7 9-7" fill="none" stroke="#ffb0c4" stroke-width="1.5"/><path d="M12 16.5s-3.6-2.2-3.6-4.6a2 2 0 0 1 3.6-1.2 2 2 0 0 1 3.6 1.2c0 2.4-3.6 4.6-3.6 4.6Z" fill="#ff3d6e"/></svg>',
+  pumpkin:'<svg viewBox="0 0 24 24"><path d="M12 6c0-2 .8-3.6 2.6-4.4" fill="none" stroke="#4d8f3b" stroke-width="2" stroke-linecap="round"/><ellipse cx="6.8" cy="13.5" rx="5.3" ry="7.5" fill="#e8720c"/><ellipse cx="17.2" cy="13.5" rx="5.3" ry="7.5" fill="#e8720c"/><ellipse cx="12" cy="13.5" rx="5.5" ry="8" fill="#ff8f24"/><path d="m6 12.5 2-3.5 2.2 3.5ZM13.8 12.5 16 9l2 3.5ZM5.5 15c4 2 9 2 13 0-1 3.6-3.6 5-6.5 5s-5.5-1.4-6.5-5Z" fill="#3a1606"/></svg>',
+  bat:'<svg viewBox="0 0 24 24"><path d="M12 9.5c.5 0 .9-.2 1.2-.6L14.2 7l.7 2.6C17 9 19.5 7.5 21 5.5c1.5 3 2 6 1.5 9-1.5-1.2-3-1.3-4.3-.3-1.2-.9-2.5-.7-3.5.7-.6 1.6-1.5 2.8-2.7 3.6-1.2-.8-2.1-2-2.7-3.6-1-1.4-2.3-1.6-3.5-.7-1.3-1-2.8-.9-4.3.3C1 11.5 1.5 8.5 3 5.5 4.5 7.5 7 9 9.1 9.6L9.8 7l1 1.9c.3.4.7.6 1.2.6Z" fill="var(--petal,#2a1747)"/></svg>',
+  ghost:'<svg viewBox="0 0 24 24"><path d="M12 2a8 8 0 0 0-8 8v11l2.7-2 2.6 2 2.7-2 2.7 2 2.6-2 2.7 2V10a8 8 0 0 0-8-8Z" fill="#f3f0ff"/><circle cx="9" cy="10" r="1.5" fill="#2a1747"/><circle cx="15" cy="10" r="1.5" fill="#2a1747"/><ellipse cx="12" cy="14" rx="1.6" ry="2" fill="#2a1747"/></svg>',
   horn:'<svg viewBox="0 0 24 24"><path d="M5 23C5 13 11 6 21 1c-3 7-5 13-4 22Z" fill="var(--deco1,#e3303c)"/><path d="M8 21c1-6 4-11 9-15" stroke="#ff8088" stroke-width="1.2" fill="none"/></svg>'
 };
 const around=(from,to,step,make)=>{const list=[];for(let a=from;a<=to;a+=step)list.push(make(a,list.length));return list;};
@@ -98,6 +124,9 @@ const decorations={
   lightning:[[40,26,'bolt',25],[140,22,'bolt',160],[220,26,'bolt',200],[320,22,'bolt',-25]],
   orbit:[[0,22,'planet',0],[180,13,'moon',0]],
   cat:[[-38,40,'ear',-24,null,55],[38,40,'ear',24,null,55]],
+  newyear:[...around(60,330,30,(a,i)=>[a,16,'bulb',a+180,['#ffd84d','#ff5468','#5fc9ff','#5fe08a'][i%4]]),[24,50,'hat',24,null,52]],
+  valentine:[...around(110,250,28,(a,i)=>[a,i%2?20:27,i%2?'heart':'rose',0]),[38,19,'heart',18],[-38,14,'heart',-18]],
+  halloween:[[180,38,'pumpkin',0],[142,21,'pumpkin',-14],[218,21,'pumpkin',14],[48,32,'bat',18,'#8a5bff'],[-48,32,'bat',-18,'#8a5bff'],[0,20,'bat',0,'#b48cff']],
   horns:[[-34,34,'horn',-14,null,56,true],[34,34,'horn',14,null,56]]
 };
 const behind=new Set(['cat','horns']);
@@ -122,29 +151,36 @@ export function avatarFrame(look,classes='listener-avatar') {
 // Leaderboard rows of Premium people get their colours and effect.
 export function rowLook(person) {
   const look=activeLook(person);
-  return look?{cls:' premium-row'+(look.neon?' look-neon':''),vars:colorVars(look),fx:effectLayer(look.effect,true)}:{cls:'',vars:'',fx:''};
+  return painted(look)?{cls:' premium-row'+(look.neon?' look-neon':''),vars:colorVars(look),fx:effectLayer(look.effect,true)}:{cls:'',vars:'',fx:''};
 }
 
 // Particles are placed by index, so the layout is the same on every visit.
-const counts={sparkles:16,snow:26,hearts:12,stars:28,sakura:16};
+const counts={sparkles:16,snow:26,hearts:12,stars:28,sakura:16,newyear:18,valentine:14,halloween:13};
+// Сезонные частицы — картинки.
+const pictures={newyear:['flake'],valentine:['heart','letter','rose'],halloween:['bat','ghost','bat','pumpkin']};
 export function effectLayer(effect,compact=false) {
   if(!effect || effect==='none')return '';
   const count=Math.ceil((counts[effect]||0)*(compact?.5:1));
   let particles='';
   for(let index=0;index<count;index++) {
     const x=(index*37+11)%100, y=(index*53+7)%100;
-    const duration=(effect==='snow'?6:effect==='sakura'?8:effect==='hearts'?6.5:3)+(index*7%5)*.7;
+    const duration=(effect==='snow'?6:effect==='sakura'?8:effect==='hearts'?6.5:pictures[effect]?8:3)+(index*7%5)*.7;
     const delay=-((index*1.37)%duration).toFixed(2);
     const size=.6+(index*13%7)/10;
-    particles+='<i style="--x:'+x+'%;--y:'+y+'%;--d:'+duration.toFixed(2)+'s;--delay:'+delay+'s;--s:'+size.toFixed(2)+'"></i>';
+    particles+='<i style="--x:'+x+'%;--y:'+y+'%;--d:'+duration.toFixed(2)+'s;--delay:'+delay+'s;--s:'+size.toFixed(2)+'"'+(pictures[effect]?' class="p-'+pictures[effect][index%pictures[effect].length]+'">'+shapes[pictures[effect][index%pictures[effect].length]]:'>')+'</i>';
   }
   if(effect==='stars')particles+='<b class="shooting"></b>';
+  if(effect==='newyear')particles+='<b></b><b></b><b></b>';
   if(effect==='aurora')particles='<b></b><b></b><b></b>';
   return '<div class="premium-fx fx-'+effect+'" aria-hidden="true">'+particles+'</div>';
 }
 export function lookClasses(look) {
-  return look?' premium-look'+(look.neon?' look-neon':''):'';
+  return painted(look)?' premium-look'+(look.neon?' look-neon':''):'';
 }
+
+// Разовые покупки одним рядом: в профиле и на странице Premium.
+export const shopButtons=icon=>'<div class="shop-row">'+[['gift','heart','Подарить Premium','Другу, от $2'],['season','sparkles','Сезонные наборы','Рамка и эффект за $1'],['support','','Задонатить','Любая сумма и значок']].map(([id,glyph,title,note])=>
+  '<button type="button" data-action="shop" data-id="'+id+'"><span class="shop-row-icon">'+(glyph?icon(glyph):cup)+'</span><span><b>'+title+'</b><small>'+note+'</small></span></button>').join('')+'</div>';
 
 const money=(cents,currency='usd')=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:currency.toUpperCase(),minimumFractionDigits:cents%100?2:0}).format(cents/100);
 const dateText=time=>new Date(time).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});
@@ -161,6 +197,7 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
     ['settings','Эксклюзивные темы','Темы плеера «Нитро», «Голограмма» и «Чистое золото».'],
     ['palette','Перекрась весь Seele','Свои цвета для фона, панелей, дока, текста и кнопок — 10 готовых палитр или свои.'],
     ['music','Цвет плеера','Покрась сам плеер в любой цвет или градиент, добавь свечение.'],
+    ['activity','Статистика автора','Сколько людей слушает твои треки: по дням и по каждой песне.'],
     ['audio','Свои треки','Публикуй свою музыку в Seele. Треки хранятся, пока действует подписка.']
   ];
   const gem='<span class="premium-badge big" aria-hidden="true"></span>';
@@ -196,10 +233,10 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
       '<a class="premium-russia" href="https://t.me/seele_manager" target="_blank" rel="noopener noreferrer">'+
         '<span class="premium-russia-flag" aria-hidden="true"></span><span><b>Ты из России?</b> Stripe не принимает карты российских банков. '+
         'Напиши нашему менеджеру в Telegram — <u>@seele_manager</u>, и он поможет купить подписку.</span>'+icon('chevron-right')+'</a>'+
-      '<p class="premium-message listener-status" role="status"></p>'+
+      '<p class="premium-message listener-status" role="status"></p>'+shopButtons(icon)+
       '<section class="premium-features"><h2>Что входит</h2><div class="premium-feature-grid">'+features.map(([glyph,title,text])=>
         '<article>'+icon(glyph)+'<h3>'+title+'</h3><p>'+text+'</p></article>').join('')+'</div></section>'+
-      '<p class="premium-fine">Premium — это оформление и публикация своих треков. Слушать музыку, искать и всё остальное можно бесплатно. '+
+      '<p class="premium-fine">Premium — это оформление, публикация своих треков и их статистика. Слушать музыку, искать и всё остальное можно бесплатно. '+
       'Оплата проходит через Stripe, подписка включается автоматически сразу после оплаты. Из России — через менеджера в Telegram @seele_manager.</p>';
     fillMini(page.querySelector('.premium-hero-card'),preview);
     const message=page.querySelector('.premium-message');
@@ -254,24 +291,34 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
   }
 
   // Premium block in the profile editor. Returns a getter for the chosen look (undefined = unchanged).
-  function editorSection(profile) {
+  const seasonChips=(profile,none)=>({...none,...Object.fromEntries((profile.sets||[]).filter(season).map(id=>['season-'+id,seasons[id].name]))});
+  const chips=(group,names,current)=>'<div class="premium-chips" data-group="'+group+'">'+Object.entries(names).map(([key,label])=>
+    '<button type="button" class="chip'+(key===current?' active':'')+'" data-value="'+key+'" aria-pressed="'+(key===current)+'">'+label+'</button>').join('')+'</div>';
+  const chosen=(profile,group,own)=>season(profile.season?.[group])?'season-'+profile.season[group]:own;
+  // Цвет значка поддержки — у всех, кто поддержал, Premium не нужен.
+  const supportColors=[['Голубой',''],['Розовый','#ff5c9a'],['Красный','#f0364a'],['Оранжевый','#ff8a1f'],['Золотой','#f2c230'],['Зелёный','#22b573'],['Фиолетовый','#8a5bff'],['Чёрный','#23262e'],['Белый','#f4f6fa']];
+  const supportEditor=profile=>profile.supporter?'<section class="support-editor"><h3><span data-support-icon>'+badgeIcon('support',0,profile.supporterColor)+'</span>Цвет значка поддержки</h3><div class="premium-swatches">'+
+    supportColors.map(([label,color])=>'<button type="button" class="premium-swatch" data-support="'+color+'" title="'+label+'" aria-label="'+label+'" aria-pressed="'+((profile.supporterColor||'')===color)+'" style="--a:'+(color||'#7fd6ff')+';--b:'+(color||'#2f7bff')+'"></button>').join('')+
+    '<label class="premium-color" title="Свой цвет"><input type="color" value="'+(profile.supporterColor||'#2f7bff')+'" aria-label="Свой цвет"></label></div></section>':'';
+  const editorSection=profile=>supportEditor(profile)+lookSection(profile);
+  function lookSection(profile) {
     if(!profile.premium) {
-      return '<section class="premium-editor locked">'+gem+'<div><b>Цвета, эффекты и рамка профиля</b><span>Доступно с Seele Premium — от $2 в месяц.</span></div>'+
+      return (profile.sets?.length?'<section class="premium-editor"><h3>Сезонные наборы</h3><div class="premium-editor-preview"></div>'+
+        '<span class="premium-label">Эффект профиля</span>'+chips('effect',seasonChips(profile,{none:effectNames.none}),chosen(profile,'effect','none'))+
+        '<span class="premium-label">Рамка аватарки</span>'+chips('ring',seasonChips(profile,{none:ringNames.none}),chosen(profile,'ring','none'))+'</section>':'')+'<section class="premium-editor locked">'+gem+'<div><b>Цвета, эффекты и рамка профиля</b><span>Доступно с Seele Premium — от $2 в месяц.</span></div>'+
         '<button type="button" class="primary-button" id="premium-open">Открыть Premium</button></section>';
     }
     const look=cleanLook(profile.style)||defaultStyle;
-    const chips=(group,names,current)=>'<div class="premium-chips" data-group="'+group+'">'+Object.entries(names).map(([key,label])=>
-      '<button type="button" class="chip'+(key===current?' active':'')+'" data-value="'+key+'" aria-pressed="'+(key===current)+'">'+label+'</button>').join('')+'</div>';
     return '<section class="premium-editor"><h3>'+gem+'Premium-оформление</h3>'+
       '<div class="premium-editor-preview"></div>'+
       '<span class="premium-label">Цвета профиля</span><div class="premium-swatches">'+colorPresets.map(([label,[a,b]])=>
         '<button type="button" class="premium-swatch" data-colors="'+a+','+b+'" title="'+label+'" aria-label="'+label+'" style="--a:'+a+';--b:'+b+'"></button>').join('')+
       '<label class="premium-color" title="Основной цвет"><input type="color" id="premium-c1" value="'+look.colors[0]+'" aria-label="Основной цвет"></label>'+
       '<label class="premium-color" title="Акцент"><input type="color" id="premium-c2" value="'+look.colors[1]+'" aria-label="Цвет акцента"></label></div>'+
-      '<span class="premium-label">Эффект профиля</span>'+chips('effect',effectNames,look.effect)+
+      '<span class="premium-label">Эффект профиля</span>'+chips('effect',seasonChips(profile,effectNames),chosen(profile,'effect',look.effect))+
       '<button type="button" class="premium-neon-switch" id="premium-neon" role="switch" aria-checked="'+look.neon+'"><span class="neon-sample">Неоновая обводка</span>'+
       '<small>Переливающаяся светящаяся рамка вокруг профиля — работает вместе с любым эффектом</small><span class="toggle'+(look.neon?' on':'')+'" aria-hidden="true"></span></button>'+
-      '<span class="premium-label">Рамка аватарки</span>'+chips('ring',ringNames,look.ring)+
+      '<span class="premium-label">Рамка аватарки</span>'+chips('ring',seasonChips(profile,ringNames),chosen(profile,'ring',look.ring))+
       '<span class="premium-label">Цвет рамки</span><div class="premium-swatches ring-swatches">'+
       '<button type="button" class="ring-default'+(look.ringColors?'':' active')+'" data-ring-colors="">Стандартный</button>'+
       '<button type="button" class="ring-default ring-profile" data-ring-colors="profile">Цвета профиля</button>'+
@@ -283,13 +330,29 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
       '<button type="button" class="text-button" id="premium-reset">Сбросить оформление</button></section>';
   }
   function bindEditor(form,profile,live) {
+    const section=form.querySelector('.support-editor');
+    let color;
+    if(section) {
+      const input=section.querySelector('input'), swatches=[...section.querySelectorAll('[data-support]')];
+      const choose=value=>{
+        color=value;
+        section.querySelector('[data-support-icon]').innerHTML=badgeIcon('support',0,value);
+        for(const swatch of swatches)swatch.setAttribute('aria-pressed',String(swatch.dataset.support===value));
+      };
+      input.addEventListener('input',()=>choose(input.value));
+      for(const swatch of swatches)swatch.addEventListener('click',()=>{choose(swatch.dataset.support);form.dispatchEvent(new Event('input'));});
+    }
+    const chosenLook=bindLook(form,profile,()=>({...live(),...(color===undefined?{}:{supporterColor:color})}));
+    return ()=>({...chosenLook(),...(color===undefined?{}:{supporterColor:color})});
+  }
+  function bindLook(form,profile,live) {
     form.querySelector('#premium-open')?.addEventListener('click',()=>{form.closest('dialog')?.close();go('premium');});
-    if(!profile.premium)return ()=>undefined;
+    if(!profile.premium && !profile.sets?.length)return ()=>({});
     let look=cleanLook(profile.style)||{...defaultStyle};
-    let touched=false;
+    let touched=false, worn=null;
     const preview=form.querySelector('.premium-editor-preview');
     const draw=()=>{
-      const person={...profile,...live(),premium:true,style:look};
+      const person={...profile,...live(),...(profile.premium?{style:look}:{}),season:worn||profile.season};
       preview.innerHTML=miniCard(person);
       fillMini(preview,person);
     };
@@ -298,8 +361,17 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
       const chip=event.target.closest('[data-value]');
       if(!chip)return;
       group.querySelectorAll('.chip').forEach(other=>{other.classList.toggle('active',other===chip);other.setAttribute('aria-pressed',String(other===chip));});
-      set({[group.dataset.group]:chip.dataset.value});
+      // Сезонное лежит отдельно от Premium-оформления: обычный выбор его снимает, а сам не стирается.
+      const part=group.dataset.group, value=chip.dataset.value, seasonal=value.startsWith('season-')?value.slice(7):'';
+      if(part!=='name')worn={...(worn||profile.season),[part]:seasonal};
+      if(seasonal || !profile.premium)draw();
+      else set({[part]:value});
     }));
+    if(!profile.premium) {
+      form.addEventListener('input',draw);
+      draw();
+      return ()=>worn?{season:worn}:{};
+    }
     const r1=form.querySelector('#ring-c1'),r2=form.querySelector('#ring-c2');
     const ringButtons=[...form.querySelectorAll('[data-ring-colors]')];
     const markRing=chosen=>ringButtons.forEach(button=>button.classList.toggle('active',button===chosen));
@@ -321,6 +393,7 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
     neon.addEventListener('click',()=>{set({neon:!look.neon});showNeon();});
     form.querySelector('#premium-reset').addEventListener('click',()=>{
       look={colors:[...defaultStyle.colors],effect:'none',ring:'none',name:'plain',neon:false,ringColors:null};
+      worn={effect:'',ring:''};
       markRing(ringButtons[0]);
       showNeon();
       c1.value=look.colors[0];c2.value=look.colors[1];
@@ -329,9 +402,9 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
       }));
       touched=true;draw();
     });
-    form.addEventListener('input',event=>{if(!event.target.closest('.premium-editor'))draw();});
+    form.addEventListener('input',event=>{if(!event.target.closest?.('.premium-editor'))draw();});
     draw();
-    return ()=>touched?look:undefined;
+    return ()=>({...(touched?{style:look}:{}),...(worn?{season:worn}:{})});
   }
 
   // Owner tools on someone's profile.

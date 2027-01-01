@@ -54,7 +54,7 @@ async function recapPage(request,token,env,language) {
     '<meta name="theme-color" content="'+(data?.year===2026?'#0e8f4a':'#3454f5')+'"><meta name="robots" content="noindex"><title>'+title+'</title><meta property="og:title" content="'+title+'"><meta property="og:site_name" content="Seele">'+
     '<meta property="og:image" content="https://seele-music.cc/assets/icon-192.png?v=3"><link rel="icon" type="image/png" href="/assets/icon-192-round.png?v=4">'+styles+
     '</head><body class="recap-page"'+(data?' data-review="'+data.year+'"':'')+'><main id="recap"></main><script type="application/json" id="recap-data">'+JSON.stringify(data).replaceAll("<","\\u003c")+'</script>'+
-    '<script type="module" src="./_/'+language+'/recap.js?v=13"></script></body></html>';
+    '<script type="module" src="./_/'+language+'/recap.js?v=14"></script></body></html>';
   return new Response(request.method==='HEAD'?null:html,{status:data?200:404,headers:{...accountHeaders,'Content-Type':'text/html; charset=utf-8','Content-Language':language,'Vary':'Cookie','Referrer-Policy':'strict-origin-when-cross-origin'}});
 }
 const seeleApp = {
@@ -123,6 +123,10 @@ const seeleApp = {
         if(path==='/api/premium/grant')return await premiumGrant(request,url,env,account);
         if(path==='/api/premium/grant-all')return await premiumGrantAll(request,url,env,account);
         if(path==='/api/premium/list')return await premiumList(request,env,account);
+        if(path==='/api/shop')return await shopStatus(request,env,account);
+        if(path==='/api/shop/checkout')return await shopCheckout(request,url,env,account);
+        if(path==='/api/shop/confirm')return await shopConfirm(request,url,env,account);
+        if(path==='/api/shop/grant')return await shopGrant(request,url,env,account);
         if(path==='/api/admin/stats')return await memberStats(request,env,account);
         if(path==='/api/listening/grant')return await listeningGrant(request,url,env,account);
         if(path==='/api/profile')return await listenerProfile(request,url,env.DB,account,env.VOLNA_OWNER_ID);
@@ -217,5 +221,5 @@ export default {
     return withSecurityHeaders(await seeleApp.fetch(request,env,context));
   },
   // Раз в час (см. [triggers] в wrangler.toml): убираем треки тех, у кого закончилась подписка.
-  async scheduled(event,env) {await removeExpiredUploads(env.DB);}
+  async scheduled(event,env) {await Promise.all([removeExpiredUploads(env.DB),recoverPurchases(env)]);}
 };

@@ -7,21 +7,22 @@ const premiumGrace=36*60*60*1000; // renewals can arrive a little late
 const stripeVersion='2026-04-22.dahlia';
 
 async function premiumState(db,accountId) {
-  const row=await Promise.resolve().then(()=>db.prepare('SELECT until_at,bulk_until_at,plan,source,status,stripe_subscription FROM volna_premium WHERE account_id=?').bind(accountId).first()).catch(()=>null);
-  const individualUntil=row?.until_at||0, bulkUntil=row?.bulk_until_at||0;
+  const row=await Promise.resolve().then(()=>db.prepare('SELECT until_at,bulk_until_at,gift_until_at,plan,source,status,stripe_subscription FROM volna_premium WHERE account_id=?').bind(accountId).first()).catch(()=>null);
+  // gift_until_at — подарок от друга. Он лежит отдельно, чтобы его не затирали сообщения Stripe о подписке.
+  const ownUntil=row?.until_at||0, giftUntil=row?.gift_until_at||0, individualUntil=Math.max(ownUntil,giftUntil), bulkUntil=row?.bulk_until_at||0;
   const now=Date.now(), bulkOnly=bulkUntil>now && individualUntil+premiumGrace<=now;
   return {active:bulkUntil>now || individualUntil+premiumGrace>now,personal:individualUntil+premiumGrace>now,until:Math.max(individualUntil,bulkUntil),
-    plan:bulkOnly?'gift':row?.plan||null,source:bulkOnly?'admin':row?.source||null,
+    plan:bulkOnly||giftUntil>ownUntil?'gift':row?.plan||null,source:bulkOnly||giftUntil>ownUntil?'admin':row?.source||null,
     renews:row?.status==='active'||row?.status==='trialing',
     // Отменена, но оплаченный срок ещё идёт: списаний больше не будет.
-    ending:row?.status==='ending' && individualUntil+premiumGrace>now,manageable:!!row?.stripe_subscription};
+    ending:row?.status==='ending' && ownUntil+premiumGrace>now,manageable:!!row?.stripe_subscription};
 }
 // account ids with active Premium, for badges in lists
 async function premiumSet(db,accountIds) {
   const ids=[...new Set(accountIds.filter(Boolean))].slice(0,200);
   if(!ids.length)return new Set();
   const now=Date.now();
-  const rows=await Promise.resolve().then(()=>db.prepare('SELECT account_id FROM volna_premium WHERE (until_at>? OR bulk_until_at>?) AND account_id IN ('+ids.map(()=>'?').join(',')+')')
+  const rows=await Promise.resolve().then(()=>db.prepare('SELECT account_id FROM volna_premium WHERE (max(until_at,gift_until_at)>? OR bulk_until_at>?) AND account_id IN ('+ids.map(()=>'?').join(',')+')')
     .bind(now-premiumGrace,now,...ids).all()).catch(()=>({results:[]}));
   return new Set((rows.results||[]).map(row=>row.account_id));
 }
@@ -157,6 +158,8 @@ async function premiumWebhook(request,env) {
       const subscription=await stripeRequest(env,'GET','/subscriptions/'+encodeURIComponent(object.subscription));
       const accountId=object.client_reference_id||object.metadata?.account_id||subscription.metadata?.account_id;
       await saveSubscription(env.DB,accountId,subscription,object.customer);
+    } else if(['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type)) {
+      await applyPurchase(env,object);
     } else if(event.type.startsWith('customer.subscription.')) {
       await saveSubscription(env.DB,await accountForSubscription(env.DB,object),object,object.customer);
     } else if(event.type==='invoice.paid' || event.type==='invoice.payment_succeeded') {
@@ -197,7 +200,8 @@ async function premiumGrant(request,url,env,account) {
     'INSERT INTO volna_premium (account_id,until_at,plan,source,status,updated_at) VALUES (?,?,?,?,?,?) '+
     'ON CONFLICT(account_id) DO UPDATE SET until_at=excluded.until_at,source=CASE WHEN excluded.until_at=0 THEN volna_premium.source ELSE \'admin\' END,'+
     'plan=CASE WHEN excluded.until_at=0 THEN volna_premium.plan ELSE \'gift\' END,'+
-    'bulk_until_at=CASE WHEN excluded.until_at=0 THEN 0 ELSE volna_premium.bulk_until_at END,updated_at=excluded.updated_at'
+    'bulk_until_at=CASE WHEN excluded.until_at=0 THEN 0 ELSE volna_premium.bulk_until_at END,'+
+    'gift_until_at=CASE WHEN excluded.until_at=0 THEN 0 ELSE volna_premium.gift_until_at END,updated_at=excluded.updated_at'
   ).bind(target.account_id,until,'gift','admin','gift',Date.now()).run();
   return accessReply({ok:true,until,nickname:target.nickname});
 }
@@ -226,10 +230,10 @@ async function premiumList(request,env,account) {
   if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
   const now=Date.now();
   const rows=await env.DB.prepare(
-    'SELECT p.account_id,max(p.until_at,p.bulk_until_at) AS until_at,'+
-    'CASE WHEN p.bulk_until_at>p.until_at AND p.bulk_until_at>? THEN \'bulk\' ELSE p.source END AS source,p.plan,p.status,l.nickname,l.handle FROM volna_premium p '+
+    'SELECT p.account_id,max(p.until_at,p.bulk_until_at,p.gift_until_at) AS until_at,'+
+    'CASE WHEN p.bulk_until_at>max(p.until_at,p.gift_until_at) AND p.bulk_until_at>? THEN \'bulk\' WHEN p.gift_until_at>p.until_at THEN \'admin\' ELSE p.source END AS source,p.plan,p.status,l.nickname,l.handle FROM volna_premium p '+
     'LEFT JOIN volna_listener_profiles l ON l.account_id=p.account_id '+
-    'WHERE p.until_at>? OR p.bulk_until_at>? ORDER BY until_at DESC LIMIT 300'
+    'WHERE max(p.until_at,p.gift_until_at)>? OR p.bulk_until_at>? ORDER BY until_at DESC LIMIT 300'
   ).bind(now,now-premiumGrace,now).all();
   const people=await Promise.all((rows.results||[]).map(async row=>({
     key:row.handle||await personRef(row.account_id),handle:row.handle||'',nickname:row.nickname||row.handle||'Без имени',
@@ -268,7 +272,7 @@ async function searchMembers(url,db,account) {
   const rows=ids.length?(await view.prepare(
     'SELECT m.id,m.name,m.email,m.disabled_at AS disabledAt,m.last_login_at AS lastLoginAt,p.handle,p.nickname,coalesce(p.listening_ms,0) AS listeningMs,'+
     '(SELECT count(*) FROM volna_sessions s WHERE s.account_id=m.id AND s.expires_at>?) AS sessions,'+
-    'coalesce(v.until_at,0) AS until,coalesce(v.bulk_until_at,0) AS bulk,v.source,v.status,v.stripe_subscription IS NOT NULL AS subscribed '+
+    'max(coalesce(v.until_at,0),coalesce(v.gift_until_at,0)) AS until,coalesce(v.bulk_until_at,0) AS bulk,v.source,v.status,v.stripe_subscription IS NOT NULL AS subscribed '+
     'FROM volna_members m LEFT JOIN volna_listener_profiles p ON p.account_id=m.id LEFT JOIN volna_premium v ON v.account_id=m.id '+
     'WHERE m.id IN (SELECT value FROM json_each(?))'
   ).bind(now,JSON.stringify(ids)).all()).results||[]:[];

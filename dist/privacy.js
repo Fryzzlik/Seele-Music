@@ -1,4 +1,4 @@
-import {badgeIcon,badgeNames} from './premium-ui-204.js';
+import {badgeIcon,badgeNames} from './premium-ui-205.js';
 // «Конфиденциальность» в настройках: кто видит подписчиков, поиск, скрытая аватарка и чёрный список.
 async function request(path,body) {
   const options={credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(12000)};
@@ -39,7 +39,7 @@ export function bindPrivacy(box,{esc,icon,toast,openPerson,onChange=()=>{}}) {
       toggle('searchable','Меня можно найти в поиске','Если выключить, другие не найдут тебя по нику и @юзернейму. В чатах и комнатах ты останешься.',state.searchable)+
       toggle('leaderboard','Показывать меня в таблице лидеров','Если выключить, тебя не будет в таблице, а место в профиле пропадёт. Время прослушивания продолжит считаться.',state.leaderboard)+
       (state.badges?.length?'<h3 class="privacy-title">Мои значки</h3><p class="studio-note">Выключенный значок не увидит никто. Включить обратно можно в любой момент.'+(state.badges.length>1?' Чтобы поменять порядок, перетащи значок за точки слева.':'')+'</p>'+
-        '<div class="badge-rows">'+state.badges.map(({kind,shown:on,year})=>'<div class="badge-row" data-badge-row="'+kind+'">'+(state.badges.length>1?'<button type="button" class="badge-grip" aria-label="Переместить">'+grip+'</button>':'')+'<button type="button" class="privacy-switch" role="switch" data-badge-kind="'+kind+'" aria-checked="'+on+'"><span><b>'+badgeIcon(kind,year)+badgeNames[kind]+(year?' '+year:'')+'</b></span>'+
+        '<div class="badge-rows">'+state.badges.map(({kind,shown:on,year,color})=>'<div class="badge-row" data-badge-row="'+kind+'">'+(state.badges.length>1?'<button type="button" class="badge-grip" aria-label="Переместить">'+grip+'</button>':'')+'<button type="button" class="privacy-switch" role="switch" data-badge-kind="'+kind+'" aria-checked="'+on+'"><span><b>'+badgeIcon(kind,year,color)+badgeNames[kind]+(year?' '+year:'')+'</b></span>'+
           '<i class="toggle'+(on?' on':'')+'" aria-hidden="true"></i></button></div>').join('')+'</div>':'')+
       Object.entries(lists).map(([key,text])=>'<button type="button" class="outline-button privacy-more" data-privacy-list="'+key+'" aria-expanded="'+(shown===key)+'">'+
         '<span>'+text.title+'</span> <b>'+state[key].length+'</b></button>'+(shown===key?listView(key):'')).join('');

@@ -10,6 +10,7 @@ const groups=[
   {title:'Приложение',items:[
     {id:'import',title:'Перенести музыку',note:'Из Яндекс Музыки, Spotify, SoundCloud и YouTube',glyph:'download',action:'import'},
     {id:'dns',title:'DNS для России',note:'Если музыка или сайт плохо открываются',glyph:'link'},
+    {id:'support',title:'Пожертвовать на Seele',note:'Донат на любую сумму и значок возле ника',glyph:'heart',action:'shop',online:true},
     {id:'backup',title:'Резервная копия',note:'Сохранить или вернуть лайки и настройки',glyph:'folder',panels:['studio-storage']}
   ]},
   // Аккаунт — в самом низу.
@@ -38,7 +39,7 @@ export function settingsIndex(state,{icon,language}) {
   return '<div class="settings-menu">'+quick+groups.map(group=>{
     const items=group.items.filter(item=>allowed(item,state));
     return items.length?'<section class="settings-group"><h2>'+group.title+'</h2><div class="settings-rows">'+items.map(item=>
-      '<button type="button" class="settings-row" '+(item.action?'data-action="'+item.action+'"':'data-view="settings" data-id="'+item.id+'"')+'><span class="settings-glyph">'+icon(item.glyph)+'</span>'+
+      '<button type="button" class="settings-row" '+(item.action?'data-action="'+item.action+'" data-id="'+item.id+'"':'data-view="settings" data-id="'+item.id+'"')+'><span class="settings-glyph">'+icon(item.glyph)+'</span>'+
       '<span class="settings-text"><b>'+item.title+'</b><small>'+item.note+'</small></span>'+icon('chevron-right')+'</button>').join('')+'</div></section>':'';
   }).join('')+'<p class="settings-legal"><button type="button" class="text-button" data-action="legal" data-id="terms">Условия использования</button>'+
     '<button type="button" class="text-button" data-action="legal" data-id="privacy">Политика конфиденциальности</button></p></div>';

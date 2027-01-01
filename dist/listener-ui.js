@@ -1,7 +1,7 @@
-import {prepareAvatar,prepareBanner} from './listener.js?v=20';
+import {prepareAvatar,prepareBanner} from './listener.js?v=21';
 import {cropImage} from './crop.js?v=2';
-import {createPremiumViews,activeLook,badge,founderLabel,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-204.js';
-import {blocksChanged,bindPrivacy} from './privacy-9.js';
+import {createPremiumViews,shopButtons,activeLook,badge,founderLabel,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-205.js';
+import {blocksChanged,bindPrivacy} from './privacy-10.js';
 
 function periodText(milliseconds) {
   const minutes=Math.floor(milliseconds/60000), hours=Math.floor(minutes/60);
@@ -68,7 +68,8 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
         '<button type="button" class="person-follow '+(person.following?'outline-button':'primary-button')+'">'+
         (person.following?'Отписаться':'Подписаться')+'</button>')+'</div>'+
       (self?'':person.blocked?'<p class="person-tools person-empty">Ты заблокировал этого человека</p>':
-        '<div class="person-tools"><button type="button" class="outline-button" data-person-avatar aria-pressed="'+!!person.avatarHidden+'">'+
+        '<div class="person-tools">'+(person.handle?'<button type="button" class="outline-button" data-action="shop" data-id="gift" data-person="@'+escape(person.handle)+'">Подарить Premium</button>':'')+
+        '<button type="button" class="outline-button" data-person-avatar aria-pressed="'+!!person.avatarHidden+'">'+
         (person.avatarHidden?'Показывать мою аватарку':'Скрыть мою аватарку от этого человека')+'</button>'+
         '<button type="button" class="outline-button danger" data-person-block>Заблокировать</button></div>')+
       (person.releases?.length?'<div class="person-section-head"><h2 class="person-section">Выпущенные треки</h2>'+
@@ -192,15 +193,32 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     invalid_nickname:'Введи имя длиной до 40 символов.',invalid_bio:'Описание — до 160 символов.',
     invalid_avatar:'Не удалось обработать аватарку.',premium_required:'Оформление профиля доступно с Premium.',invalid_style:'Не удалось сохранить оформление.',invalid_banner:'Не удалось обработать баннер. Попробуй картинку поменьше.'};
 
+  // Значок поддержки и сезонные наборы владелец может выдать сам, например после оплаты через менеджера.
+  const shopItems=[['support','значок поддержки'],['newyear','набор «Новый год»'],['valentine','набор «День влюблённых»'],['halloween','набор «Хэллоуин»']];
+  const hasItem=(person,id)=>id==='support'?!!person.granted?.support:!!person.granted?.sets?.includes(id);
   function badgeAdmin(person) {
     const granted=person.granted||{};
     return '<section class="listener-card creator-badge-admin"><h2>Значки</h2><div class="badge-grants"><button type="button" class="outline-button" data-badge="wave">'+
       (granted.wave?'Забрать значок «На волне»':'Выдать значок «На волне»')+'</button>'+
-      (person.self===false?'<button type="button" class="outline-button" data-badge="friend">'+(granted.friend?'Забрать значок друга':'Выдать значок друга')+'</button>':'')+'</div>'+
+      (person.self===false?'<button type="button" class="outline-button" data-badge="friend">'+(granted.friend?'Забрать значок друга':'Выдать значок друга')+'</button>':'')+
+      shopItems.map(([id,name])=>'<button type="button" class="outline-button" data-shop-item="'+id+'" aria-pressed="'+hasItem(person,id)+'">'+(hasItem(person,id)?'Забрать: ':'Выдать: ')+name+'</button>').join('')+'</div>'+
       '<p class="page-status" role="status" id="creator-badge-status" hidden></p></section>';
   }
   function bindBadgeAdmin(person,key,reload) {
     const message=page.querySelector('#creator-badge-status');
+    for(const button of page.querySelectorAll('[data-shop-item]'))button.addEventListener('click',async()=>{
+      const granted=!hasItem(person,button.dataset.shopItem);
+      button.disabled=true;
+      try {
+        await session.shopGrant(key||person.handle,button.dataset.shopItem,granted);
+        if(button.isConnected)await reload();
+        toast(granted?'Выдано':'Забрано');
+      } catch {
+        message.textContent='Не получилось. Попробуй ещё раз.';
+        message.hidden=false;
+        button.disabled=false;
+      }
+    });
     for(const button of page.querySelectorAll('[data-badge]'))button.addEventListener('click',async()=>{
       const friend=button.dataset.badge==='friend', granted=!(friend?person.granted?.friend:person.granted?.wave);
       button.disabled=true;
@@ -283,6 +301,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       '<section class="listening-top" hidden></section>'+
       (profile.premium?'<button type="button" class="premium-strip on" data-view="premium"><span class="premium-badge" aria-hidden="true"></span><b>Premium активен</b><span>Цвета, эффекты и рамка — в «Редактировать»</span></button>':
         '<button type="button" class="premium-strip" data-view="premium"><span class="premium-badge" aria-hidden="true"></span><b>Seele Premium</b><span>Эффекты профиля, цвета как в Nitro и значок возле ника — от $2/мес</span>'+icon('chevron-right')+'</button>')+
+      shopButtons(icon)+
       (profile.admin?badgeAdmin(profile)+premiumViews.ownerPanel():'')+
       '<section class="listener-card leaders-mini"><div class="leaders-mini-head"><h2>Таблица лидеров</h2>'+
       '<button type="button" class="text-button" data-view="leaders">Вся таблица</button></div><div class="leaders-mini-list" role="status">Загружаем…</div></section>'+
@@ -499,8 +518,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
       const save=form.querySelector('[type="submit"]');
       save.disabled=true;status(message,'Сохраняем…');
       try {
-        const style=chosenLook();
-        const result=await session.saveProfile({...changes,...(style?{style}:{}),nickname:$('#edit-name').value,handle:$('#edit-handle').value,bio:$('#edit-bio').value});
+        const result=await session.saveProfile({...changes,...chosenLook(),nickname:$('#edit-name').value,handle:$('#edit-handle').value,bio:$('#edit-bio').value});
         delete dialog.dataset.locked;
         dialog.close();
         toast?.(required?'Профиль создан!':'Профиль сохранён');

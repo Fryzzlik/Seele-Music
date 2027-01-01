@@ -65,7 +65,7 @@ async function reviewYears(db,ids) {
   return results.reduce((map,row)=>map.set(row.account_id,[...(map.get(row.account_id)||[]),row.year]),new Map());
 }
 // Настройки значков из «Конфиденциальности»: какие человек скрыл (их не видит никто) и в каком порядке они стоят.
-const badgeKinds=['premium','wave','friend','founder','review'];
+const badgeKinds=['premium','support','wave','friend','founder','review'];
 async function badgePrefs(db,ids) {
   const {results}=await db.prepare("SELECT account_id,hidden_badges,badge_order FROM seele_privacy WHERE (hidden_badges<>'' OR badge_order<>'') AND account_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all();
   return new Map(results.map(row=>[row.account_id,{hidden:row.hidden_badges.split(',').filter(Boolean),order:row.badge_order.split(',').filter(Boolean)}]));
@@ -77,6 +77,7 @@ function withBadgePrefs(state,{hidden=[],order=[]}={}) {
   if(hidden.includes('wave'))Object.assign(shown,{popularCreator:false,manualCreatorBadge:false});
   if(hidden.includes('founder'))shown.seeleFounder=false;
   if(hidden.includes('friend'))shown.seeleFriend=false;
+  if(hidden.includes('support'))shown.supporter=false;
   if(hidden.includes('review'))Object.assign(shown,{reviewBadge:0,reviewOpen:false,reviews:[]});
   return shown;
 }
@@ -84,28 +85,29 @@ function withBadgePrefs(state,{hidden=[],order=[]}={}) {
 const inOrder=(kinds,order=[])=>[...order.filter(kind=>kinds.includes(kind)),...kinds.filter(kind=>!order.includes(kind))];
 // Все значки людей сразу: возвращает функцию «id → значки».
 async function badgesOf(db,ids,ownerId) {
-  const [premium,popular,founders,friends,reviews,hidden]=await Promise.all([premiumSet(db,ids),popularCreators(db,ids),founderSet(db,ids,ownerId),friendSet(db,ids),reviewYears(db,ids),badgePrefs(db,ids)]);
+  const [premium,popular,founders,friends,reviews,hidden,extras]=await Promise.all([premiumSet(db,ids),popularCreators(db,ids),founderSet(db,ids,ownerId),friendSet(db,ids),reviewYears(db,ids),badgePrefs(db,ids),shopExtras(db,ids)]);
   return id=>withBadgePrefs({premium:premium.has(id),...creatorBadgeState(popular,id),seeleFounder:founders.has(id),seeleFriend:friends.has(id),
-    reviews:(reviews.get(id)||[]).map(year=>({year}))},hidden.get(id));
+    supporter:extras(id).support,supporterColor:extras(id).color,season:extras(id).season,reviews:(reviews.get(id)||[]).map(year=>({year}))},hidden.get(id));
 }
 // Значки одного человека для профиля. granted — что выдано на самом деле, это нужно кнопкам владельца.
-async function profileBadges(db,id,ownerId,admin) {
-  const [popular,founders,friends,review,hidden]=await Promise.all([popularCreators(db,[id]),founderSet(db,[id],ownerId),friendSet(db,[id]),reviewBadge(db,id),badgePrefs(db,[id])]);
-  const state={...creatorBadgeState(popular,id),seeleFounder:founders.has(id),seeleFriend:friends.has(id),reviewBadge:review.year,reviewOpen:review.open,reviews:review.all};
-  return {...withBadgePrefs(state,hidden.get(id)),...(admin?{granted:{wave:state.manualCreatorBadge,friend:state.seeleFriend}}:{})};
+async function profileBadges(db,id,ownerId,admin,self=false) {
+  const [popular,founders,friends,review,hidden,extras]=await Promise.all([popularCreators(db,[id]),founderSet(db,[id],ownerId),friendSet(db,[id]),reviewBadge(db,id),badgePrefs(db,[id]),shopExtras(db,[id])]);
+  const {support,color,sets,season}=extras(id);
+  const state={...creatorBadgeState(popular,id),seeleFounder:founders.has(id),seeleFriend:friends.has(id),supporter:support,supporterColor:color,season,reviewBadge:review.year,reviewOpen:review.open,reviews:review.all};
+  return {...withBadgePrefs(state,hidden.get(id)),...(self?{sets}:{}),...(admin?{granted:{wave:state.manualCreatorBadge,friend:state.seeleFriend,support,sets}}:{})};
 }
 // Для настроек: какие значки у человека есть и какие из них скрыты.
 async function ownBadges(db,id,ownerId) {
-  const [premium,popular,founders,friends,review,hidden]=await Promise.all([premiumSet(db,[id]),popularCreators(db,[id]),founderSet(db,[id],ownerId),friendSet(db,[id]),reviewBadge(db,id),badgePrefs(db,[id])]);
-  const has={premium:premium.has(id),wave:popular.has(id),founder:founders.has(id),friend:friends.has(id),review:review.year>0};
-  return inOrder(badgeKinds.filter(kind=>has[kind]),hidden.get(id)?.order).map(kind=>({kind,shown:!hidden.get(id)?.hidden.includes(kind),...(kind==='review'?{year:review.year}:{})}));
+  const [premium,popular,founders,friends,review,hidden,extras]=await Promise.all([premiumSet(db,[id]),popularCreators(db,[id]),founderSet(db,[id],ownerId),friendSet(db,[id]),reviewBadge(db,id),badgePrefs(db,[id]),shopExtras(db,[id])]);
+  const {color}=extras(id), has={premium:premium.has(id),support:extras(id).support,wave:popular.has(id),founder:founders.has(id),friend:friends.has(id),review:review.year>0};
+  return inOrder(badgeKinds.filter(kind=>has[kind]),hidden.get(id)?.order).map(kind=>({kind,shown:!hidden.get(id)?.hidden.includes(kind),...(kind==='review'?{year:review.year}:kind==='support'?{color}:{})}));
 }
 // То же коротким списком для чата и комнат.
 async function marksOf(db,ids,ownerId) {
   const badges=await badgesOf(db,ids,ownerId).catch(()=>()=>({}));
   return id=>{
     const state=badges(id);
-    return inOrder([state.premium&&!state.premiumHidden&&'premium',state.popularCreator&&'wave',state.seeleFriend&&'friend',state.seeleFounder&&'founder'].filter(Boolean),state.badgeOrder);
+    return inOrder([state.premium&&!state.premiumHidden&&'premium',state.supporter&&'support',state.popularCreator&&'wave',state.seeleFriend&&'friend',state.seeleFounder&&'founder'].filter(Boolean),state.badgeOrder).map(kind=>kind==='support'?kind+state.supporterColor:kind);
   };
 }
 // Значок «Итоги 2027» получает тот, кто открыл свои итоги года. По нему открываются итоги: свои — всегда,
@@ -170,12 +172,12 @@ async function joinedAt(db,accountId) {
 }
 async function listenerSnapshot(db,account,ownerId,includeRank=true) {
   const row=await listenerView(db).prepare(
-    'SELECT nickname,avatar_key,listening_ms,repeat_ms,hours_notice,handle,bio,banner_key,pinned_json,style_json FROM volna_listener_profiles WHERE account_id=?'
+    'SELECT nickname,avatar_key,listening_ms,repeat_ms,hours_notice,gift_notice,handle,bio,banner_key,pinned_json,style_json FROM volna_listener_profiles WHERE account_id=?'
   ).bind(account.id).first();
   const [premium,ranking,badges,followers,releases,joined]=await Promise.all([
     premiumState(db,account.id),
     includeRank?listenerRank(db,account.id,ownerId,rankedTime(row)).catch(()=>({rank:null,ranked:0})):null,
-    profileBadges(db,account.id,ownerId,account.admin),
+    profileBadges(db,account.id,ownerId,account.admin,true),
     includeRank?listenerFollowState(db,account.id,account.id,ownerId):null,
     includeRank?releasedTracks(db,account.id,account):null,
     includeRank?joinedAt(db,account.id):null
@@ -188,6 +190,7 @@ async function listenerSnapshot(db,account,ownerId,includeRank=true) {
     avatar:avatarLink(row?.avatar_key),
     listeningMs:row?.listening_ms || 0,
     hoursNotice:JSON.parse(row?.hours_notice||'[]'),
+    giftNotice:JSON.parse(row?.gift_notice||'[]'),
     handle:row?.handle || '',
     bio:row?.bio || '',
     banner:bannerLink(row?.banner_key),
@@ -272,6 +275,15 @@ async function listenerProfile(request,url,db,account,ownerId) {
     const style=input.style===null?null:cleanStyle(input.style);
     if(input.style!==null && !style)return accessReply({error:'invalid_style'},400);
     extras.push(['style_json',style?JSON.stringify(style):null]);
+  }
+  // Купленные сезонные рамка и эффект: они не зависят от Premium.
+  if(input.season!==undefined) {
+    if(!input.season || typeof input.season!=='object')return accessReply({error:'invalid_style'},400);
+    await wearSeason(db,account.id,input.season).run();
+  }
+  if(input.supporterColor!==undefined) {
+    if(!supportColor(input.supporterColor))return accessReply({error:'invalid_style'},400);
+    await paintSupport(db,account.id,input.supporterColor).run();
   }
   if(input.pinned!==undefined) {
     if(!Array.isArray(input.pinned) || input.pinned.length>12)return accessReply({error:'invalid_pinned'},400);
@@ -486,6 +498,13 @@ async function recordListening(request,url,db,account) {
   if(!input)return accessReply({error:'invalid_request'},400);
   if(input.accountId!==account.id)return accessReply({error:'account_changed'},409);
   if(input.review!==undefined)return changeReview(input,db,account);
+  // Подарок от друга увидели: больше не показываем. Подарки, пришедшие позже, остаются.
+  if(input.giftSeen!==undefined) {
+    if(!Number.isSafeInteger(input.giftSeen))return accessReply({error:'invalid_request'},400);
+    await db.prepare("UPDATE volna_listener_profiles SET gift_notice=(SELECT json_group_array(json(value)) FROM json_each(gift_notice) WHERE json_extract(value,'$.at')>?) WHERE account_id=?")
+      .bind(input.giftSeen,account.id).run();
+    return accessReply({ok:true});
+  }
   if(input.noticeSeen!==undefined) {
     // Человек прочитал, за что забрали часы: больше не показываем. Более новые сообщения остаются.
     if(!Number.isSafeInteger(input.noticeSeen))return accessReply({error:'invalid_request'},400);

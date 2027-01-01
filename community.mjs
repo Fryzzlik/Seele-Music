@@ -219,7 +219,7 @@ function jpegBytes(bytes) {
 // updated_at даёт те же полтора дня запаса, если подписку забрали по ошибке или оплата немного задержалась.
 async function removeExpiredUploads(db,now=Date.now()) {
   await db.prepare('DELETE FROM seele_uploads WHERE id IN (SELECT u.id FROM seele_uploads u WHERE u.premium=1 AND NOT EXISTS ('+
-    'SELECT 1 FROM volna_premium p WHERE p.account_id=u.owner AND max(coalesce(p.until_at,0),coalesce(p.updated_at,0))>?) LIMIT 200)')
+    'SELECT 1 FROM volna_premium p WHERE p.account_id=u.owner AND max(coalesce(p.until_at,0),p.gift_until_at,coalesce(p.updated_at,0))>?) LIMIT 200)')
     .bind(now-premiumGrace).run();
 }
 async function uploadStart(request,db,account) {
@@ -417,6 +417,26 @@ async function playlistCoverRequest(request,db,account,id) {
   return communityReply({playlist:communityPlaylist({...row,cover_version:version},account)});
 }
 
+// Статистика автора: сколько раз и сколько разных людей слушали его опубликованные треки. Видит только он сам, с Premium.
+// Прослушивание — от 40 секунд; один человек за полчаса считается один раз, свои прослушивания не считаются.
+const statsDays=30;
+async function authorStats(db,account) {
+  if(!account.admin && !(await premiumState(db,account.id)).active)return communityError('premium_required',403);
+  const daySlots=discoveryDay/creatorPlaySlot, today=Math.floor(Date.now()/discoveryDay), first=today-statsDays+1, since=first*daySlots;
+  const plays='FROM seele_uploads u JOIN seele_creator_plays p ON p.track=u.id AND p.author=u.owner WHERE u.owner=? AND u.published=1';
+  const [total,recent,days,tracks]=await db.batch([
+    db.prepare('SELECT count(*) AS plays,count(DISTINCT p.listener) AS listeners '+plays).bind(account.id),
+    db.prepare('SELECT count(*) AS plays,count(DISTINCT p.listener) AS listeners '+plays+' AND p.slot>=?').bind(account.id,since),
+    db.prepare('SELECT p.slot/'+daySlots+' AS day,count(*) AS plays '+plays+' AND p.slot>=? GROUP BY day').bind(account.id,since),
+    db.prepare('SELECT u.id,u.title,count(p.track) AS plays,count(DISTINCT p.listener) AS listeners,coalesce(sum(p.slot>=?),0) AS recent '+
+      'FROM seele_uploads u LEFT JOIN seele_creator_plays p ON p.track=u.id AND p.author=u.owner WHERE u.owner=? AND u.published=1 '+
+      'GROUP BY u.id ORDER BY recent DESC,plays DESC,u.created DESC').bind(since,account.id)
+  ]);
+  const byDay=new Map(days.results.map(row=>[row.day,row.plays]));
+  return communityReply({total:total.results[0],recent:recent.results[0],tracks:tracks.results,
+    days:Array.from({length:statsDays},(_,index)=>({at:(first+index)*discoveryDay,plays:byDay.get(first+index)||0}))});
+}
+
 async function communityApi(request,url,db,account,secret='',ownerId='') {
   const method=request.method,path=url.pathname;
   if(!readMethods.has(method) && request.headers.get('Origin')!==url.origin)return communityError('invalid_origin',403);
@@ -426,6 +446,7 @@ async function communityApi(request,url,db,account,secret='',ownerId='') {
     if(method==='POST')return uploadStart(request,db,account);
     if(readMethods.has(method))return communityReply({tracks:await releasedTracks(db,account.id,account)});
   }
+  if(path==='/api/community/stats' && readMethods.has(method))return authorStats(db,account);
   const parts=/^\/api\/community\/(tracks|playlists)\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if(!parts || !communityId.test(parts[2]))return communityError('not_found',404);
   if(parts[1]==='playlists' && parts[3]==='view' && method==='POST') {

@@ -811,7 +811,7 @@ Stripe не принимает карты российских банков.|Str
 Напиши нашему менеджеру в Telegram —|Message our manager on Telegram —|Schreib unserem Manager auf Telegram —
 , и он поможет купить подписку.|, and they’ll help you buy a subscription.|, er hilft dir beim Kauf eines Abos.
 Что входит|What’s included|Was enthalten ist
-Premium — это оформление и публикация своих треков. Слушать музыку, искать и всё остальное можно бесплатно.|Premium covers styling and publishing your own tracks. Listening, search and everything else are free.|Premium umfasst Design und das Veröffentlichen eigener Titel. Hören, Suche und alles andere sind kostenlos.
+Premium — это оформление, публикация своих треков и их статистика. Слушать музыку, искать и всё остальное можно бесплатно.|Premium covers styling, publishing your own tracks and their statistics. Listening, search and everything else are free.|Premium umfasst Design, das Veröffentlichen eigener Titel und deren Statistik. Hören, Suche und alles andere sind kostenlos.
 Оплата проходит через Stripe, подписка включается автоматически сразу после оплаты. Из России — через менеджера в Telegram @seele_manager.|Payment goes through Stripe, and the subscription turns on automatically right after payment. From Russia — via our manager on Telegram @seele_manager.|Die Zahlung läuft über Stripe, das Abo wird direkt nach der Zahlung automatisch aktiviert. Aus Russland — über unseren Manager auf Telegram @seele_manager.
 Открываем оплату…|Opening checkout…|Zahlung wird geöffnet…
 Не удалось открыть оплату. Попробуй ещё раз.|Couldn’t open checkout. Please try again.|Zahlung konnte nicht geöffnet werden. Versuch es noch einmal.
@@ -1763,3 +1763,80 @@ Premium навсегда|Premium forever|Premium für immer
 Удаляем…|Deleting…|Wird gelöscht…
 Удалено:|Deleted:|Gelöscht:
 Освободилось:|Freed up:|Freigegeben:
+Это твой юзернейм. Себе Premium оформляют на странице Premium.|That is your own username. Get Premium for yourself on the Premium page.|Das ist dein eigener Benutzername. Für dich selbst gibt es Premium auf der Premium-Seite.
+У этого человека уже есть подписка, которая продлевается сама.|This person already has a subscription that renews automatically.|Diese Person hat bereits ein Abo, das sich automatisch verlängert.
+Этот набор у тебя уже есть.|You already have this set.|Dieses Set hast du bereits.
+Этот набор сейчас не продаётся.|This set is not on sale right now.|Dieses Set ist gerade nicht erhältlich.
+Впиши сумму от $1 до $500.|Enter an amount from $1 to $500.|Gib einen Betrag von 1 $ bis 500 $ ein.
+Слишком много попыток. Попробуй через час.|Too many attempts. Try again in an hour.|Zu viele Versuche. Versuch es in einer Stunde erneut.
+Карта российского банка не подойдёт. Напиши менеджеру в Telegram:|Russian bank cards are not accepted. Message our manager on Telegram:|Russische Bankkarten werden nicht akzeptiert. Schreib unserem Manager auf Telegram:
+Подарить Premium|Gift Premium|Premium verschenken
+Друг увидит подарок и твоё имя, когда зайдёт в Seele.|Your friend will see the gift and your name when they open Seele.|Dein Freund sieht das Geschenk und deinen Namen, sobald er Seele öffnet.
+@юзернейм друга|@friend’s username|@Benutzername des Freundes
+Юзернейм друга|Friend’s username|Benutzername des Freundes
+Срок подарка|Gift length|Dauer des Geschenks
+На месяц|For a month|Für einen Monat
+На год|For a year|Für ein Jahr
+Подарить|Gift|Verschenken
+Это разовая оплата: ничего не продлевается и не спишется потом.|This is a one-time payment: nothing renews and nothing is charged later.|Das ist eine einmalige Zahlung: Nichts verlängert sich und nichts wird später abgebucht.
+Поддержал Seele|Seele supporter|Seele-Unterstützer
+Сумма|Amount|Betrag
+От 1 до 500|From 1 to 500|Von 1 bis 500
+Своя сумма в долларах|Your own amount in dollars|Eigener Betrag in Dollar
+Это разовая оплата, не подписка.|This is a one-time payment, not a subscription.|Das ist eine einmalige Zahlung, kein Abo.
+Сезонные наборы|Seasonal sets|Saison-Sets
+Рамка и эффект профиля. Не входят в Premium и работают без него: платишь один раз, и набор остаётся навсегда.|A frame and a profile effect. They are not part of Premium and work without it: pay once and keep the set forever.|Ein Rahmen und ein Profileffekt. Sie gehören nicht zu Premium und funktionieren auch ohne: einmal zahlen, für immer behalten.
+Не удалось загрузить наборы. Открой окно ещё раз.|Could not load the sets. Open this window again.|Die Sets konnten nicht geladen werden. Öffne das Fenster erneut.
+Уже твой|Already yours|Gehört dir bereits
+Продаётся до|On sale until|Erhältlich bis
+Появится|Available from|Erhältlich ab
+Надеть|Wear|Anlegen
+Взять|Get|Nehmen
+Набор уже на твоём профиле|The set is now on your profile|Das Set ist jetzt in deinem Profil
+Оплата обрабатывается|Payment is being processed|Zahlung wird bearbeitet
+Если деньги списались, покупка появится сама в течение часа.|If you were charged, your purchase will appear by itself within an hour.|Falls der Betrag abgebucht wurde, erscheint dein Kauf innerhalb einer Stunde von selbst.
+Подарок отправлен|Gift sent|Geschenk verschickt
+Premium уже включён. Друг увидит твой подарок, когда зайдёт в Seele.|Premium is already active. Your friend will see your gift when they open Seele.|Premium ist bereits aktiv. Dein Freund sieht dein Geschenk, sobald er Seele öffnet.
+Ты помогаешь Seele работать. Значок уже возле твоего ника.|You help keep Seele running. The badge is now next to your name.|Du hilfst, Seele am Laufen zu halten. Das Abzeichen steht jetzt neben deinem Namen.
+Тебе подарили Premium|You got Premium as a gift|Du hast Premium geschenkt bekommen
+Premium на год|Premium for a year|Premium für ein Jahr
+Premium на месяц|Premium for a month|Premium für einen Monat
+Статистика треков|Track statistics|Titelstatistik
+Кто и сколько тебя слушает. Доступно с Seele Premium|How many people listen to you. Available with Seele Premium|Wie viele Leute dich hören. Verfügbar mit Seele Premium
+Статистика автора|Artist statistics|Künstlerstatistik
+Статистика|Statistics|Statistik
+Сколько людей слушает твои треки: по дням и по каждой песне.|How many people listen to your tracks: by day and by song.|Wie viele Leute deine Titel hören: pro Tag und pro Song.
+Прослушиваний за 30 дней|Plays in 30 days|Wiedergaben in 30 Tagen
+Слушателей за 30 дней|Listeners in 30 days|Hörer in 30 Tagen
+Прослушиваний всего|Plays in total|Wiedergaben insgesamt
+Слушателей всего|Listeners in total|Hörer insgesamt
+Прослушивания по дням за 30 дней|Plays by day over 30 days|Wiedergaben pro Tag in 30 Tagen
+За 30 дней|30 days|30 Tage
+Людей|People|Personen
+Считаются прослушивания от 40 секунд. Твои собственные не считаются.|Plays of 40 seconds or more count. Your own do not.|Gezählt werden Wiedergaben ab 40 Sekunden. Deine eigenen zählen nicht.
+Новый год|New Year|Neujahr
+День влюблённых|Valentine’s Day|Valentinstag
+Хэллоуин|Halloween|Halloween
+Другу, от $2|For a friend, from $2|Für Freunde, ab 2 $
+Рамка и эффект за $1|Frame and effect for $1|Rahmen und Effekt für 1 $
+Любая сумма и значок|Any amount and a badge|Beliebiger Betrag und Abzeichen
+значок поддержки|supporter badge|Unterstützer-Abzeichen
+набор «Новый год»|“New Year” set|Set „Neujahr“
+набор «День влюблённых»|“Valentine’s Day” set|Set „Valentinstag“
+набор «Хэллоуин»|“Halloween” set|Set „Halloween“
+Забрать:|Take away:|Entziehen:
+Выдать:|Give:|Vergeben:
+Выдано|Given|Vergeben
+Забрано|Taken away|Entzogen
+Потом|Later|Später
+Спасибо!|Thank you!|Danke!
+Золотой|Gold|Gold
+Чёрный|Black|Schwarz
+Цвет значка поддержки|Supporter badge colour|Farbe des Unterstützer-Abzeichens
+Seele бесплатный. Твой донат помогает платить за сервер, а возле твоего ника навсегда появится этот значок.|Seele is free. Your donation helps pay for the server, and this badge will stay next to your name forever.|Seele ist kostenlos. Deine Spende hilft, den Server zu bezahlen, und dieses Abzeichen bleibt für immer neben deinem Namen.
+Пожертвование|Donation|Spende
+Пожертвовать на Seele|Donate to Seele|Für Seele spenden
+Донат на любую сумму и значок возле ника|Donate any amount and get a badge next to your name|Beliebiger Betrag und ein Abzeichen neben deinem Namen
+Донат|Donate|Spenden
+Задонатить|Donate|Spenden
+Выбери сумму|Choose an amount|Wähle einen Betrag

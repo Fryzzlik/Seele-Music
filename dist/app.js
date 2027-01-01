@@ -19,12 +19,12 @@ import {watchWinterTheme,winterPreference,setWinterPreference} from './winter.js
 import {playWinterChime} from './winter-sound.js?v=1';
 import {bindCredentialSettings} from './credentials.js';
 import {bindAccountSwitcher} from './accounts.js';
-import {bindPrivacy} from './privacy-9.js';
-import {settingsIndex,settingsSection} from './settings-menu-7.js';
+import {bindPrivacy} from './privacy-10.js';
+import {settingsIndex,settingsSection} from './settings-menu-8.js';
 import {createLastSession} from './last-session.js?v=2';
 import {createEffects} from './effects.js?v=4';
 import {createDevices} from './devices.js?v=2';
-import {createRooms} from './rooms-32.js';
+import {createRooms} from './rooms-33.js';
 import {bindSheetSwipe} from './sheet-swipe.js';
 import {loadBiography} from './artist-bio.js?v=1';
 import {readSpotifyFiles} from './spotify-import.js?v=1';
@@ -33,11 +33,12 @@ import {languagePicker,languageReturnView} from './language.js';
 import {playerPath,playerRoute,profileAddress} from './routes-5.js';
 import {bindTrackSwipe,createPlayedHistory,shuffleCycle,shuffleOrder} from './transport.js?v=3';
 import {createLyricsView,lyricsByWords} from './lyrics.js?v=6';
-import {createYearReview} from './year-review.js?v=9';
+import {createYearReview} from './year-review.js?v=10';
+import {authorStats,createShop} from './shop.js?v=1';
 import {createHoursNotice} from './hours-notice.js?v=1';
-import {audible,createListenerSession} from './listener.js?v=20';
-import {createListenerViews} from './listener-ui-217.js';
-import {badge as personBadges} from './premium-ui-204.js';
+import {audible,createListenerSession} from './listener.js?v=21';
+import {createListenerViews} from './listener-ui-218.js';
+import {badge as personBadges} from './premium-ui-205.js';
 import {addFiles, audioFileDuration, listFiles, cachedFileAudioUrl, fileAudioUrl, removeFile, storageUsage} from './local-files.js?v=8';
 import {canDownload,createAutoDownloads,downloadTrack,fetchSoundCloudAudio} from './downloads-210.js';
 import {afterSorting,bindTrackOrder,cancelSorting,moveTrack,orderFiles,saveFilesOrder,sortingTracks} from './track-order.js?v=2';
@@ -307,12 +308,13 @@ const listener=createListenerSession({
     theme();
     if(view.name==='settings' && page.querySelector('.studio-layout') && page.querySelector('.settings-stack').dataset.premium!==String(premiumActive))renderSettings();
   },
-  onNotice:profile=>hoursNotice(profile),
+  onNotice:profile=>{hoursNotice(profile);shop.giftNotice(profile);},
   onExpired:()=>lockPlayer(useSectionUrls && playerRoute(location.pathname)?
     '/login?next='+encodeURIComponent(location.pathname+location.search):'/login')
 });
 // Человек скрыл или показал свой значок: чат и комната обновляют его сразу.
 document.addEventListener('seele-badges-change',()=>rooms.profileChanged());
+const shop=createShop({session:listener,modal,icon,escape:esc,go,toast:message=>toast(message)});
 const hoursNotice=createHoursNotice({icon,escape:esc,seen:at=>listener.noticeSeen(at)});
 const yearReview=createYearReview({session:listener,icon,escape:esc,art:artUrl,toast:message=>toast(message),onBadge:()=>{if(view.name==='profile')listenerViews.profilePage();}});
 const listenerViews=createListenerViews({yearReview,page,session:listener,art:artUrl,head,icon,escape:esc,signOut:signOutMember,syncLikes:openAccount,
@@ -3738,12 +3740,14 @@ async function renderCommunityPage() {
       (communityPageTracks.length?btn('Слушать','play-public-tracks','play',true):'')+
       (collection?playlistLikeButton(collection.url):'')+iconAction('link','Скопировать ссылку','copy-public-link'));
     page.innerHTML=head(mine?'Мои публикации':collection?.title||track?.title||'',[collection?listSummary(communityPageTracks):'',details].filter(Boolean).join(' · '),actions,collection?playlistArtwork(collection.url):'')+
+      (mine && communityPageTracks.length?'<section class="author-stats"></section>':'')+
       (mine ? communityPageTracks.map(item=>'<section class="setting">'+rows([item],'community')+(item.whilePremium?'<p>Удалится, когда закончится подписка.</p>':'')+
         '<div class="page-actions">'+btn('Открыть публикацию','view-published-track','link',false,'data-id="'+storeTrack(item)+'"')+
         btn('Изменить обложку','edit-community-cover','',false,'data-id="'+storeTrack(item)+'"')+
         btn('Снять с публикации','unpublish-community','x',false,'data-id="'+storeTrack(item)+'"')+'</div></section>').join('') : '<div id="community-tracks">'+communityRows()+'</div>')+
       (!communityPageTracks.length?'<p class="page-status">Пока нет треков.</p>':'');
     playScopes.community=communityPageTracks;
+    if(mine && communityPageTracks.length)authorStats(page.querySelector('.author-stats'),()=>communityRequest('stats'),{icon,escape:esc});
     if(collection?.author)page.querySelector('.page-top h1').insertAdjacentHTML('afterend','<button type="button" class="playlist-author" title="Открыть профиль" data-view="'+
       (collection.own?'profile"':'user" data-id="'+esc(collection.author.key)+'"')+'>'+icon('person')+'<span>'+esc(collection.author.nickname)+'</span></button>');
   } catch(error) {
@@ -5584,6 +5588,7 @@ document.addEventListener('click',async event => {
       control.classList.add('celebrate');
       playWinterChime();
       break;
+    case 'shop':shop.open(id,control.dataset.person);break;
     case 'open-premium':go('premium');break;
     case 'visual-color':data.style.visualColor=value;updateDesign(control);break;
     case 'scroll-paint':page.querySelector('#studio-paint-block')?.scrollIntoView({behavior:'smooth',block:'start'});break;
@@ -6051,6 +6056,13 @@ if(useSectionUrls)window.addEventListener('popstate',openSectionFromUrl);
 // Back from Stripe checkout.
 {
   const params=new URLSearchParams(location.search);
+  const shopReturn=params.get('shop'), paid=params.get('session_id');
+  if(shopReturn) {
+    params.delete('shop');params.delete('session_id');
+    history.replaceState(history.state,'',location.pathname+(params.size?'?'+params:'')+location.hash);
+    if(shopReturn==='cancel')toast('Оплата отменена — деньги не списаны');
+    else if(paid)shop.returned(paid);
+  }
   const premiumReturn=params.get('premium');
   if(premiumReturn) {
     params.delete('premium');

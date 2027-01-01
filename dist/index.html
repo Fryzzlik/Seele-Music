@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="./phone.css?v=20">
   <link rel="stylesheet" href="./catalog-search.css?v=26">
   <link rel="stylesheet" href="./listener.css?v=39">
-  <link rel="stylesheet" href="./premium.css?v=28">
+  <link rel="stylesheet" href="./premium.css?v=29">
   <link rel="stylesheet" href="./people-admin.css?v=2">
   <link rel="stylesheet" href="./transport-220.css">
   <link rel="stylesheet" href="./motion.css?v=7">
@@ -31,7 +31,7 @@
   <link rel="stylesheet" href="./rooms-19.css">
   <link rel="stylesheet" href="./custom.css?v=3">
   <link rel="stylesheet" href="./lite.css?v=3">
-  <script type="module" src="./app-306.js"></script>
+  <script type="module" src="./app-307.js"></script>
 </head>
 <body>
 <div id="backdrop" class="backdrop" aria-hidden="true"><div class="winter-snow"></div></div><div class="screen-grain" aria-hidden="true"></div>
@@ -39,7 +39,7 @@
   <aside class="sidebar"><button class="brand dock-brand" data-view="wave" aria-label="Seele, главная"><img class="brand-icon" src="/assets/icon-192.png?v=3" alt=""><span>Seele</span></button>
 <div class="side-group"><nav aria-label="Навигация"><button class="nav-button active" data-view="wave"><span data-i="home"></span>Моя волна</button><button class="nav-button" data-view="search"><span data-i="search"></span>Поиск</button><button class="nav-button" data-view="library"><span data-i="folder"></span>Медиатека</button><button class="nav-button" data-view="likes"><span data-i="heart"></span>Мои лайки <span id="likes-count" class="nav-count" hidden></span></button><button class="nav-button" data-view="history"><span data-i="history"></span>История</button></nav></div>
 <div class="side-group library-group"><div class="nav-label nav-label-action">ПЛЕЙЛИСТЫ <button class="icon-button soft" data-action="new-playlist" aria-label="Создать плейлист"><span data-i="plus"></span></button></div><div id="side-playlists"></div></div>
-<div class="side-bottom"><button class="nav-button vibe-link" data-action="vibe"><span data-i="maximize"></span>Вайб-режим</button><button class="nav-button studio-nav" data-view="settings"><span data-i="settings"></span>Настройки</button></div></aside>
+<div class="side-bottom"><button class="nav-button vibe-link" data-action="vibe"><span data-i="maximize"></span>Вайб-режим</button><button class="nav-button donate-link" data-action="shop" data-id="support" title="Пожертвовать на Seele"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 8.2h11.6v6.1a4.5 4.5 0 0 1-4.5 4.5H9.1a4.5 4.5 0 0 1-4.5-4.5Z" fill="currentColor"/><path d="M16 9.8h1a2.7 2.7 0 0 1 0 5.4h-1.4M8.4 6.4c-.9-1 .9-1.5 0-2.6M12.2 6.4c-.9-1 .9-1.5 0-2.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M10.4 16.2s-2.9-1.7-2.9-3.7a1.6 1.6 0 0 1 2.9-.9 1.6 1.6 0 0 1 2.9.9c0 2-2.9 3.7-2.9 3.7Z" fill="#2f7bff"/></svg></span>Донат</button><button class="nav-button studio-nav" data-view="settings"><span data-i="settings"></span>Настройки</button></div></aside>
   <main class="main">
     <header class="topbar"><button class="brand mast-brand" data-view="wave" aria-label="Seele, главная"><img class="brand-icon" src="/assets/icon-192.png?v=3" alt=""><span>Seele</span></button>
       <form id="search-form" class="search-form" role="search">
@@ -50,6 +50,7 @@
       </form>
       <button class="icon-button phone-link" data-action="bulk" title="Плейлист по ссылке" aria-label="Плейлист по ссылке"><span data-i="link"></span></button>
       <button class="icon-button top-shortcuts" data-action="shortcuts" title="Горячие клавиши" aria-label="Горячие клавиши"><span data-i="keyboard"></span></button>
+      <button class="donate-top" data-action="shop" data-id="support" aria-label="Пожертвовать на Seele"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 8.2h11.6v6.1a4.5 4.5 0 0 1-4.5 4.5H9.1a4.5 4.5 0 0 1-4.5-4.5Z" fill="currentColor"/><path d="M16 9.8h1a2.7 2.7 0 0 1 0 5.4h-1.4M8.4 6.4c-.9-1 .9-1.5 0-2.6M12.2 6.4c-.9-1 .9-1.5 0-2.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M10.4 16.2s-2.9-1.7-2.9-3.7a1.6 1.6 0 0 1 2.9-.9 1.6 1.6 0 0 1 2.9.9c0 2-2.9 3.7-2.9 3.7Z" fill="#2f7bff"/></svg></span>Донат</button>
       <button class="icon-button top-profile" data-view="profile" title="Профиль" aria-label="Профиль"><span id="top-avatar" data-i="person"></span></button>
     </header>
     <div class="workspace">
