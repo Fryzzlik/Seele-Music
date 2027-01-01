@@ -15,6 +15,7 @@ const groups=[
   ]},
   // Аккаунт — в самом низу.
   {title:'Аккаунт',items:[
+    {id:'2026',title:'Итоги 2026 года',note:'Главные исполнители, треки и жанры за год',glyph:'history',action:'year-review',online:true},
     {id:'privacy',title:'Конфиденциальность',note:'Кто тебя видит, находит и кого ты заблокировал',glyph:'shield',online:true},
     {id:'account',title:'Аккаунт и вход',note:'Профиль, почта, пароль и другие аккаунты',glyph:'person',online:true}
   ]}

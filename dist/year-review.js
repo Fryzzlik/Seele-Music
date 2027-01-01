@@ -1,5 +1,5 @@
 import {reviewMark} from './premium-ui-206.js';
-// «Итоги года»: обложка на главной и в профиле появляется сама с 15 декабря по 1 января (2 января её уже нет), начиная с 2026 года.
+// «Итоги года»: обложка на главной появляется сама с 15 декабря по 1 января (2 января её уже нет), начиная с 2026 года.
 // Открыт ли показ, решает сервер; здесь дата проверяется заранее, чтобы весь год не отправлять лишних запросов.
 export function reviewYear(date=new Date()) {
   const day=date.getDate(), newYear=date.getMonth()===0 && day===1;
@@ -49,9 +49,15 @@ export function createYearReview({session,icon,escape,art,toast,onBadge,onClose}
     const data=await (person.self===false?session.personReview(person.key,person.year):session.yearReview(person.year));
     if(data.year)open(data);
   }
+  // Свои итоги прошедшего года из настроек.
+  async function openYear(year) {
+    const data=await session.yearReview(year);
+    if(data.ready)open(data);
+    else toast?.('Для итогов не хватило прослушиваний');
+  }
   // Первый запуск после начала показа: один раз спрашиваем, хочет ли человек посмотреть итоги.
   let offered=false, account='';
-  // Обложку на главной можно закрыть крестиком: на этом устройстве она в этом году больше не появится, в профиле останется.
+  // Обложку на главной можно закрыть крестиком: на этом устройстве она в этом году больше не появится, итоги останутся в настройках.
   const closedKey=()=>'seele.year-closed.'+account;
   const isClosed=year=>{try {return localStorage.getItem(closedKey())===String(year);} catch {return false;}};
   async function offer(profile) {
@@ -98,7 +104,7 @@ export function createYearReview({session,icon,escape,art,toast,onBadge,onClose}
       holder.hidden=true;
       holder.replaceChildren();
       delete holder.dataset.year;
-      toast?.('Итоги года остались в твоём профиле');
+      toast?.('Итоги года остались в настройках');
     });
   }
   function picture(item,fallback='music') {
@@ -214,5 +220,5 @@ export function createYearReview({session,icon,escape,art,toast,onBadge,onClose}
     view.showModal();
     next.focus({preventScroll:true});
   }
-  return {banner,open,openBadge,offer,mark:reviewMark,isOpenSeason:()=>!!reviewYear()};
+  return {banner,open,openBadge,openYear,offer,mark:reviewMark};
 }

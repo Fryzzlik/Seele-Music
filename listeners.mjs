@@ -123,7 +123,7 @@ const reviewState=row=>({seen:!!row,shown:row?row.shown===1:true,link:row?.token
 async function changeReview(input,db,account) {
   const action=input.review;
   if(action==='open') {
-    const year=reviewYear(localDay(Date.now(),zoneOffset(input.offset)));
+    const today=localDay(Date.now(),zoneOffset(input.offset)), year=Number.isSafeInteger(input.year) && reviewAllowed(input.year,today)?input.year:reviewYear(today);
     if(!year || !(await reviewData(db,account.id,year)).ready)return accessReply({error:'review_closed'},403);
     await db.prepare('INSERT INTO seele_review_badges (account_id,year) VALUES (?,?) ON CONFLICT DO NOTHING').bind(account.id,year).run();
     return accessReply({reviewBadge:year,...reviewState(await reviewRow(db,account.id,year))});
@@ -427,12 +427,14 @@ function reviewYear(today) {
   const year=newYear?date.getUTCFullYear()-1:date.getUTCMonth()===11 && day>=15?date.getUTCFullYear():0;
   return year>=2026?year:0;
 }
-// Свои итоги: в дни показа — за этот год, а с of=2027 — уже открытые раньше, в любое время.
+// Прошедший год можно посмотреть в любое время (строка в настройках), текущий — только в дни показа.
+const reviewAllowed=(year,today)=>year>=2026 && (year<new Date(today*86400000).getUTCFullYear() || year===reviewYear(today));
+// Свои итоги: в дни показа — за этот год, а с of=2026 — за указанный.
 async function yearReview(url,db,account) {
   const asked=Number(url.searchParams.get('of'))||0;
-  const year=asked || reviewYear(localDay(Date.now(),zoneOffset(url.searchParams.get('offset'))));
+  const today=localDay(Date.now(),zoneOffset(url.searchParams.get('offset'))), year=asked || reviewYear(today);
   const row=year?await reviewRow(db,account.id,year):null;
-  if(!year || (asked && !row))return accessReply({year:0,ready:false});
+  if(!year || (asked && !row && !reviewAllowed(asked,today)))return accessReply({year:0,ready:false});
   return accessReply({...await reviewData(db,account.id,year),...reviewState(row)});
 }
 // За 2026 год время по дням и трекам есть только с конца декабря, поэтому исполнители и жанры взяты из лайков,

@@ -297,11 +297,10 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     onOwnProfile?.(profile.handle);
     page.innerHTML=profileShell(profile,true)+
       '<section class="listening-periods" aria-label="Сколько ты слушал" hidden></section>'+
-      '<div class="year-holder" hidden></div>'+
-      '<section class="listening-top" hidden></section>'+
       (profile.premium?'<button type="button" class="premium-strip on" data-view="premium"><span class="premium-badge" aria-hidden="true"></span><b>Premium активен</b><span>Цвета, эффекты и рамка — в «Редактировать»</span></button>':
         '<button type="button" class="premium-strip" data-view="premium"><span class="premium-badge" aria-hidden="true"></span><b>Seele Premium</b><span>Эффекты профиля, цвета как в Nitro и значок возле ника — от $2/мес</span>'+icon('chevron-right')+'</button>')+
       shopButtons(icon)+
+      '<section class="listening-top" hidden></section>'+
       (profile.admin?badgeAdmin(profile)+premiumViews.ownerPanel():'')+
       '<section class="listener-card leaders-mini"><div class="leaders-mini-head"><h2>Таблица лидеров</h2>'+
       '<button type="button" class="text-button" data-view="leaders">Вся таблица</button></div><div class="leaders-mini-list" role="status">Загружаем…</div></section>'+
@@ -321,8 +320,6 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
     page.querySelector('#profile-privacy').addEventListener('click',openPrivacy);
     bindFollowers(profile,true);
     bindPeopleSearch();
-    const yearHolder=page.querySelector('.year-holder');
-    if(yearReview.isOpenSeason())yearReview.banner(yearHolder);
     showPeriods().then(()=>showTop(profile.accountId));
     miniLeaders(profile);
     premiumViews.bindOwnerPanel(()=>profilePage());

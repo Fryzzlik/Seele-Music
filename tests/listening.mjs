@@ -98,7 +98,8 @@ test('tracks are kept by month for the year in review',async()=>{
   assert.equal((await send('/api/listening?top=1')).tracks[0].ms,150000);
 });
 test('the 2026 review uses likes and the yearly counter',async()=>{
-  const db=previewDatabase(), own={...env,DB:db}, real=Date.now, open=Date.UTC(2026,11,26,9);
+  const db=previewDatabase(), own={...env,DB:db}, real=Date.now;
+  let open=Date.UTC(2026,11,26,9);
   const call=async(path,body)=>{Date.now=()=>open;try {return await (await handler.fetch(new Request('https://x.test'+path,{method:body?'POST':'GET',
     headers:{'oai-authenticated-user-id':'owner',Origin:'https://x.test','Content-Type':'application/json'},body:body&&JSON.stringify(body)}),own)).json();} finally {Date.now=real;}};
   const {accountId}=await call('/api/profile');
@@ -111,7 +112,12 @@ test('the 2026 review uses likes and the yearly counter',async()=>{
   const review=await call('/api/listening?year=1&offset=180');
   assert.deepEqual([review.year,review.ready,review.byLikes,review.ms,review.likes,review.bestWeek],[2026,true,true,1800000,4,2973*7-3]);
   assert.deepEqual(review.artists.map(item=>[item.name.toLowerCase(),item.ms]),[['migas',2]]);
-  assert.equal((await call('/api/listening',{accountId,offset:180,review:'open'})).reviewBadge,2026);
+  // Итоги 2026 года открываются из настроек и после показа, значок выдаётся тоже.
+  const shown=open;open=Date.UTC(2027,4,1);
+  assert.equal((await call('/api/listening?year=1&offset=180&of=2026')).ms,1800000);
+  assert.equal((await call('/api/listening',{accountId,offset:180,review:'open'})).error,'review_closed');
+  assert.equal((await call('/api/listening',{accountId,offset:180,review:'open',year:2026})).reviewBadge,2026);
+  open=shown;
   db.prepare('INSERT INTO seele_review_badges(account_id,year,finished) VALUES (?,2027,1)').bind(accountId).run();
   const mine=await call('/api/profile');
   assert.deepEqual([mine.reviewBadge,mine.reviews],[2027,[{year:2026,open:false},{year:2027,open:true}]]);
@@ -138,7 +144,10 @@ test('the year in review opens on 15 December 2027 and counts only its year',asy
   assert.equal((await act(Date.UTC(2027,11,14,9),{review:'open'})).status,403);
   assert.equal((await act(open,{review:'finish',year:2027})).status,403);
   assert.equal((await at(open,'/api/profile')).reviewBadge,0);
-  assert.equal((await at(later,'/api/listening?year=1&of=2027')).year,0); // не открывал — после показа уже не посмотреть
+  assert.equal((await at(later,'/api/listening?year=1&of=2027')).ms,1500000); // не открывал — прошедший год всё равно можно посмотреть
+  assert.equal((await at(Date.UTC(2027,5,1),'/api/listening?year=1&of=2027')).year,0); // текущий год раньше срока закрыт
+  assert.equal((await at(later,'/api/listening?year=1&of=2025')).year,0);
+  assert.equal((await act(Date.UTC(2027,5,1),{review:'open',year:2027})).status,403);
   assert.deepEqual(await (await act(open,{review:'open'})).json(),{reviewBadge:2027,seen:true,shown:true,link:''});
   let mine=await at(later,'/api/profile');
   assert.deepEqual([mine.reviewBadge,mine.reviewOpen],[2027,false]);
