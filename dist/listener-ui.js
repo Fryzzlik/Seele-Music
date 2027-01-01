@@ -1,7 +1,7 @@
 import {prepareAvatar,prepareBanner} from './listener.js?v=21';
 import {cropImage} from './crop.js?v=2';
-import {createPremiumViews,shopButtons,activeLook,badge,founderLabel,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-207.js';
-import {blocksChanged,bindPrivacy} from './privacy-12.js';
+import {createPremiumViews,shopButtons,activeLook,badge,founderLabel,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-208.js';
+import {blocksChanged,bindPrivacy} from './privacy-13.js';
 
 function periodText(milliseconds) {
   const minutes=Math.floor(milliseconds/60000), hours=Math.floor(minutes/60);

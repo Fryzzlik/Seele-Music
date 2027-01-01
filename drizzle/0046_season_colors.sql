@@ -1,0 +1,1 @@
+ALTER TABLE seele_seasonal ADD COLUMN colors INTEGER NOT NULL DEFAULT 0;

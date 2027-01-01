@@ -5,7 +5,7 @@ import {createNotices} from './notify.js';
 import {pickGroupPhoto} from './group-photo.js';
 import {createDeviceKeys, sealMessage, openMessage, sealGroup, openGroup, groupSecret, safetyCode} from './chat-crypto-3.js';
 import {withLinks} from './chat-links.js';
-import {badge} from './premium-ui-207.js';
+import {badge} from './premium-ui-208.js';
 
 Object.assign(iconPaths, {
   'bell':'<path d="M6 16V10a6 6 0 0 1 12 0v6l2 2H4Z"/><path d="M10 21h4"/>',

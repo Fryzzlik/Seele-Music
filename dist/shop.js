@@ -1,4 +1,4 @@
-import {avatarFrame,badgeIcon,effectLayer,seasons} from './premium-ui-207.js';
+import {avatarFrame,badgeIcon,effectLayer,seasons} from './premium-ui-208.js';
 
 // Разовые покупки: подарок другу (Premium или набор), сезонные наборы и поддержка Seele. Оплата — на странице Stripe.
 const dollars=cents=>'$'+(cents%100?(cents/100).toFixed(2):cents/100);
@@ -91,10 +91,11 @@ export function createShop({session,modal,icon,escape,go,toast}) {
     // Сначала то, что можно купить сейчас.
     list.innerHTML=[...shop.sets].sort((a,b)=>b.onSale-a.onSale).map(set=>{
       const look={colors:seasons[set.id].colors,ring:set.id,effect:set.id,ringColors:null};
-      const open=set.onSale || profile.admin;
+      const open=set.onSale || profile.admin, on=profile.season||{};
+      const worn=on.effect===set.id && on.ring===set.id && (!profile.premium || on.colors===set.id);
       return '<article class="shop-set" style="--p1:'+look.colors[0]+';--p2:'+look.colors[1]+'">'+effectLayer(set.id,true)+avatarFrame(look)+
         '<div><b>'+seasons[set.id].name+'</b><small>'+(set.owned?'Уже твой':set.onSale?'Продаётся до '+dayText(set.to):'Появится '+dayText(set.from))+'</small>'+(open?'<button type="button" class="set-gift" data-gift="'+set.id+'">Подарить другу</button>':'')+'</div>'+
-        (set.owned?'<button type="button" class="outline-button" data-wear>Надеть</button>':
+        (set.owned?'<button type="button" class="outline-button" data-wear="'+set.id+'"'+(worn?' disabled>Надето':'>Надеть')+'</button>':
           '<button type="button" class="primary-button" data-set="'+set.id+'"'+(open?'':' disabled')+'>'+(profile.admin?'Взять':dollars(set.price))+'</button>')+'</article>';
     }).join('');
     for(const face of list.querySelectorAll('.listener-avatar')) {
@@ -106,8 +107,20 @@ export function createShop({session,modal,icon,escape,go,toast}) {
       if(gift){openGift('',gift.dataset.gift);return;}
       const buy=event.target.closest('[data-set]');
       if(buy && await pay(buy,{kind:'season',item:buy.dataset.set})) {toast('Набор уже на твоём профиле');openProfile();}
-      if(event.target.closest('[data-wear]')) {openProfile();setTimeout(()=>document.querySelector('#person-edit')?.click(),500);}
+      const wear=event.target.closest('[data-wear]');
+      if(wear) {
+        wear.disabled=true;
+        if(await wearSet(profile,wear.dataset.wear))openProfile();else wear.disabled=false;
+      }
     });
+  }
+  // Надевает набор целиком: цвета, эффект и рамку. По отдельности они меняются в «Редактировать».
+  async function wearSet(profile,id) {
+    try {
+      await session.saveProfile({nickname:profile.nickname,season:{effect:id,ring:id,colors:id}});
+      toast('Набор уже на твоём профиле');
+      return true;
+    } catch {toast('Не удалось надеть набор. Попробуй в «Редактировать».');return false;}
   }
   function openProfile() {
     if(box().open)box().close();
@@ -155,8 +168,7 @@ export function createShop({session,modal,icon,escape,go,toast}) {
     notice.querySelector('[data-look]').addEventListener('click',async event=>{
       if(set) {
         event.currentTarget.disabled=true;
-        try {await session.saveProfile({nickname:profile.nickname,season:{effect:set,ring:set}});toast('Набор уже на твоём профиле');}
-        catch {toast('Не удалось надеть набор. Попробуй в «Редактировать».');}
+        await wearSet(profile,set);
         notice.close();openProfile();
         return;
       }

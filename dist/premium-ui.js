@@ -36,9 +36,11 @@ export function cleanLook(style) {
 // Premium-оформление видно, пока действует Premium, а купленный сезонный набор — всегда. bare — набор без Premium.
 export function activeLook(person) {
   const base=person?.premium?cleanLook(person.style):null, effect=season(person?.season?.effect), ring=season(person?.season?.ring);
-  if(!effect && !ring)return base;
+  // С Premium цвета набора выбираются отдельно, без него карточку красит сам эффект.
+  const tint=base?season(person?.season?.colors):'';
+  if(!effect && !ring && !tint)return base;
   return {...(base||{colors:seasons[effect||ring].colors,effect:'none',ring:'none',name:'plain',neon:false,ringColors:null,bare:true}),
-    ...(effect?{effect}:{}),...(ring?{ring,ringColors:null}:{})};
+    ...(tint?{colors:seasons[tint].colors}:{}),...(effect?{effect}:{}),...(ring?{ring,ringColors:null}:{})};
 }
 // Одна только рамка без Premium не красит карточку профиля.
 const painted=look=>!!look && !(look.bare && look.effect==='none');
@@ -301,7 +303,7 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
         chip(id,seasons[id].name+'<small>Куплено</small>'):
         '<button type="button" class="chip season-off" data-action="shop" data-id="season">'+seasons[id].name+'<small>Не куплено</small></button>').join('')+'</div>';
     };
-    return '<div class="season-box"><h3>Сезонные наборы</h3>'+row('effect','Эффект профиля',effectNames.none)+row('ring','Рамка аватарки',ringNames.none)+'</div>';
+    return '<div class="season-box"><h3>Сезонные наборы</h3>'+(profile.premium?row('colors','Цвета профиля',''):'')+row('effect','Эффект профиля',effectNames.none)+row('ring','Рамка аватарки',ringNames.none)+'</div>';
   }
   const chips=(group,names,current)=>'<div class="premium-chips" data-group="'+group+'">'+Object.entries(names).map(([key,label])=>
     '<button type="button" class="chip'+(key===current?' active':'')+'" data-value="'+key+'" aria-pressed="'+(key===current)+'">'+label+'</button>').join('')+'</div>';
@@ -364,6 +366,8 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
       const person={...profile,...live(),...(profile.premium?{style:look}:{}),season:worn||profile.season};
       for(const preview of previews){preview.innerHTML=miniCard(person);fillMini(preview,person);}
     };
+    // Свой цвет снимает цвета набора: сами они не стираются, их можно вернуть.
+    const ownColors=colors=>{worn={...(worn||profile.season),colors:''};set({colors});markChosen();};
     const set=next=>{look={...look,...next};touched=true;draw();};
     // Отмечает выбранное сразу в обоих блоках: сезонное и обычное не бывают включены вместе.
     const markChosen=()=>{
@@ -409,15 +413,15 @@ export function createPremiumViews({page,session,icon,escape,go,toast,head}) {
     const c1=form.querySelector('#premium-c1'),c2=form.querySelector('#premium-c2');
     form.querySelectorAll('.premium-swatch[data-colors]').forEach(swatch=>swatch.addEventListener('click',()=>{
       const colors=swatch.dataset.colors.split(',');
-      c1.value=colors[0];c2.value=colors[1];set({colors});
+      c1.value=colors[0];c2.value=colors[1];ownColors(colors);
     }));
-    for(const input of [c1,c2])input.addEventListener('input',()=>set({colors:[c1.value,c2.value]}));
+    for(const input of [c1,c2])input.addEventListener('input',()=>ownColors([c1.value,c2.value]));
     const neon=form.querySelector('#premium-neon');
     const showNeon=()=>{neon.setAttribute('aria-checked',String(look.neon));neon.querySelector('.toggle').classList.toggle('on',look.neon);};
     neon.addEventListener('click',()=>{set({neon:!look.neon});showNeon();});
     form.querySelector('#premium-reset').addEventListener('click',()=>{
       look={colors:[...defaultStyle.colors],effect:'none',ring:'none',name:'plain',neon:false,ringColors:null};
-      worn={effect:'',ring:''};
+      worn={effect:'',ring:'',colors:''};
       markRing(ringButtons[0]);
       showNeon();
       c1.value=look.colors[0];c2.value=look.colors[1];

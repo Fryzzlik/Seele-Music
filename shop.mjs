@@ -20,22 +20,25 @@ const shopReady=env=>!!(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
 
 // Купленное для списков людей: id → значок поддержки, наборы и то, что из них надето.
 async function shopExtras(db,ids) {
-  const {results}=await db.prepare("SELECT account_id,'' AS item,0 AS effect,0 AS ring,color FROM seele_supporters WHERE account_id IN (SELECT value FROM json_each(?1)) "+
-    'UNION ALL SELECT account_id,item,effect,ring,NULL FROM seele_seasonal WHERE account_id IN (SELECT value FROM json_each(?1))').bind(JSON.stringify(ids)).all();
+  const {results}=await db.prepare("SELECT account_id,'' AS item,0 AS effect,0 AS ring,0 AS colors,color FROM seele_supporters WHERE account_id IN (SELECT value FROM json_each(?1)) "+
+    'UNION ALL SELECT account_id,item,effect,ring,colors,NULL FROM seele_seasonal WHERE account_id IN (SELECT value FROM json_each(?1))').bind(JSON.stringify(ids)).all();
   const people=new Map();
   for(const row of results) {
-    const person=people.get(row.account_id)||{support:false,color:'',sets:[],season:{effect:'',ring:''}};
+    const person=people.get(row.account_id)||{support:false,color:'',sets:[],season:{effect:'',ring:'',colors:''}};
     people.set(row.account_id,person);
     if(!row.item){person.support=true;person.color=row.color;continue;}
     person.sets.push(row.item);
     if(row.effect)person.season.effect=row.item;
     if(row.ring)person.season.ring=row.item;
+    if(row.colors)person.season.colors=row.item;
   }
-  return id=>people.get(id)||{support:false,color:'',sets:[],season:{effect:'',ring:''}};
+  return id=>people.get(id)||{support:false,color:'',sets:[],season:{effect:'',ring:'',colors:''}};
 }
 // Надеть или снять купленное. Чужой или некупленный набор просто ничего не изменит.
-function wearSeason(db,accountId,{effect='',ring=''}) {
-  return db.prepare('UPDATE seele_seasonal SET effect=(item=?),ring=(item=?) WHERE account_id=?').bind(String(effect||''),String(ring||''),accountId);
+// Открытая у человека старая версия сайта про цвета не знает — тогда они остаются как были.
+function wearSeason(db,accountId,{effect='',ring='',colors}) {
+  return db.prepare('UPDATE seele_seasonal SET effect=(item=?),ring=(item=?),colors=CASE WHEN ? THEN (item=?) ELSE colors END WHERE account_id=?')
+    .bind(String(effect||''),String(ring||''),colors===undefined?0:1,String(colors||''),accountId);
 }
 
 // Цвет значка поддержки: свой #rrggbb или пусто — обычный голубой.
@@ -124,8 +127,8 @@ async function shopCheckout(request,url,env,account) {
 // Набор сразу надевается. when — условие, при котором выдача вообще происходит (его дают покупки).
 function giveSeason(db,accountId,item,when='1',...values) {
   return [
-    db.prepare('UPDATE seele_seasonal SET effect=0,ring=0 WHERE account_id=? AND '+when).bind(accountId,...values),
-    db.prepare('INSERT INTO seele_seasonal (account_id,item,effect,ring) SELECT ?,?,1,1 WHERE '+when+' ON CONFLICT(account_id,item) DO UPDATE SET effect=1,ring=1').bind(accountId,item,...values)
+    db.prepare('UPDATE seele_seasonal SET effect=0,ring=0,colors=0 WHERE account_id=? AND '+when).bind(accountId,...values),
+    db.prepare('INSERT INTO seele_seasonal (account_id,item,effect,ring,colors) SELECT ?,?,1,1,1 WHERE '+when+' ON CONFLICT(account_id,item) DO UPDATE SET effect=1,ring=1,colors=1').bind(accountId,item,...values)
   ];
 }
 function giveSupport(db,accountId,amount,when='1',...values) {
