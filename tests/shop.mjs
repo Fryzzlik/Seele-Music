@@ -67,7 +67,7 @@ assert.equal((await call('boris','/api/shop/confirm',{accountId:ids.boris,sessio
 // Оплачено: вебхук, повтор вебхука и возврат на сайт выдают подарок один раз.
 pay(last());
 for(const id of ['evt_g1','evt_g2'])assert.equal((await hook({id,type:'checkout.session.completed',data:{object:sessions.get(last())}})).status,200);
-assert.deepEqual(await call('anna','/api/shop/confirm',{accountId:ids.anna,session:last()}),{status:200,paid:true,kind:'gift',item:'month',friend:'Боря'});
+assert.deepEqual(await call('anna','/api/shop/confirm',{accountId:ids.anna,session:last()}),{status:200,paid:true,kind:'gift',item:'month',gift:true,friend:'Боря'});
 let boris=await call('boris','/api/premium');
 assert.equal(boris.active,true);assert.equal(boris.uploads,true);assert.equal(boris.source,'admin');
 assert.ok(Math.abs(boris.until-Date.now()-30*day)<5000,'ровно месяц');
@@ -117,6 +117,31 @@ assert.equal((await buy('anna',{kind:'season',item:'newyear'})).error,'already_o
 await call('anna','/api/profile',{accountId:ids.anna,nickname:'Аня',season:{effect:'',ring:'newyear'}});
 assert.deepEqual((await call('anna','/api/profile')).season,{effect:'',ring:'newyear'});
 assert.deepEqual((await call('boris','/api/profile')).sets,[]);
+// Набор в подарок: те же отказы, что и у Premium; сам не надевается, друг видит, кто подарил.
+const present=(user,person,item='newyear')=>buy(user,{kind:'season',item,person});
+assert.equal((await present('anna','@nobody')).status,404);assert.equal((await present('anna','@anna')).error,'gift_self');
+assert.equal((await present('anna','')).status,404);assert.equal((await present('boris','@anna')).error,'gift_owned');
+assert.equal((await present('anna','@boris','halloween')).error,'not_on_sale');
+await sql('INSERT INTO seele_blocks (blocker,blocked,created) VALUES (?,?,?)',ids.boris,ids.anna,Date.now()).run();
+assert.equal((await present('anna','@boris')).status,404);await sql('DELETE FROM seele_blocks').run();
+await present('anna','@boris');
+assert.equal(form.get('line_items[0][price_data][unit_amount]'),'100');
+assert.deepEqual((await call('boris','/api/profile')).sets,[],'до оплаты ничего нет');
+pay(last());
+for(const id of ['evt_ng1','evt_ng2'])await hook({id,type:'checkout.session.completed',data:{object:sessions.get(last())}});
+assert.deepEqual(await call('anna','/api/shop/confirm',{accountId:ids.anna,session:last()}),{status:200,paid:true,kind:'season',item:'newyear',gift:true,friend:'Боря'});
+let lucky=await call('boris','/api/profile');
+assert.deepEqual(lucky.sets,['newyear']);assert.deepEqual(lucky.season,{effect:'',ring:''});
+assert.deepEqual(lucky.giftNotice.filter(item=>item.set).map(({set,from})=>[set,from]),[['newyear','Аня']],'повтор не дублирует');
+assert.deepEqual((await call('anna','/api/profile')).season,{effect:'',ring:'newyear'},'у дарителя ничего не изменилось');
+await call('boris','/api/profile',{accountId:ids.boris,nickname:'Боря',season:{effect:'newyear',ring:'newyear'}});
+assert.deepEqual((await call('boris','/api/profile')).season,{effect:'newyear',ring:'newyear'});
+await call('boris','/api/listening',{accountId:ids.boris,giftSeen:lucky.giftNotice.at(-1).at});
+await sql('DELETE FROM seele_seasonal WHERE account_id=?',ids.boris).run();
+assert.equal((await call('owner','/api/shop/checkout',{accountId:'owner-test',kind:'season',item:'halloween',person:'boris'})).given,true);
+assert.deepEqual((await call('boris','/api/profile')).sets,['halloween']);assert.equal((await call('boris','/api/profile')).giftNotice.length,1);
+assert.deepEqual((await call('owner','/api/profile')).sets,[]);
+await sql('DELETE FROM seele_seasonal WHERE account_id=?',ids.boris).run();
 // Владельцу — бесплатно и в любое время; выдать можно и другому.
 assert.equal((await call('owner','/api/shop/checkout',{accountId:'owner-test',kind:'season',item:'halloween'})).given,true);
 assert.deepEqual((await call('owner','/api/profile')).season,{effect:'halloween',ring:'halloween'});

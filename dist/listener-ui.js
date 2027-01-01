@@ -1,7 +1,7 @@
 import {prepareAvatar,prepareBanner} from './listener.js?v=21';
 import {cropImage} from './crop.js?v=2';
-import {createPremiumViews,shopButtons,activeLook,badge,founderLabel,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-206.js';
-import {blocksChanged,bindPrivacy} from './privacy-11.js';
+import {createPremiumViews,shopButtons,activeLook,badge,founderLabel,colorVars,effectLayer,lookClasses,nameClass,avatarFrame,rowLook} from './premium-ui-207.js';
+import {blocksChanged,bindPrivacy} from './privacy-12.js';
 
 function periodText(milliseconds) {
   const minutes=Math.floor(milliseconds/60000), hours=Math.floor(minutes/60);
@@ -68,7 +68,7 @@ export function createListenerViews({page,session,head,icon,escape,signOut,syncL
         '<button type="button" class="person-follow '+(person.following?'outline-button':'primary-button')+'">'+
         (person.following?'Отписаться':'Подписаться')+'</button>')+'</div>'+
       (self?'':person.blocked?'<p class="person-tools person-empty">Ты заблокировал этого человека</p>':
-        '<div class="person-tools">'+(person.handle?'<button type="button" class="outline-button" data-action="shop" data-id="gift" data-person="@'+escape(person.handle)+'">Подарить Premium</button>':'')+
+        '<div class="person-tools">'+(person.handle?'<button type="button" class="outline-button" data-action="shop" data-id="gift" data-person="@'+escape(person.handle)+'">Сделать подарок</button>':'')+
         '<button type="button" class="outline-button" data-person-avatar aria-pressed="'+!!person.avatarHidden+'">'+
         (person.avatarHidden?'Показывать мою аватарку':'Скрыть мою аватарку от этого человека')+'</button>'+
         '<button type="button" class="outline-button danger" data-person-block>Заблокировать</button></div>')+

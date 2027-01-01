@@ -1,9 +1,9 @@
-import {avatarFrame,badgeIcon,effectLayer,seasons} from './premium-ui-206.js';
+import {avatarFrame,badgeIcon,effectLayer,seasons} from './premium-ui-207.js';
 
-// Разовые покупки: подарок Premium другу, сезонные наборы и поддержка Seele. Оплата — на странице Stripe.
+// Разовые покупки: подарок другу (Premium или набор), сезонные наборы и поддержка Seele. Оплата — на странице Stripe.
 const dollars=cents=>'$'+(cents%100?(cents/100).toFixed(2):cents/100);
-const errors={not_found:'Такого пользователя нет. Проверь @юзернейм.',gift_self:'Это твой юзернейм. Себе Premium оформляют на странице Premium.',
-  gift_subscribed:'У этого человека уже есть подписка, которая продлевается сама.',already_owned:'Этот набор у тебя уже есть.',
+const errors={not_found:'Такого пользователя нет. Проверь @юзернейм.',gift_self:'Это твой юзернейм. Подарок можно сделать только другому.',
+  gift_subscribed:'У этого человека уже есть подписка, которая продлевается сама.',already_owned:'Этот набор у тебя уже есть.',gift_owned:'У этого человека уже есть такой набор.',
   not_on_sale:'Этот набор сейчас не продаётся.',invalid_amount:'Впиши сумму от $1 до $500.',too_many:'Слишком много попыток. Попробуй через час.',
   payments_not_configured:'Оплата ещё не подключена. Загляни чуть позже.',checkout_failed:'Платёжная система не ответила. Попробуй ещё раз.'};
 const manager='<p class="shop-note">Карта российского банка не подойдёт. Напиши менеджеру в Telegram: <a href="https://t.me/seele_manager" target="_blank" rel="noopener noreferrer">@seele_manager</a></p>';
@@ -29,20 +29,32 @@ export function createShop({session,modal,icon,escape,go,toast}) {
     return false;
   }
 
-  function openGift(person='') {
-    modal('Подарить Premium','<form class="shop-form"><p>Друг увидит подарок и твоё имя, когда зайдёт в Seele.</p>'+
+  // what — что выбрано сразу: month, year или набор.
+  function openGift(person='',what='month') {
+    modal('Подарок другу','<form class="shop-form"><p>Друг увидит подарок и твоё имя, когда зайдёт в Seele.</p>'+
       '<input class="field" name="person" value="'+escape(person)+'" placeholder="@юзернейм друга" aria-label="Юзернейм друга" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" required>'+
-      '<div class="shop-picks" role="radiogroup" aria-label="Срок подарка">'+
-      '<label><input type="radio" name="plan" value="month" checked><span><b>$2</b><small>На месяц</small></span></label>'+
-      '<label><input type="radio" name="plan" value="year"><span><b>$20</b><small>На год</small></span></label></div>'+
+      '<div class="shop-picks gifts" role="radiogroup" aria-label="Что подарить">'+
+      '<label><input type="radio" name="what" value="month" checked><span><b>$2</b><small>Premium на месяц</small></span></label>'+
+      '<label><input type="radio" name="what" value="year"><span><b>$20</b><small>Premium на год</small></span></label></div>'+
       '<p class="shop-status listener-status" role="status"></p><button class="primary-button" type="submit">Подарить</button>'+
       '<p class="shop-note">Это разовая оплата: ничего не продлевается и не спишется потом.</p>'+manager+'</form>');
     const form=box().querySelector('form');
-    form.addEventListener('submit',event=>{
+    // Наборы добавляем, когда сервер ответит, какие сейчас продаются. Без них Premium подарить всё равно можно.
+    Promise.all([session.shop(),session.getProfile()]).then(([shop,profile])=>{
+      if(!form.isConnected)return;
+      form.querySelector('.gifts').insertAdjacentHTML('beforeend',shop.sets.filter(set=>set.onSale || profile.admin).map(set=>
+        '<label><input type="radio" name="what" value="'+set.id+'"'+(set.id===what?' checked':'')+'><span><b>'+(profile.admin?'$0':dollars(set.price))+'</b><small>'+seasons[set.id].name+'</small></span></label>').join(''));
+    }).catch(()=>{});
+    form.addEventListener('submit',async event=>{
       event.preventDefault();
-      pay(form.querySelector('[type="submit"]'),{kind:'gift',person:form.person.value.trim(),plan:form.plan.value});
+      const chosen=form.what.value, set=Object.hasOwn(seasons,chosen), person=form.person.value.trim();
+      if(await pay(form.querySelector('[type="submit"]'),{person,...(set?{kind:'season',item:chosen}:{kind:'gift',plan:chosen})}))giftSent('',true);
     });
   }
+
+  const thanks=(title,glyph,text)=>modal(title,'<div class="shop-hero">'+glyph+'<p>'+text+'</p></div><div class="form-actions"><button type="button" class="primary-button" data-action="close-dialog">Готово</button></div>');
+  const giftSent=(friend,set)=>thanks('Подарок отправлен',set?'<span class="gift-glyph" aria-hidden="true">'+icon('sparkles')+'</span>':'<span class="premium-badge big" aria-hidden="true"></span>',(friend?'<b>'+escape(friend)+'</b><br>':'')+
+    (set?'Набор уже у друга. Он увидит твой подарок, когда зайдёт в Seele.':'Premium уже включён. Друг увидит твой подарок, когда зайдёт в Seele.'));
 
   function openSupport() {
     modal('Пожертвование','<form class="shop-form"><div class="shop-hero">'+badgeIcon('support')+'<p>Seele бесплатный. Твой донат помогает платить за сервер, а возле твоего ника навсегда появится этот значок.</p></div><b class="shop-label">Выбери сумму</b>'+
@@ -81,7 +93,7 @@ export function createShop({session,modal,icon,escape,go,toast}) {
       const look={colors:seasons[set.id].colors,ring:set.id,effect:set.id,ringColors:null};
       const open=set.onSale || profile.admin;
       return '<article class="shop-set" style="--p1:'+look.colors[0]+';--p2:'+look.colors[1]+'">'+effectLayer(set.id,true)+avatarFrame(look)+
-        '<div><b>'+seasons[set.id].name+'</b><small>'+(set.owned?'Уже твой':set.onSale?'Продаётся до '+dayText(set.to):'Появится '+dayText(set.from))+'</small></div>'+
+        '<div><b>'+seasons[set.id].name+'</b><small>'+(set.owned?'Уже твой':set.onSale?'Продаётся до '+dayText(set.to):'Появится '+dayText(set.from))+'</small>'+(open?'<button type="button" class="set-gift" data-gift="'+set.id+'">Подарить другу</button>':'')+'</div>'+
         (set.owned?'<button type="button" class="outline-button" data-wear>Надеть</button>':
           '<button type="button" class="primary-button" data-set="'+set.id+'"'+(open?'':' disabled')+'>'+(profile.admin?'Взять':dollars(set.price))+'</button>')+'</article>';
     }).join('');
@@ -90,6 +102,8 @@ export function createShop({session,modal,icon,escape,go,toast}) {
       else face.innerHTML=icon('person');
     }
     list.addEventListener('click',async event=>{
+      const gift=event.target.closest('[data-gift]');
+      if(gift){openGift('',gift.dataset.gift);return;}
       const buy=event.target.closest('[data-set]');
       if(buy && await pay(buy,{kind:'season',item:buy.dataset.set})) {toast('Набор уже на твоём профиле');openProfile();}
       if(event.target.closest('[data-wear]')) {openProfile();setTimeout(()=>document.querySelector('#person-edit')?.click(),500);}
@@ -111,9 +125,7 @@ export function createShop({session,modal,icon,escape,go,toast}) {
       modal('Оплата обрабатывается','<p>Если деньги списались, покупка появится сама в течение часа.</p>');
       return;
     }
-    const thanks=(title,glyph,text)=>modal(title,'<div class="shop-hero">'+glyph+'<p>'+text+'</p></div><div class="form-actions"><button type="button" class="primary-button" data-action="close-dialog">Готово</button></div>');
-    if(result.kind==='gift')thanks('Подарок отправлен','<span class="premium-badge big" aria-hidden="true"></span>',(result.friend?'<b>'+escape(result.friend)+'</b><br>':'')+
-      'Premium уже включён. Друг увидит твой подарок, когда зайдёт в Seele.');
+    if(result.gift)giftSent(result.friend,result.kind==='season');
     else {
       go('profile');
       if(result.kind==='support')thanks('Спасибо!',badgeIcon('support'),'Ты помогаешь Seele работать. Значок уже возле твоего ника.');
@@ -121,7 +133,7 @@ export function createShop({session,modal,icon,escape,go,toast}) {
     }
   }
 
-  // Окно «Тебе подарили Premium»: показывается один раз.
+  // Окно о подарке: показывается один раз.
   let shown=0, waiting=false;
   async function giftNotice(profile) {
     const fresh=()=>(profile.giftNotice||[]).filter(item=>item.at>shown);
@@ -132,13 +144,24 @@ export function createShop({session,modal,icon,escape,go,toast}) {
     const list=fresh();
     if(!list.length)return;
     const at=shown=Math.max(...list.map(item=>item.at));
+    const sets=list.filter(item=>Object.hasOwn(seasons,item.set||'')), set=sets.at(-1)?.set;
     const notice=document.createElement('dialog');
     notice.className='hours-notice gift-notice';
     notice.setAttribute('aria-labelledby','gift-notice-title');
-    notice.innerHTML='<span class="premium-badge big" aria-hidden="true"></span><h2 id="gift-notice-title">Тебе подарили Premium</h2>'+
-      '<div class="hours-notice-list">'+list.map(item=>'<div class="hours-notice-item"><b>'+escape(item.from)+'</b><small>'+(item.plan==='year'?'Premium на год':'Premium на месяц')+'</small></div>').join('')+'</div>'+
-      '<button type="button" class="primary-button" data-look>Настроить профиль</button><button type="button" class="text-button" data-close>Потом</button>';
-    notice.querySelector('[data-look]').addEventListener('click',()=>{notice.close();openProfile();setTimeout(()=>document.querySelector('#person-edit')?.click(),500);});
+    notice.innerHTML=(set?'<span class="gift-glyph" aria-hidden="true">'+icon('sparkles')+'</span>':'<span class="premium-badge big" aria-hidden="true"></span>')+
+      '<h2 id="gift-notice-title">'+(sets.length?'Тебе сделали подарок':'Тебе подарили Premium')+'</h2>'+
+      '<div class="hours-notice-list">'+list.map(item=>'<div class="hours-notice-item"><b>'+escape(item.from)+'</b><small>'+(sets.includes(item)?'Сезонный набор: '+seasons[item.set].name:item.plan==='year'?'Premium на год':'Premium на месяц')+'</small></div>').join('')+'</div>'+
+      '<button type="button" class="primary-button" data-look>'+(set?'Надеть':'Настроить профиль')+'</button><button type="button" class="text-button" data-close>Потом</button>';
+    notice.querySelector('[data-look]').addEventListener('click',async event=>{
+      if(set) {
+        event.currentTarget.disabled=true;
+        try {await session.saveProfile({nickname:profile.nickname,season:{effect:set,ring:set}});toast('Набор уже на твоём профиле');}
+        catch {toast('Не удалось надеть набор. Попробуй в «Редактировать».');}
+        notice.close();openProfile();
+        return;
+      }
+      notice.close();openProfile();setTimeout(()=>document.querySelector('#person-edit')?.click(),500);
+    });
     notice.querySelector('[data-close]').addEventListener('click',()=>notice.close());
     notice.addEventListener('click',event=>{if(event.target===notice)notice.close();});
     notice.addEventListener('close',()=>{notice.remove();session.giftSeen(at).catch(()=>{});});

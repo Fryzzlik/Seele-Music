@@ -179,7 +179,7 @@ export function lookClasses(look) {
 }
 
 // Разовые покупки одним рядом: в профиле и на странице Premium.
-export const shopButtons=icon=>'<div class="shop-row">'+[['gift','heart','Подарить Premium','Другу, от $2'],['season','sparkles','Сезонные наборы','Рамка и эффект за $1'],['support','','Задонатить','Любая сумма и значок']].map(([id,glyph,title,note])=>
+export const shopButtons=icon=>'<div class="shop-row">'+[['gift','heart','Подарок другу','Premium или сезонный набор'],['season','sparkles','Сезонные наборы','Рамка и эффект за $1'],['support','','Задонатить','Любая сумма и значок']].map(([id,glyph,title,note])=>
   '<button type="button" data-action="shop" data-id="'+id+'"><span class="shop-row-icon">'+(glyph?icon(glyph):cup)+'</span><span><b>'+title+'</b><small>'+note+'</small></span></button>').join('')+'</div>';
 
 const money=(cents,currency='usd')=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:currency.toUpperCase(),minimumFractionDigits:cents%100?2:0}).format(cents/100);

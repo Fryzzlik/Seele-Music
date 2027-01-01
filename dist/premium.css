@@ -565,3 +565,9 @@ h1 .profile-badges{--mark:max(28px,.82em);gap:.2em;margin-inline-start:0;transla
 :root .premium-editor :is(.premium-chips .chip,.ring-default):hover{background:rgb(255 255 255 / .15)}
 :root .premium-editor :is(.premium-chips .chip,.ring-default).active{background:rgb(255 255 255 / .32);border-color:rgb(255 255 255 / .72);color:#fff;box-shadow:0 0 14px rgb(255 255 255 / .14)}
 :root .premium-editor .premium-chips .chip.season-off{background:rgb(255 255 255 / .03);border-color:rgb(255 255 255 / .09);color:#85878d}
+/* Подарок: Premium или набор */
+.shop-picks.gifts label:last-child:nth-child(odd){grid-column:1/-1}
+.gift-glyph{flex:none;display:grid;place-items:center;width:56px;height:56px;border-radius:50%;background:linear-gradient(145deg,#ff9db5,#8a5bff);color:#fff}
+.gift-glyph svg{width:28px;height:28px}
+.gift-notice .gift-glyph{margin:0 auto}
+.shop-set .set-gift{min-height:0;margin-top:6px;padding:4px 0;background:none;color:#fff;font:inherit;font-size:.8125rem;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
