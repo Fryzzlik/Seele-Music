@@ -448,16 +448,21 @@ h1 .profile-badges{--mark:max(28px,.82em);gap:.2em;margin-inline-start:0;transla
 
 /* Разовые покупки */
 .shop-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}
-.shop-row button{display:flex;align-items:center;gap:12px;min-width:0;min-height:64px;padding:12px 16px;border:0;border-radius:24px;background:rgb(255 255 255 / .055);color:var(--text);font:inherit;text-align:left;cursor:pointer;transition:background .18s}
-.shop-row button:hover{background:rgb(255 255 255 / .1)}
+.shop-row button{display:flex;align-items:center;gap:12px;min-width:0;min-height:68px;padding:12px 14px;border:0;border-radius:999px;background:linear-gradient(120deg,#d9437f,#7546f0);color:#fff;font:inherit;text-align:left;cursor:pointer;transition:filter .18s,transform .18s}
+.shop-row button[data-id="season"]{background:linear-gradient(120deg,#12906f,#1b6fa8)}
+.shop-row button[data-id="support"]{background:linear-gradient(120deg,#2f8fe0,#2f5bea)}
+.shop-row button:hover{filter:brightness(1.12)}
+.shop-row button:active{transform:scale(.98)}
+.shop-row button>span:not(.shop-row-icon){flex:1;min-width:0}
+.shop-row button>svg{flex:none;width:18px;height:18px;margin-right:4px;opacity:.8}
 .shop-row b,.shop-row small{display:block}
 .shop-row b{font-size:.9375rem;line-height:1.25}
-.shop-row small{margin-top:2px;color:var(--muted);font-size:.8125rem;line-height:1.3}
-.shop-row-icon{--mark-ink:currentColor;--mark-heart:#17181c;flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:rgb(255 255 255 / .09)}
+.shop-row small{margin-top:2px;color:#ffffffd6;font-size:.8125rem;line-height:1.3}
+.shop-row-icon{--mark-ink:currentColor;--mark-heart:#17181c;flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:rgb(255 255 255 / .2)}
 .shop-row-icon svg{width:20px;height:20px}
-.shop-row button[data-id="support"] .shop-row-icon{--mark-ink:#fff;--mark-heart:#2f7bff;background:linear-gradient(145deg,#7fd6ff,#2f7bff)}
-.shop-row button[data-id="support"] svg{width:24px;height:24px;fill:#fff;stroke:none}
-@media(max-width:760px){.shop-row{grid-template-columns:1fr;gap:8px}.shop-row button{min-height:58px;padding:9px 14px}}
+.shop-row button[data-id="support"] .shop-row-icon{--mark-ink:#fff;--mark-heart:#2f7bff}
+.shop-row button[data-id="support"] .shop-row-icon svg{width:24px;height:24px;fill:#fff;stroke:none}
+@media(max-width:760px){.shop-row{grid-template-columns:1fr;gap:8px}.shop-row button{min-height:62px;padding:9px 12px}}
 .shop-form{display:grid;gap:14px}
 .dialog .shop-form p,.dialog .shop-note{margin:0}
 .dialog .shop-note{color:var(--muted);font-size:.8125rem;line-height:1.45}
@@ -473,7 +478,7 @@ h1 .profile-badges{--mark:max(28px,.82em);gap:.2em;margin-inline-start:0;transla
 .shop-picks.sums{grid-template-columns:repeat(3,minmax(0,1fr))}
 .dialog .shop-picks label{display:block;cursor:pointer}
 .shop-picks input{position:absolute;opacity:0;pointer-events:none}
-.shop-picks span{display:grid;place-items:center;align-content:center;min-height:52px;padding:8px;border-radius:20px;background:rgb(255 255 255 / .07);transition:background .18s,color .18s}
+.shop-picks label>span{display:grid;place-items:center;align-content:center;min-height:52px;padding:8px;border-radius:20px;background:rgb(255 255 255 / .07);transition:background .18s,color .18s}
 .shop-picks b{font-size:1.0625rem}
 .shop-picks small{color:inherit;opacity:.7;font-weight:500}
 .shop-picks input:checked+span{background:var(--text);color:#101114}
@@ -566,8 +571,28 @@ h1 .profile-badges{--mark:max(28px,.82em);gap:.2em;margin-inline-start:0;transla
 :root .premium-editor :is(.premium-chips .chip,.ring-default).active{background:rgb(255 255 255 / .32);border-color:rgb(255 255 255 / .72);color:#fff;box-shadow:0 0 14px rgb(255 255 255 / .14)}
 :root .premium-editor .premium-chips .chip.season-off{background:rgb(255 255 255 / .03);border-color:rgb(255 255 255 / .09);color:#85878d}
 /* Подарок: Premium или набор */
-.shop-picks.gifts label:last-child:nth-child(odd){grid-column:1/-1}
+.shop-picks.gifts{grid-template-columns:1fr;gap:6px}
+.shop-picks.gifts label>span{display:flex;align-items:center;gap:12px;min-height:50px;padding:6px 18px 6px 7px;border-radius:999px}
+.shop-picks.gifts b{flex:1;min-width:0;font-size:.9375rem}
+.shop-picks.gifts em{font-style:normal;font-weight:700}
+.pick-face{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#1d1f27;color:#fff}
+.pick-face .premium-badge.big{width:24px;height:24px}
+.pick-face.set{background:linear-gradient(145deg,var(--p1),var(--p2))}
+.pick-face svg{width:20px;height:20px}
+.gift-button{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:42px;padding:0 20px;border:0;border-radius:999px;background:linear-gradient(120deg,#d9437f,#7546f0);color:#fff;font:inherit;font-size:.875rem;font-weight:700;cursor:pointer;transition:filter .18s,transform .18s}
+.gift-button:hover{filter:brightness(1.12)}
+.gift-button:active{transform:scale(.98)}
+.gift-button:disabled{opacity:.55;cursor:default}
+.gift-icon{flex:none;width:19px;height:19px}
+.shop-form .gift-button{min-height:50px;font-size:.9375rem}
+@media(max-width:640px){.person-tools .gift-button{flex:1 1 100%}}
 .gift-glyph{flex:none;display:grid;place-items:center;width:56px;height:56px;border-radius:50%;background:linear-gradient(145deg,#ff9db5,#8a5bff);color:#fff}
 .gift-glyph svg{width:28px;height:28px}
 .gift-notice .gift-glyph{margin:0 auto}
-.shop-set .set-gift{min-height:0;margin-top:6px;padding:4px 0;background:none;color:#fff;font:inherit;font-size:.8125rem;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.shop-set{flex-wrap:wrap;gap:12px 18px;min-height:0;padding:16px 16px 14px}
+.shop-set>.listener-avatar{margin-left:8px;width:58px;height:58px}
+.shop-set>.set-buttons.set-buttons{flex:1 1 100%;display:flex;gap:8px}
+.shop-set .set-buttons button{display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:1 1 auto;min-height:44px;padding:0 14px;font:inherit;font-size:.875rem;font-weight:700;white-space:nowrap}
+.shop-set .set-gift{background:color-mix(in srgb,var(--p2) 58%,#8f93a6);color:#fff;cursor:pointer;transition:background .18s}
+.shop-set .set-gift:hover{background:color-mix(in srgb,var(--p2) 42%,#a3a7ba)}
+@media(max-width:420px){.shop-set .set-buttons button{padding:0 10px;font-size:.8125rem}}

@@ -180,9 +180,11 @@ export function lookClasses(look) {
   return painted(look)?' premium-look'+(look.neon?' look-neon':''):'';
 }
 
+// Коробка с бантом: одинаковый значок на всех кнопках подарка.
+export const giftIcon='<svg class="gift-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="8" width="17" height="4.2" rx="1.4"/><path d="M5.2 12.2V19a1.8 1.8 0 0 0 1.8 1.8h10a1.8 1.8 0 0 0 1.8-1.8v-6.8M12 8v12.8M12 8S10.9 3.3 8.3 3.3a2.3 2.3 0 0 0 0 4.7ZM12 8s1.1-4.7 3.7-4.7a2.3 2.3 0 0 1 0 4.7Z"/></svg>';
 // Разовые покупки одним рядом: в профиле и на странице Premium.
-export const shopButtons=icon=>'<div class="shop-row">'+[['gift','heart','Подарок другу','Premium или сезонный набор'],['season','sparkles','Сезонные наборы','Рамка и эффект за $1'],['support','','Задонатить','Любая сумма и значок']].map(([id,glyph,title,note])=>
-  '<button type="button" data-action="shop" data-id="'+id+'"><span class="shop-row-icon">'+(glyph?icon(glyph):cup)+'</span><span><b>'+title+'</b><small>'+note+'</small></span></button>').join('')+'</div>';
+export const shopButtons=icon=>'<div class="shop-row">'+[['gift',giftIcon,'Подарить другу','Premium или набор'],['season',icon('sparkles'),'Сезонные наборы','Рамка и эффект за $1'],['support',cup,'Задонатить','Любая сумма и значок']].map(([id,glyph,title,note])=>
+  '<button type="button" data-action="shop" data-id="'+id+'"><span class="shop-row-icon">'+glyph+'</span><span><b>'+title+'</b><small>'+note+'</small></span>'+icon('chevron-right')+'</button>').join('')+'</div>';
 
 const money=(cents,currency='usd')=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:currency.toUpperCase(),minimumFractionDigits:cents%100?2:0}).format(cents/100);
 const dateText=time=>new Date(time).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});

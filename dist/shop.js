@@ -1,4 +1,4 @@
-import {avatarFrame,badgeIcon,effectLayer,seasons} from './premium-ui-208.js';
+import {avatarFrame,badgeIcon,effectLayer,giftIcon,seasons} from './premium-ui-209.js';
 
 // Разовые покупки: подарок другу (Premium или набор), сезонные наборы и поддержка Seele. Оплата — на странице Stripe.
 const dollars=cents=>'$'+(cents%100?(cents/100).toFixed(2):cents/100);
@@ -29,21 +29,29 @@ export function createShop({session,modal,icon,escape,go,toast}) {
     return false;
   }
 
+  // Строка выбора подарка: картинка, название и цена.
+  const giftPick=(value,face,name,price,checked)=>'<label><input type="radio" name="what" value="'+value+'" data-price="'+price+'"'+(checked?' checked':'')+'><span>'+face+'<b>'+name+'</b><em>'+price+'</em></span></label>';
+  const gem='<i class="pick-face"><span class="premium-badge big" aria-hidden="true"></span></i>';
+  const setFace=id=>'<i class="pick-face set" style="--p1:'+seasons[id].colors[0]+';--p2:'+seasons[id].colors[1]+'">'+icon('sparkles')+'</i>';
+
   // what — что выбрано сразу: month, year или набор.
   function openGift(person='',what='month') {
-    modal('Подарок другу','<form class="shop-form"><p>Друг увидит подарок и твоё имя, когда зайдёт в Seele.</p>'+
-      '<input class="field" name="person" value="'+escape(person)+'" placeholder="@юзернейм друга" aria-label="Юзернейм друга" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" required>'+
-      '<div class="shop-picks gifts" role="radiogroup" aria-label="Что подарить">'+
-      '<label><input type="radio" name="what" value="month" checked><span><b>$2</b><small>Premium на месяц</small></span></label>'+
-      '<label><input type="radio" name="what" value="year"><span><b>$20</b><small>Premium на год</small></span></label></div>'+
-      '<p class="shop-status listener-status" role="status"></p><button class="primary-button" type="submit">Подарить</button>'+
+    modal('Подарок другу','<form class="shop-form gift-form"><p>Друг увидит подарок и твоё имя, когда зайдёт в Seele.</p>'+
+      '<b class="shop-label">Кому</b><input class="field" name="person" value="'+escape(person)+'" placeholder="@юзернейм друга" aria-label="Юзернейм друга" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" required>'+
+      '<b class="shop-label">Что подарить</b><div class="shop-picks gifts" role="radiogroup" aria-label="Что подарить">'+
+      giftPick('month',gem,'Premium на месяц','$2',true)+giftPick('year',gem,'Premium на год','$20',what==='year')+'</div>'+
+      '<p class="shop-status listener-status" role="status"></p><button class="gift-button" type="submit">'+giftIcon+'<span>Подарить<span data-sum> · $2</span></span></button>'+
       '<p class="shop-note">Это разовая оплата: ничего не продлевается и не спишется потом.</p>'+manager+'</form>');
     const form=box().querySelector('form');
+    // На кнопке всегда видно, сколько спишется.
+    const showPrice=()=>{form.querySelector('[data-sum]').textContent=' · '+form.querySelector('[name="what"]:checked').dataset.price;};
+    form.querySelector('.gifts').addEventListener('change',showPrice);showPrice();
     // Наборы добавляем, когда сервер ответит, какие сейчас продаются. Без них Premium подарить всё равно можно.
     Promise.all([session.shop(),session.getProfile()]).then(([shop,profile])=>{
       if(!form.isConnected)return;
       form.querySelector('.gifts').insertAdjacentHTML('beforeend',shop.sets.filter(set=>set.onSale || profile.admin).map(set=>
-        '<label><input type="radio" name="what" value="'+set.id+'"'+(set.id===what?' checked':'')+'><span><b>'+(profile.admin?'$0':dollars(set.price))+'</b><small>'+seasons[set.id].name+'</small></span></label>').join(''));
+        giftPick(set.id,setFace(set.id),'Набор: '+seasons[set.id].name,profile.admin?'$0':dollars(set.price),set.id===what)).join(''));
+      showPrice();
     }).catch(()=>{});
     form.addEventListener('submit',async event=>{
       event.preventDefault();
@@ -94,9 +102,10 @@ export function createShop({session,modal,icon,escape,go,toast}) {
       const open=set.onSale || profile.admin, on=profile.season||{};
       const worn=on.effect===set.id && on.ring===set.id && (!profile.premium || on.colors===set.id);
       return '<article class="shop-set" style="--p1:'+look.colors[0]+';--p2:'+look.colors[1]+'">'+effectLayer(set.id,true)+avatarFrame(look)+
-        '<div><b>'+seasons[set.id].name+'</b><small>'+(set.owned?'Уже твой':set.onSale?'Продаётся до '+dayText(set.to):'Появится '+dayText(set.from))+'</small>'+(open?'<button type="button" class="set-gift" data-gift="'+set.id+'">Подарить другу</button>':'')+'</div>'+
+        '<div><b>'+seasons[set.id].name+'</b><small>'+(set.owned?'Уже твой':set.onSale?'Продаётся до '+dayText(set.to):'Появится '+dayText(set.from))+'</small>'+'</div><div class="set-buttons">'+
         (set.owned?'<button type="button" class="outline-button" data-wear="'+set.id+'"'+(worn?' disabled>Надето':'>Надеть')+'</button>':
-          '<button type="button" class="primary-button" data-set="'+set.id+'"'+(open?'':' disabled')+'>'+(profile.admin?'Взять':dollars(set.price))+'</button>')+'</article>';
+          '<button type="button" class="primary-button" data-set="'+set.id+'"'+(open?'':' disabled')+'>'+(profile.admin?'Взять':open?'Купить за '+dollars(set.price):'Скоро')+'</button>')+
+        (open?'<button type="button" class="set-gift" data-gift="'+set.id+'">'+giftIcon+'Подарить другу</button>':'')+'</div></article>';
     }).join('');
     for(const face of list.querySelectorAll('.listener-avatar')) {
       if(/^\/api\/profile\/avatar\/[0-9a-f-]{36}$/.test(profile.avatar||'')){const image=new Image();image.alt='';image.src=profile.avatar;face.replaceChildren(image);}

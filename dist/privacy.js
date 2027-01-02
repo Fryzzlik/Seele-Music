@@ -1,4 +1,4 @@
-import {badgeIcon,badgeNames} from './premium-ui-208.js';
+import {badgeIcon,badgeNames} from './premium-ui-209.js';
 // «Конфиденциальность» в настройках: кто видит подписчиков, поиск, скрытая аватарка и чёрный список.
 async function request(path,body) {
   const options={credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(12000)};
