@@ -143,12 +143,16 @@ for(const colors of ['newyear','halloween','']) {
 }
 await call('boris','/api/listening',{accountId:ids.boris,giftSeen:lucky.giftNotice.at(-1).at});
 await sql('DELETE FROM seele_seasonal WHERE account_id=?',ids.boris).run();
-assert.equal((await call('owner','/api/shop/checkout',{accountId:'owner-test',kind:'season',item:'halloween',person:'boris'})).given,true);
-assert.deepEqual((await call('boris','/api/profile')).sets,['halloween']);assert.equal((await call('boris','/api/profile')).giftNotice.length,1);
-assert.deepEqual((await call('owner','/api/profile')).sets,[]);
-await sql('DELETE FROM seele_seasonal WHERE account_id=?',ids.boris).run();
-// Владельцу — бесплатно и в любое время; выдать можно и другому.
-assert.equal((await call('owner','/api/shop/checkout',{accountId:'owner-test',kind:'season',item:'halloween'})).given,true);
+// Магазин для владельца такой же, как для всех: те же цены и сезон.
+for(const person of [{},{person:'boris'}]) {
+  assert.equal((await call('owner','/api/shop/checkout',{accountId:'owner-test',kind:'season',item:'halloween',...person})).error,'not_on_sale');
+  assert.ok((await call('owner','/api/shop/checkout',{accountId:'owner-test',kind:'season',item:'newyear',...person})).url);
+  assert.equal(form.get('line_items[0][price_data][unit_amount]'),'100');
+}
+assert.deepEqual((await call('boris','/api/profile')).sets,[]);assert.deepEqual((await call('owner','/api/profile')).sets,[]);
+// Бесплатно владелец выдаёт набор в блоке «Значки»: себе и другим, в любое время.
+await call('owner','/api/profile',{accountId:'owner-test',nickname:'Владелец',handle:'boss'});
+assert.equal((await call('owner','/api/shop/grant',{accountId:'owner-test',person:'boss',item:'halloween',granted:true})).ok,true);
 assert.deepEqual((await call('owner','/api/profile')).season,{effect:'halloween',ring:'halloween',colors:'halloween'});
 assert.equal((await call('owner','/api/shop/grant',{accountId:'owner-test',person:'boris',item:'valentine',granted:true})).ok,true);
 assert.deepEqual((await call('owner','/api/people/boris')).granted.sets,['valentine']);

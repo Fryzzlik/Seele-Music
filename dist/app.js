@@ -34,7 +34,7 @@ import {playerPath,playerRoute,profileAddress} from './routes-5.js';
 import {bindTrackSwipe,createPlayedHistory,placeNext,shuffleCycle,shuffleOrder} from './transport.js?v=4';
 import {createLyricsView,lyricsByWords} from './lyrics.js?v=6';
 import {createYearReview} from './year-review.js?v=15';
-import {authorStats,createShop} from './shop.js?v=5';
+import {authorStats,createShop} from './shop.js?v=6';
 import {createHoursNotice} from './hours-notice.js?v=1';
 import {audible,createListenerSession} from './listener.js?v=21';
 import {createListenerViews} from './listener-ui-223.js';

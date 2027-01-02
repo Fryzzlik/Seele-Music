@@ -20,13 +20,11 @@ export function createShop({session,modal,icon,escape,go,toast}) {
     button.disabled=true;status('Открываем оплату…');
     try {
       const result=await session.shopCheckout(order);
-      if(result.given)return true;
       if(!/^https:\/\/checkout\.stripe\.com\//.test(result.url))throw new Error('checkout_failed');
       location.assign(result.url);
     } catch(error) {
       status(errors[error.message]||'Не удалось открыть оплату. Попробуй ещё раз.',true);button.disabled=false;
     }
-    return false;
   }
 
   // Строка выбора подарка: картинка, название и цена.
@@ -47,16 +45,16 @@ export function createShop({session,modal,icon,escape,go,toast}) {
     const showPrice=()=>{form.querySelector('[data-sum]').textContent=' · '+form.querySelector('[name="what"]:checked').dataset.price;};
     form.querySelector('.gifts').addEventListener('change',showPrice);showPrice();
     // Наборы добавляем, когда сервер ответит, какие сейчас продаются. Без них Premium подарить всё равно можно.
-    Promise.all([session.shop(),session.getProfile()]).then(([shop,profile])=>{
+    session.shop().then(shop=>{
       if(!form.isConnected)return;
-      form.querySelector('.gifts').insertAdjacentHTML('beforeend',shop.sets.filter(set=>set.onSale || profile.admin).map(set=>
-        giftPick(set.id,setFace(set.id),'Набор: '+seasons[set.id].name,profile.admin?'$0':dollars(set.price),set.id===what)).join(''));
+      form.querySelector('.gifts').insertAdjacentHTML('beforeend',shop.sets.filter(set=>set.onSale).map(set=>
+        giftPick(set.id,setFace(set.id),'Набор: '+seasons[set.id].name,dollars(set.price),set.id===what)).join(''));
       showPrice();
     }).catch(()=>{});
-    form.addEventListener('submit',async event=>{
+    form.addEventListener('submit',event=>{
       event.preventDefault();
       const chosen=form.what.value, set=Object.hasOwn(seasons,chosen), person=form.person.value.trim();
-      if(await pay(form.querySelector('[type="submit"]'),{person,...(set?{kind:'season',item:chosen}:{kind:'gift',plan:chosen})}))giftSent('',true);
+      pay(form.querySelector('[type="submit"]'),{person,...(set?{kind:'season',item:chosen}:{kind:'gift',plan:chosen})});
     });
   }
 
@@ -99,12 +97,12 @@ export function createShop({session,modal,icon,escape,go,toast}) {
     // Сначала то, что можно купить сейчас.
     list.innerHTML=[...shop.sets].sort((a,b)=>b.onSale-a.onSale).map(set=>{
       const look={colors:seasons[set.id].colors,ring:set.id,effect:set.id,ringColors:null};
-      const open=set.onSale || profile.admin, on=profile.season||{};
+      const open=set.onSale, on=profile.season||{};
       const worn=on.effect===set.id && on.ring===set.id && (!profile.premium || on.colors===set.id);
       return '<article class="shop-set" style="--p1:'+look.colors[0]+';--p2:'+look.colors[1]+'">'+effectLayer(set.id,true)+avatarFrame(look)+
         '<div><b>'+seasons[set.id].name+'</b><small>'+(set.owned?'Уже твой':set.onSale?'Продаётся до '+dayText(set.to):'Появится '+dayText(set.from))+'</small>'+'</div><div class="set-buttons">'+
         (set.owned?'<button type="button" class="outline-button" data-wear="'+set.id+'"'+(worn?' disabled>Надето':'>Надеть')+'</button>':
-          '<button type="button" class="primary-button" data-set="'+set.id+'"'+(open?'':' disabled')+'>'+(profile.admin?'Взять':open?'Купить за '+dollars(set.price):'Скоро')+'</button>')+
+          '<button type="button" class="primary-button" data-set="'+set.id+'"'+(open?'':' disabled')+'>'+(open?'Купить за '+dollars(set.price):'Скоро')+'</button>')+
         (open?'<button type="button" class="set-gift" data-gift="'+set.id+'">'+giftIcon+'Подарить другу</button>':'')+'</div></article>';
     }).join('');
     for(const face of list.querySelectorAll('.listener-avatar')) {
@@ -115,7 +113,7 @@ export function createShop({session,modal,icon,escape,go,toast}) {
       const gift=event.target.closest('[data-gift]');
       if(gift){openGift('',gift.dataset.gift);return;}
       const buy=event.target.closest('[data-set]');
-      if(buy && await pay(buy,{kind:'season',item:buy.dataset.set})) {toast('Набор уже на твоём профиле');openProfile();}
+      if(buy)pay(buy,{kind:'season',item:buy.dataset.set});
       const wear=event.target.closest('[data-wear]');
       if(wear) {
         wear.disabled=true;

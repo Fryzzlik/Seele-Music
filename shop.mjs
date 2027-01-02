@@ -48,7 +48,7 @@ const paintSupport=(db,accountId,color)=>db.prepare('UPDATE seele_supporters SET
 async function shopStatus(request,env,account) {
   if(request.method!=='GET')return accessReply({error:'method_not_allowed'},405);
   const extras=(await shopExtras(env.DB,[account.id]))(account.id);
-  return accessReply({ready:shopReady(env) || !!account.admin,support:extras.support,limits:supportLimits,
+  return accessReply({ready:shopReady(env),support:extras.support,limits:supportLimits,
     gifts:Object.fromEntries(Object.entries(giftPlans).map(([id,plan])=>[id,plan.price])),
     sets:Object.entries(seasonSets).map(([id,set])=>({id,price:set.price,from:set.from,to:set.to,onSale:onSale(set),owned:extras.sets.includes(id)}))});
 }
@@ -81,11 +81,6 @@ async function shopCheckout(request,url,env,account) {
     const gift=input.person!==undefined, target=gift?await giftTarget(env,account,input.person):{id:account.id};
     if(target.response)return target.response;
     if((await shopExtras(env.DB,[target.id]))(target.id).sets.includes(input.item))return accessReply({error:gift?'gift_owned':'already_owned'},422);
-    // Владельцу сайта наборы ничего не стоят и доступны всегда.
-    if(account.admin) {
-      await env.DB.batch(gift?await giftSeason(env.DB,{account_id:account.id,target:target.id,item:input.item}):giveSeason(env.DB,account.id,input.item));
-      return accessReply({given:true});
-    }
     if(!onSale(set))return accessReply({error:'not_on_sale'},422);
     Object.assign(order,{item:input.item,target:gift?target.id:'',amount:set.price,name:set.name+(gift?' в подарок':'')});
   } else if(input.kind==='support') {
